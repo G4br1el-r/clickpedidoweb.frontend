@@ -16,12 +16,10 @@ const regiao = (nome: string) => within(screen.getByRole("region", { name: nome 
 const fato = (onde: ReturnType<typeof regiao>, rotulo: string) =>
   onde.getByText(rotulo, { selector: "dt" }).closest("[data-indicador]")
 
-/** O texto como a pessoa lê: o dinheiro do Intl usa espaço não separável. */
 const texto = (elemento: Element) => elemento.textContent?.replace(/ /g, " ")
 
 const CRIADO = new Date(2026, 10, 13, 19)
 
-/** Entrega concluída: saiu e entregou nos minutos dados, no bairro e com o motoboy dados. */
 const entregue = (
   id: number,
   total: number,
@@ -110,6 +108,7 @@ describe("AbaEntrega", () => {
       ["Centro", "2", "R$ 150,00", "R$ 12,00", "R$ 75,00", "45 min"],
       ["Vila Nova", "1", "R$ 150,00", "R$ 9,00", "R$ 150,00", "32 min"],
     ])
+    expect(within(tabela).getByRole("link", { name: "Vila Nova" })).toHaveClass("alvo-toque")
     expect(within(tabela).getByRole("link", { name: "Vila Nova" })).toHaveAttribute(
       "href",
       "/admin/pedidos?canal=entrega&bairro=Vila%20Nova&de=2026-11-12&ate=2026-11-13",

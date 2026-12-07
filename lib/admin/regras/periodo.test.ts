@@ -1,7 +1,6 @@
 import { describe, expect, test } from "vitest"
-import { normalizarPeriodo, periodoAnterior, periodoDoAtalho } from "./periodo"
+import { normalizarPeriodo, periodoAnterior, periodoDoAtalho, rotuloDoPeriodo } from "./periodo"
 
-/** Sexta, 13/11/2026, 20:30. */
 const AGORA = new Date(2026, 10, 13, 20, 30)
 const dia = (data: Date) => data.toLocaleDateString("pt-BR")
 
@@ -60,5 +59,28 @@ describe("normalizarPeriodo", () => {
 
     const longo = normalizarPeriodo({ de: "2026-01-01", ate: "2026-11-13" }, AGORA)
     expect([dia(longo.de), dia(longo.ate)]).toEqual(["16/08/2026", "13/11/2026"])
+  })
+})
+
+describe("rotuloDoPeriodo", () => {
+  test("atalho vira o nome por extenso", () => {
+    expect(rotuloDoPeriodo(normalizarPeriodo({}, AGORA))).toBe("Últimos 7 dias")
+    expect(rotuloDoPeriodo({ ...periodoDoAtalho("hoje", AGORA), atalho: "hoje" })).toBe("Hoje")
+    expect(rotuloDoPeriodo({ ...periodoDoAtalho("30d", AGORA), atalho: "30d" })).toBe(
+      "Últimos 30 dias",
+    )
+    expect(rotuloDoPeriodo({ ...periodoDoAtalho("mes", AGORA), atalho: "mes" })).toBe("Este mês")
+  })
+
+  test("datas escolhidas no calendário viram o intervalo", () => {
+    expect(rotuloDoPeriodo(normalizarPeriodo({ de: "2026-11-02", ate: "2026-11-09" }, AGORA))).toBe(
+      "02/11 a 09/11",
+    )
+  })
+
+  test("um dia só mostra só a data", () => {
+    expect(rotuloDoPeriodo(normalizarPeriodo({ de: "2026-11-05", ate: "2026-11-05" }, AGORA))).toBe(
+      "05/11",
+    )
   })
 })

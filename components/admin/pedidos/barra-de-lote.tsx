@@ -49,6 +49,7 @@ export function BarraDeLote({
             <BotaoCarregando
               type="button"
               size="sm"
+              acao="editar"
               carregando={avancando}
               rotuloCarregando="Avançando os pedidos"
               disabled={avancaveis.length === 0}

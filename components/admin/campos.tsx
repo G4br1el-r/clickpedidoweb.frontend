@@ -23,12 +23,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Slider } from "@/components/ui/slider"
-import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { type Config, ehPro, type SecaoConfig, useConfig, useOpcaoPro } from "@/lib/admin/config"
 import { buscarSecao } from "@/lib/admin/secoes"
 import { cn } from "@/lib/utils"
+import { Cadeado, ComMotivoDeBloqueio, useBloqueio } from "./acao-protegida"
 import { BlocoSecao } from "./bloco-secao"
+import { Interruptor } from "./interruptor"
 import { type Dispositivo, usePrevia } from "./previa/estado"
 import { useFocoNaPrevia } from "./previa/foco"
 
@@ -49,6 +50,7 @@ function useCampo<S extends SecaoConfig, K extends keyof Config[S]>(
 ) {
   const valor = useConfig((estado) => estado.config[secao][campo])
   const atualizar = useConfig((estado) => estado.atualizar)
+  const bloqueio = useBloqueio("editar")
   const { avisar, eventos } = useFocoNaPrevia({
     alvo: `${secao}.${String(campo)}`,
     secao: buscarSecao(secao)?.titulo ?? secao,
@@ -58,7 +60,7 @@ function useCampo<S extends SecaoConfig, K extends keyof Config[S]>(
     atualizar(secao, { [campo]: novo } as unknown as Partial<Config[S]>)
     avisar()
   }
-  return [valor, definir, eventos] as const
+  return [valor, definir, eventos, bloqueio] as const
 }
 
 /**
@@ -156,32 +158,36 @@ type BlocoConfigProps = {
 export function BlocoConfig({ titulo, descricao, restaurar, children }: BlocoConfigProps) {
   const restaurarSecao = useConfig((estado) => estado.restaurarSecao)
   const atualizar = useConfig((estado) => estado.atualizar)
+  const { bloqueado, motivo } = useBloqueio("editar")
   return (
     <BlocoSecao
       titulo={titulo}
       descricao={descricao}
       acao={
         restaurar && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="-my-1 text-muted-foreground max-md:min-h-11"
-            onClick={() => {
-              // Guarda o que havia antes: o aviso deixa voltar atrás, sem pedir confirmação.
-              const anterior = useConfig.getState().config[restaurar]
-              restaurarSecao(restaurar)
-              toast("Seção restaurada para o padrão", {
-                action: {
-                  label: "Desfazer",
-                  onClick: () => atualizar(restaurar, anterior),
-                },
-              })
-            }}
-          >
-            <RotateCcwIcon data-icon="inline-start" />
-            Restaurar
-          </Button>
+          <ComMotivoDeBloqueio motivo={motivo}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="-my-1 text-muted-foreground max-md:min-h-11"
+              disabled={bloqueado}
+              onClick={() => {
+                // Guarda o que havia antes: o aviso deixa voltar atrás, sem pedir confirmação.
+                const anterior = useConfig.getState().config[restaurar]
+                restaurarSecao(restaurar)
+                toast("Seção restaurada para o padrão", {
+                  action: {
+                    label: "Desfazer",
+                    onClick: () => atualizar(restaurar, anterior),
+                  },
+                })
+              }}
+            >
+              {bloqueado ? <Cadeado /> : <RotateCcwIcon data-icon="inline-start" />}
+              Restaurar
+            </Button>
+          </ComMotivoDeBloqueio>
         )
       }
     >
@@ -206,7 +212,7 @@ export function CampoSwitch<S extends SecaoConfig>({
   titulo,
   descricao,
 }: CampoSwitchProps<S>) {
-  const [valor, definir, eventos] = useCampo(secao, campo, titulo)
+  const [valor, definir, eventos, bloqueio] = useCampo(secao, campo, titulo)
   const { ehPro, bloqueada, naSacola, liberada } = useOpcaoPro(`${secao}.${campo}`)
   const id = `campo-${secao}-${campo}`
 
@@ -224,15 +230,19 @@ export function CampoSwitch<S extends SecaoConfig>({
         </FieldLabel>
         {descricao && <FieldDescription>{descricao}</FieldDescription>}
       </FieldContent>
-      <Switch
-        id={id}
-        checked={Boolean(valor)}
-        aria-describedby={bloqueada ? `${id}-pro` : undefined}
-        onCheckedChange={(marcado) => {
-          definir(marcado as Config[S][typeof campo])
-          if (marcado && bloqueada) avisarSacola(titulo)
-        }}
-      />
+      <ComMotivoDeBloqueio motivo={bloqueio.motivo}>
+        <Interruptor
+          id={id}
+          marcado={Boolean(valor)}
+          disabled={bloqueio.bloqueado}
+          aria-describedby={bloqueada ? `${id}-pro` : undefined}
+          aoMudar={(marcado) => {
+            definir(marcado as Config[S][typeof campo])
+            if (marcado && bloqueada) avisarSacola(titulo)
+            return null
+          }}
+        />
+      </ComMotivoDeBloqueio>
       {bloqueada && (
         <span id={`${id}-pro`} className="sr-only">
           Recurso Pro: ao ligar, vai para a sacola do painel
@@ -296,7 +306,7 @@ export function CampoEscolha<S extends SecaoConfig, V extends string>({
   colunas = 2,
   formato = "horizontal",
 }: CampoEscolhaProps<S, V>) {
-  const [valor, definir, eventos] = useCampo(secao, campo, titulo)
+  const [valor, definir, eventos, bloqueio] = useCampo(secao, campo, titulo)
   const liberadas = useConfig((estado) => (estado.pro ? "tudo" : estado.compradas))
 
   return (
@@ -308,6 +318,7 @@ export function CampoEscolha<S extends SecaoConfig, V extends string>({
       <RadioGroup
         value={String(valor)}
         aria-label={titulo}
+        disabled={bloqueio.bloqueado}
         onValueChange={(novo) => {
           const opcao = opcoes.find((item) => item.valor === novo)
           if (!opcao) return
@@ -416,7 +427,7 @@ export function CampoSegmentado<S extends SecaoConfig, V extends string | number
   opcoes,
   aparelho,
 }: CampoSegmentadoProps<S, V>) {
-  const [valor, definir, eventos] = useCampo(secao, campo, titulo)
+  const [valor, definir, eventos, bloqueio] = useCampo(secao, campo, titulo)
   const id = `campo-${secao}-${campo}`
 
   return (
@@ -433,6 +444,7 @@ export function CampoSegmentado<S extends SecaoConfig, V extends string | number
         variant="segmento"
         aria-labelledby={id}
         value={String(valor)}
+        disabled={bloqueio.bloqueado}
         onValueChange={(novo) => {
           if (!novo) return
           const opcao = opcoes.find((item) => String(item.valor) === novo)
@@ -484,7 +496,7 @@ export function CampoSlider<S extends SecaoConfig>({
   formatar = String,
   amostra,
 }: CampoSliderProps<S>) {
-  const [valor, definir, eventos] = useCampo(secao, campo, titulo)
+  const [valor, definir, eventos, bloqueio] = useCampo(secao, campo, titulo)
   const id = `campo-${secao}-${campo}`
   const numero = Number(valor)
 
@@ -504,6 +516,7 @@ export function CampoSlider<S extends SecaoConfig>({
         min={min}
         max={max}
         step={passo}
+        disabled={bloqueio.bloqueado}
         onValueChange={([novo]) => definir(novo as Config[S][typeof campo])}
         className="py-1.5"
       />
@@ -531,7 +544,7 @@ export function CampoTexto<S extends SecaoConfig>({
   limite,
   placeholder,
 }: CampoTextoProps<S>) {
-  const [valor, definir, eventos] = useCampo(secao, campo, titulo)
+  const [valor, definir, eventos, bloqueio] = useCampo(secao, campo, titulo)
   const texto = String(valor ?? "")
   const id = `campo-${secao}-${campo}`
 
@@ -547,6 +560,7 @@ export function CampoTexto<S extends SecaoConfig>({
         id={id}
         value={texto}
         maxLength={limite}
+        disabled={bloqueio.bloqueado}
         className="max-md:h-11"
         placeholder={placeholder}
         onChange={(evento) => definir(evento.target.value as Config[S][typeof campo])}

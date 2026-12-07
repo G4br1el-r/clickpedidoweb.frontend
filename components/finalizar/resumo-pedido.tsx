@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from "motion/react"
 import Link from "next/link"
 import { useState } from "react"
 import { Foto } from "@/components/foto"
+import { textoDoTotal } from "@/lib/checkout"
 import { emReais, formatoMoeda, plural } from "@/lib/formato"
 import { useLoja } from "@/lib/loja-atual"
 import { contarItens, type ItemSacola, totalDoItem } from "@/lib/sacola"
@@ -14,16 +15,15 @@ import { CURVA_TELA } from "./movimento"
 export type ValoresResumo = {
   itens: ItemSacola[]
   subtotal: number
-  /** `null` enquanto o bairro não foi escolhido. */
   taxa: number | null
   total: number
   retirada: boolean
+  estimado?: boolean
 }
 
 const LINK =
   "flex min-h-11 items-center text-sm font-medium text-marca-texto underline decoration-marca-texto/40 underline-offset-4 hover:decoration-marca-texto"
 
-/** Preço na língua da etiqueta da vitrine: o traço da cor da loja e o número tabular. */
 function Preco({ valor }: { valor: number }) {
   return (
     <span className="flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums">
@@ -62,7 +62,14 @@ function ListaItens({ itens }: { itens: ItemSacola[] }) {
   )
 }
 
-function Totais({ subtotal, taxa, total, retirada }: Omit<ValoresResumo, "itens">) {
+function Totais({
+  subtotal,
+  taxa,
+  total,
+  retirada,
+  estimado = false,
+}: Omit<ValoresResumo, "itens">) {
+  const textoTotal = textoDoTotal(estimado)
   return (
     <dl className="flex flex-col gap-1.5 text-sm tabular-nums">
       <div className="flex justify-between">
@@ -82,7 +89,14 @@ function Totais({ subtotal, taxa, total, retirada }: Omit<ValoresResumo, "itens"
         </dd>
       </div>
       <div className="mt-2 flex items-baseline justify-between border-t border-border/70 pt-3">
-        <dt className="text-base font-semibold tracking-[-0.01em]">Total</dt>
+        <dt className="text-base font-semibold tracking-[-0.01em]">
+          {textoTotal.rotulo}
+          {textoTotal.nota && (
+            <span className="block text-[13px] font-normal tracking-normal text-muted-foreground">
+              {textoTotal.nota}
+            </span>
+          )}
+        </dt>
         <dd
           className="text-xl font-semibold tracking-[-0.02em] tabular-nums"
           data-testid="total-resumo"
@@ -95,7 +109,6 @@ function Totais({ subtotal, taxa, total, retirada }: Omit<ValoresResumo, "itens"
   )
 }
 
-/** No computador: o pedido sempre à vista ao lado dos passos, separado só por um fio. */
 export function ResumoLateral(valores: ValoresResumo) {
   const lojaEscolhida = useLoja()
   const quantidade = contarItens(valores.itens)
@@ -134,7 +147,6 @@ export function ResumoLateral(valores: ValoresResumo) {
   )
 }
 
-/** No celular e no tablet: uma linha entre fios que abre a lista de itens e os valores. */
 export function ResumoCompacto(valores: ValoresResumo) {
   const [aberto, setAberto] = useState(false)
   const quantidade = contarItens(valores.itens)
@@ -146,7 +158,7 @@ export function ResumoCompacto(valores: ValoresResumo) {
         aria-expanded={aberto}
         aria-controls="resumo-compacto"
         onClick={() => setAberto((atual) => !atual)}
-        className="flex min-h-14 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="flex min-h-14 w-full items-center gap-3 rounded-md text-left outline-none focus-visible:ring-3 focus-visible:ring-ring"
       >
         <span className="flex -space-x-2" aria-hidden="true">
           {valores.itens.slice(0, 3).map((item) => (

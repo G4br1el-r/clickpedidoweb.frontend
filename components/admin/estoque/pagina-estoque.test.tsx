@@ -177,7 +177,9 @@ describe("PaginaEstoque", { timeout: 15_000 }, () => {
 
     await acao(usuario, produto, "Configurar")
     const outra = within(screen.getByRole("dialog", { name: `Estoque de ${produto.nome}` }))
-    await usuario.click(outra.getByRole("switch", { name: "Controlar o estoque" }))
+    const controlar = outra.getByRole("switch", { name: "Controlar o estoque" })
+    expect(controlar).toHaveAttribute("data-slot", "interruptor")
+    await usuario.click(controlar)
     await usuario.click(outra.getByRole("button", { name: "Salvar" }))
     await waitFor(() =>
       expect(screen.queryByRole("row", { name: produto.nome })).not.toBeInTheDocument(),
@@ -198,6 +200,23 @@ describe("PaginaEstoque: carregamento e lote", { timeout: 15_000 }, () => {
     expect(within(aviso).getAllByTestId("esqueleto-linha").length).toBeGreaterThan(0)
     await screen.findByRole("table", { name: "Estoque" }, { timeout: 8000 })
     expect(screen.queryByRole("status", { name: "Carregando o estoque" })).not.toBeInTheDocument()
+  })
+
+  test("se a carga falha, mostra o erro e Tentar de novo traz o estoque", async () => {
+    const usuario = userEvent.setup()
+    vi.spyOn(api().produtos, "listar").mockRejectedValueOnce(new Error("sem rede"))
+    render(
+      <Provedores>
+        <PaginaEstoque />
+      </Provedores>,
+    )
+
+    const alerta = await screen.findByRole("alert", {}, { timeout: 8000 })
+    expect(alerta).toHaveTextContent("Não foi possível carregar o estoque")
+
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    await screen.findByRole("table", { name: "Estoque" }, { timeout: 8000 })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   test("marcar produtos mostra a barra de lote, e limpar a esconde", async () => {

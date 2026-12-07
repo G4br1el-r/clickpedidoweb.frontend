@@ -9,8 +9,11 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useFilialAtual } from "@/lib/admin/filial-atual"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import type { SegmentoPainelId } from "@/lib/admin/segmentos-painel"
+import { useRegistroDeFiliais } from "@/lib/filiais/registro"
+import { FILIAIS_DEMO } from "@/lib/mock/filiais"
 import { FormularioProduto } from "./formulario-produto"
 
 function Provedores({
@@ -60,10 +63,29 @@ beforeEach(async () => {
   await clear()
   reiniciarServidores()
   useSegmentoAtual.setState(useSegmentoAtual.getInitialState(), true)
+  useFilialAtual.setState(useFilialAtual.getInitialState(), true)
 })
 
 afterEach(() => {
   vi.useRealTimers()
+})
+
+describe("FormularioProduto: campos por filial", () => {
+  test("filial de lanchonete dentro da pizzaria segue as regras da lanchonete", async () => {
+    useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+    useFilialAtual.setState({ escolha: "pizzaria-burger-house" })
+    abrir("pizzaria")
+
+    expect((await formulario()).queryByLabelText("Preço de balcão")).not.toBeInTheDocument()
+  })
+
+  test("filial de pizzaria dentro da mesma loja mantém o preço de balcão", async () => {
+    useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+    useFilialAtual.setState({ escolha: "pizzaria-centro" })
+    abrir("pizzaria")
+
+    expect((await formulario()).getByLabelText("Preço de balcão")).toBeInTheDocument()
+  })
 })
 
 describe("FormularioProduto: campos por segmento", () => {
@@ -238,6 +260,14 @@ describe("FormularioProduto: combos da adega", () => {
   const opcoesDoCombo = async () =>
     (await servidorDo("adega").produtos.listar()).find((produto) => produto.id === COMBO)?.grupos ??
     []
+
+  test("as chaves do produto usam o interruptor da casa", async () => {
+    abrir("lanchonete")
+    const painel = await formulario()
+    const chaves = painel.getAllByRole("switch")
+    expect(chaves.length).toBeGreaterThan(0)
+    for (const chave of chaves) expect(chave).toHaveAttribute("data-slot", "interruptor")
+  })
 
   test("a opção ligada mostra o produto e continua ligada ao salvar", async () => {
     const usuario = userEvent.setup()

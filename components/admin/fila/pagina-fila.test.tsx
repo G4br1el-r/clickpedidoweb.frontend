@@ -226,7 +226,7 @@ describe("PaginaFila", () => {
     renderizar()
     const [cartao] = (await coluna("Novos")).getAllByRole("article")
     const numero = within(cartao).getByRole("heading").textContent ?? ""
-    await usuario.click(within(cartao).getByRole("button", { name: "Detalhes" }))
+    await usuario.click(within(cartao).getByRole("button", { name: /^Detalhes de #/ }))
     const detalhes = within(await screen.findByRole("dialog", { name: `Pedido ${numero}` }))
     await usuario.click(detalhes.getByRole("button", { name: "Imprimir cupom" }))
     expect(imprimir).toHaveBeenCalledTimes(1)
@@ -271,7 +271,7 @@ describe("PaginaFila", () => {
     const [cartao] = (await coluna("Novos")).getAllByRole("article")
     const numero = within(cartao).getByRole("heading").textContent ?? ""
 
-    await usuario.click(within(cartao).getByRole("button", { name: "Detalhes" }))
+    await usuario.click(within(cartao).getByRole("button", { name: /^Detalhes de #/ }))
     expect(await screen.findByRole("dialog", { name: `Pedido ${numero}` })).toBeInTheDocument()
   })
 })

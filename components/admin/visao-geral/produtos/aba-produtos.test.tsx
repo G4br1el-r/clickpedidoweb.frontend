@@ -16,7 +16,6 @@ const regiao = (nome: string) => within(screen.getByRole("region", { name: nome 
 const fato = (onde: ReturnType<typeof regiao>, rotulo: string) =>
   onde.getByText(rotulo, { selector: "dt" }).closest("[data-indicador]")
 
-/** O texto de cada linha da lista, com um espaço entre as partes visíveis. */
 const linhas = (onde: ReturnType<typeof regiao>) =>
   onde.getAllByRole("listitem").map((item) =>
     [...item.querySelectorAll("span, a")]
@@ -111,7 +110,6 @@ describe("AbaProdutos", () => {
       }),
     ]
     renderizar({ pedidos })
-    // Margem: (30 − 12) ÷ 30 = 60%; o custo cobre R$ 30 dos R$ 50.
     expect(fato(regiao("Produtos do período"), "Margem")).toHaveTextContent("60%")
     expect(fato(regiao("Produtos do período"), "Margem")).toHaveTextContent(
       "custo em 60% do faturamento",
@@ -162,7 +160,6 @@ describe("AbaProdutos", () => {
       "/admin/pedidos?busca=Calabresa&de=2026-11-12&ate=2026-11-13",
     )
 
-    // A barra se mede pelo primeiro colocado: a Coca (R$ 60) enche 75% da da Calabresa (R$ 80).
     const barras = ranking
       .getAllByRole("listitem")
       .map(
@@ -186,7 +183,6 @@ describe("AbaProdutos", () => {
 
   test("a curva ABC diz quantos produtos fazem cada parte do faturamento", () => {
     renderizar()
-    // Calabresa (50%) e Coca (37,5%) são A; o Guaraná, B; nenhum C.
     expect(linhas(regiao("Curva ABC"))).toEqual([
       "Classe A 2 produtos R$ 140,00 88%",
       "Classe B 1 produto R$ 20,00 13%",
@@ -300,9 +296,7 @@ describe("AbaProdutos: estoque", () => {
     ]
     const { unmount } = renderizar({ produtos })
     const estoque = regiao("Estoque")
-    // Parado: 10 × 2 + 3 × 2 + 4 × 1 = R$ 30.
     expect(estoque.getByText("Valor parado: R$ 30,00")).toBeInTheDocument()
-    // Em 2 dias: 4 Cocas (2 por dia) e 1 Guaraná (0,5 por dia); a Água não vendeu.
     expect(linhas(estoque)).toEqual([
       "Coca 10 un Acaba em ~5 dias",
       "Guaraná 3 un Acaba em ~6 dias",

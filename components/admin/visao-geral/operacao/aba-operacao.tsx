@@ -37,7 +37,6 @@ const porcento = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
 
 const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
-/** As etapas na ordem do pedido; as que nenhum pedido do período passou ficam de fora. */
 const ETAPAS = [
   ["aceite", "Aceite"],
   ["preparo", "Preparo"],
@@ -46,7 +45,6 @@ const ETAPAS = [
   ["total", "Total na loja"],
 ] as const
 
-/** Operação: quanto tempo os pedidos levam, quantos atrasam e quantos se perdem. */
 export function AbaOperacao({
   pedidos,
   periodo,
@@ -139,7 +137,7 @@ export function AbaOperacao({
             </Regua>
           </Secao>
 
-          <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
             <Secao
               titulo="Tempo por etapa"
               descricao={`${n.Pedidos} concluídos, em minutos`}
@@ -220,7 +218,7 @@ export function AbaOperacao({
         </>
       )}
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
         <Secao
           titulo="Cancelamentos por motivo"
           descricao="Toque num motivo para ver os cancelados"

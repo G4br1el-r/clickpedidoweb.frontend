@@ -1,6 +1,6 @@
 "use client"
 
-import { ArrowLeftIcon } from "lucide-react"
+import { ArrowLeftIcon, XIcon } from "lucide-react"
 import Image from "next/image"
 import Link from "next/link"
 import type { ReactNode } from "react"
@@ -9,27 +9,34 @@ import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { useLoja } from "@/lib/loja-atual"
 
-/**
- * Topo das telas do pedido: voltar, a marca da loja e, do lado, o que a tela precisar dizer.
- * Plano, no fundo da loja, com um fio embaixo; a atenção fica no conteúdo.
- */
-export function TopoPedido({ children }: { children?: ReactNode }) {
+type Voltar = { href: string; rotulo: string; icone: "seta" | "fechar" }
+
+const VOLTAR_AO_CARDAPIO: Voltar = { href: "/", rotulo: "Voltar ao cardápio", icone: "seta" }
+
+export function TopoPedido({
+  children,
+  voltar = VOLTAR_AO_CARDAPIO,
+}: {
+  children?: ReactNode
+  voltar?: Voltar
+}) {
   const loja = useLoja()
+  const Icone = voltar.icone === "fechar" ? XIcon : ArrowLeftIcon
 
   return (
     <header className="border-b border-border/70">
-      <div className="mx-auto flex h-14 w-full max-w-[1120px] items-center gap-1 px-2 md:h-16 md:px-6">
-        <Dica texto="Voltar ao cardápio">
+      <div className="mx-auto flex min-h-14 w-full max-w-[1120px] items-center gap-1 px-2 py-1 md:min-h-16 md:px-6">
+        <Dica texto={voltar.rotulo}>
           <Button asChild variant="ghost" size="toque" className="rounded-full">
-            <Link href="/" aria-label="Voltar ao cardápio">
-              <ArrowLeftIcon />
+            <Link href={voltar.href} aria-label={voltar.rotulo}>
+              <Icone />
             </Link>
           </Button>
         </Dica>
         <span className="relative ml-1 size-8 shrink-0 overflow-hidden rounded-[10px] bg-white ring-1 ring-border/70">
           <Image src={loja.logo} alt="" fill sizes="32px" />
         </span>
-        <p className="ml-2 min-w-0 flex-1 truncate text-[15px] font-semibold tracking-[-0.01em]">
+        <p className="ml-2 line-clamp-2 min-w-0 flex-1 text-[15px] leading-tight font-semibold tracking-[-0.01em]">
           {loja.nome}
         </p>
         <div className="flex shrink-0 items-center gap-1">

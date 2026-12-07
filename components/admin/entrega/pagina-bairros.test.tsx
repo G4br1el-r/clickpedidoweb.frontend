@@ -244,4 +244,64 @@ describe("PaginaBairros: carregamento e lote", () => {
     terminar()
     salvar.mockRestore()
   })
+
+  test("se os bairros não carregam, mostra a falha e Tentar de novo recarrega", async () => {
+    const usuario = userEvent.setup()
+    const listar = vi.spyOn(api().bairros, "listar").mockRejectedValueOnce(new Error("Sem conexão"))
+    render(
+      <Provedores>
+        <PaginaBairros />
+      </Provedores>,
+    )
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar os bairros",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(await screen.findByRole("table", { name: "Bairros" }, { timeout: 8000 })).toBeVisible()
+  })
+
+  test("a chave é o interruptor da casa e o aviso da troca desfaz", async () => {
+    const [bairro] = await api().bairros.listar()
+    const usuario = await abrir()
+    const chave = screen.getByRole("switch", { name: `${bairro.nome} ativo` })
+    expect(chave).toHaveAttribute("data-slot", "interruptor")
+
+    await usuario.click(chave)
+    expect(await screen.findByText(`${bairro.nome} desativado.`)).toBeInTheDocument()
+    await waitFor(() => expect(chave).not.toBeChecked())
+    expect(chave).toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    await waitFor(() => expect(chave).toBeChecked())
+  })
+
+  test("o aviso da taxa salva desfaz e volta a taxa anterior", async () => {
+    const [bairro] = await api().bairros.listar()
+    const usuario = await abrir()
+    const taxa = linha(bairro.nome).getByRole("textbox", { name: `Taxa de ${bairro.nome}` })
+    await usuario.clear(taxa)
+    await usuario.type(taxa, "11{Enter}")
+    await waitFor(async () => expect(await taxaNoServidor(bairro.nome)).toBe(11))
+
+    await usuario.click(await screen.findByRole("button", { name: "Desfazer" }))
+    await waitFor(async () => expect(await taxaNoServidor(bairro.nome)).toBe(bairro.taxa))
+  })
+
+  test("ativar e desativar em lote avisa com Desfazer, que volta o estado anterior", async () => {
+    const usuario = await abrir()
+    const [primeiro] = await api().bairros.listar()
+    await usuario.click(screen.getByRole("checkbox", { name: "Selecionar todos" }))
+    const antes = (await api().bairros.listar()).filter((item) => item.ativo).length
+    await usuario.click(await screen.findByRole("button", { name: /^Desativar/ }))
+    await waitFor(async () =>
+      expect((await api().bairros.listar()).filter((item) => item.ativo)).toHaveLength(0),
+    )
+
+    await usuario.click(await screen.findByRole("button", { name: "Desfazer" }))
+    await waitFor(async () =>
+      expect((await api().bairros.listar()).filter((item) => item.ativo)).toHaveLength(antes),
+    )
+    expect(primeiro).toBeDefined()
+  })
 })

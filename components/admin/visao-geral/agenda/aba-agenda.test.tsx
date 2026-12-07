@@ -9,7 +9,6 @@ const regiao = (nome: string) => within(screen.getByRole("region", { name: nome 
 const fato = (onde: ReturnType<typeof regiao>, rotulo: string) =>
   onde.getByText(rotulo, { selector: "dt" }).closest("[data-indicador]")
 
-/** Aberto todos os dias, das 9h às 18h. */
 const HORARIOS: HorarioFuncionamento[] = [0, 1, 2, 3, 4, 5, 6].map((dia) => ({
   dia,
   aberto: true,
@@ -69,7 +68,6 @@ describe("AbaAgenda", () => {
   test("a régua: ocupação, horários vagos hoje e amanhã e os cancelamentos", () => {
     renderizar()
     const regua = regiao("Agenda do período")
-    // 300 min marcados de 1.080 abertos.
     expect(fato(regua, "Ocupação")).toHaveTextContent("28%")
     expect(fato(regua, "Ocupação")).toHaveTextContent("5 h marcadas de 18 h")
     expect(fato(regua, "Vagos hoje")).toHaveTextContent("2")

@@ -18,7 +18,6 @@ const fato = (onde: ReturnType<typeof regiao>, rotulo: string) =>
 
 const CRIADO = new Date(2026, 10, 13, 19)
 
-/** Pedido com o histórico em minutos desde a criação; o status é o da última etapa. */
 function comHistorico(
   id: number,
   tipo: TipoPedido,
@@ -46,7 +45,6 @@ const ENTREGA = (id: number, saiu: number, entregou: number) =>
     ["concluido", entregou],
   ])
 
-/** Dois entregues (35 e 45 min), um cancelado por demora e um sem motivo. */
 const PEDIDOS: Pedido[] = [
   ENTREGA(1, 28, 35),
   ENTREGA(2, 30, 45),

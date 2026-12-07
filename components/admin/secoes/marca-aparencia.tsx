@@ -20,6 +20,7 @@ import { movimentoDoBicho } from "@/lib/admin/regras/bicho-velocidade"
 import type { TelaPrevia } from "@/lib/admin/secoes"
 import { clienteAtual } from "@/lib/cliente"
 import { cn } from "@/lib/utils"
+import { useBloqueio } from "../acao-protegida"
 import {
   avisarSacola,
   BlocoConfig,
@@ -194,6 +195,7 @@ export function SecaoCores() {
   const pro = useConfig((estado) => estado.pro)
   const compradas = useConfig((estado) => estado.compradas)
   const atualizar = useConfig((estado) => estado.atualizar)
+  const { bloqueado } = useBloqueio("editar")
 
   return (
     <>
@@ -205,6 +207,7 @@ export function SecaoCores() {
         <RadioGroup
           value={paleta}
           aria-label="Paleta"
+          disabled={bloqueado}
           onValueChange={(valor) => {
             const escolhida = PALETAS.find((item) => item.id === valor)
             if (!escolhida) return
@@ -544,6 +547,7 @@ function CampoVelocidade() {
   const reduzido = useReducedMotion() ?? false
   const velocidade = useConfig((estado) => estado.config.animacoes.velocidade)
   const atualizar = useConfig((estado) => estado.atualizar)
+  const { bloqueado } = useBloqueio("editar")
   // O slide vai da tartaruga (esquerda) ao coelho (direita): o contrário da duração.
   const rapidez = MAIS_CALMA + MAIS_RAPIDA - velocidade
   const fracao = (rapidez - MAIS_RAPIDA) / (MAIS_CALMA - MAIS_RAPIDA)
@@ -586,6 +590,7 @@ function CampoVelocidade() {
           <button
             type="button"
             aria-label="Mais calma"
+            disabled={bloqueado}
             onClick={() => definir(rapidez - PASSO_VELOCIDADE)}
             className={bicho(calma)}
           >
@@ -604,6 +609,7 @@ function CampoVelocidade() {
           min={MAIS_RAPIDA}
           max={MAIS_CALMA}
           step={PASSO_VELOCIDADE}
+          disabled={bloqueado}
           onValueChange={([valor]) => definir(valor)}
           className="flex-1 py-1.5"
         />
@@ -611,6 +617,7 @@ function CampoVelocidade() {
           <button
             type="button"
             aria-label="Mais rápida"
+            disabled={bloqueado}
             onClick={() => definir(rapidez + PASSO_VELOCIDADE)}
             className={bicho(rapida)}
           >

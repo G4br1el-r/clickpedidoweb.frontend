@@ -16,13 +16,18 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
+import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { idDaSecao } from "@/lib/acesso/catalogo"
+import { ProvedorDeTela, useAcesso, useSecoesPermitidas } from "@/lib/admin/acesso"
 import { type SecaoConfig, useConfig, useConfigCarregada } from "@/lib/admin/config"
 import { secoesParaRestaurar, textoDaRestauracao } from "@/lib/admin/regras/restaurar-grupo"
-import { buscarSecao, GRUPOS, type GrupoSecoes, type InfoSecao, SECOES } from "@/lib/admin/secoes"
+import { buscarSecao, GRUPOS, type GrupoSecoes, type InfoSecao } from "@/lib/admin/secoes"
 import { plural } from "@/lib/formato"
+import { Cadeado, ComMotivoDeBloqueio } from "./acao-protegida"
 import { useSecoesPendentes } from "./barra-acoes"
 import { BlocoSecao } from "./bloco-secao"
+import { useBloqueioDeConfig } from "./bloqueio-de-config"
 import { CabecalhoPagina } from "./cabecalho-pagina"
 import { usePrevia } from "./previa/estado"
 import { COMPONENTES_SECAO } from "./secoes/registro"
@@ -72,13 +77,30 @@ export function PaginaSecao({ id }: { id: SecaoConfig }) {
   // Enquanto as configurações salvas carregam, os campos não piscam com os valores padrão.
   const hidratada = useConfigCarregada()
   const Componente = COMPONENTES_SECAO[secao.id]
+  const { pode } = useAcesso()
+  const liberada = pode(idDaSecao(secao.id), "ver")
 
   useEffect(() => {
     definirTela(secao.tela)
   }, [secao.tela, definirTela])
 
+  if (!liberada) {
+    const Icone = secao.icone
+    return (
+      <Empty className="border">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Icone />
+          </EmptyMedia>
+          <EmptyTitle>Sem acesso a {secao.titulo}</EmptyTitle>
+          <EmptyDescription>O perfil que você está usando não libera esta seção.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
+  }
+
   return (
-    <>
+    <ProvedorDeTela tela={idDaSecao(secao.id)}>
       <CabecalhoPagina titulo={secao.titulo} resumo={secao.descricao} />
       {hidratada ? (
         <Sequencia className="flex flex-col gap-10">
@@ -87,7 +109,7 @@ export function PaginaSecao({ id }: { id: SecaoConfig }) {
       ) : (
         <Carregando />
       )}
-    </>
+    </ProvedorDeTela>
   )
 }
 
@@ -135,6 +157,7 @@ function RestaurarGrupo({ grupo }: { grupo: GrupoSecoes }) {
   const restaurarSecao = useConfig((estado) => estado.restaurarSecao)
   const atualizar = useConfig((estado) => estado.atualizar)
   const secoes = useMemo(() => secoesParaRestaurar(grupo, config), [grupo, config])
+  const { bloqueado, motivo } = useBloqueioDeConfig()
   if (secoes.length === 0) return null
 
   const restaurar = () => {
@@ -153,18 +176,21 @@ function RestaurarGrupo({ grupo }: { grupo: GrupoSecoes }) {
 
   return (
     <AlertDialog>
-      <AlertDialogTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="-my-1 text-muted-foreground max-md:min-h-11"
-          aria-label={`Restaurar ${grupo} (${plural(secoes.length, "seção", "seções")})`}
-        >
-          <RotateCcwIcon data-icon="inline-start" />
-          Restaurar
-        </Button>
-      </AlertDialogTrigger>
+      <ComMotivoDeBloqueio motivo={motivo}>
+        <AlertDialogTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="-my-1 text-muted-foreground max-md:min-h-11"
+            aria-label={`Restaurar ${grupo} (${plural(secoes.length, "seção", "seções")})`}
+            disabled={bloqueado}
+          >
+            {bloqueado ? <Cadeado /> : <RotateCcwIcon data-icon="inline-start" />}
+            Restaurar
+          </Button>
+        </AlertDialogTrigger>
+      </ComMotivoDeBloqueio>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Restaurar {grupo} ao padrão?</AlertDialogTitle>
@@ -186,6 +212,7 @@ function RestaurarGrupo({ grupo }: { grupo: GrupoSecoes }) {
 export function VisaoGeral() {
   const definirTela = usePrevia((estado) => estado.definirTela)
   const pendentes = useSecoesPendentes()
+  const permitidas = useSecoesPermitidas()
 
   useEffect(() => {
     definirTela("inicio")
@@ -198,19 +225,23 @@ export function VisaoGeral() {
         resumo="Deixe a loja com a cara da sua marca. Tudo aparece na prévia na hora."
       />
       <Sequencia className="flex flex-col gap-8">
-        {GRUPOS.map((grupo) => (
-          <BlocoSecao key={grupo} titulo={grupo} acao={<RestaurarGrupo grupo={grupo} />}>
-            <ul className="-mt-2 grid gap-x-8 @xl/conteudo:grid-cols-2">
-              {SECOES.filter((secao) => secao.grupo === grupo).map((secao) => (
-                <LinhaSecao
-                  key={secao.id}
-                  secao={secao}
-                  pendente={pendentes.some((item) => item.id === secao.id)}
-                />
-              ))}
-            </ul>
-          </BlocoSecao>
-        ))}
+        {GRUPOS.filter((grupo) => permitidas.some((secao) => secao.grupo === grupo)).map(
+          (grupo) => (
+            <BlocoSecao key={grupo} titulo={grupo} acao={<RestaurarGrupo grupo={grupo} />}>
+              <ul className="-mt-2 grid gap-x-8 @xl/conteudo:grid-cols-2">
+                {permitidas
+                  .filter((secao) => secao.grupo === grupo)
+                  .map((secao) => (
+                    <LinhaSecao
+                      key={secao.id}
+                      secao={secao}
+                      pendente={pendentes.some((item) => item.id === secao.id)}
+                    />
+                  ))}
+              </ul>
+            </BlocoSecao>
+          ),
+        )}
       </Sequencia>
     </>
   )

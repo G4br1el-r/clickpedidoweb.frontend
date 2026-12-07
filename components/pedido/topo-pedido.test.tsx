@@ -22,4 +22,23 @@ describe("TopoPedido", () => {
     expect(screen.getByText("Pedido nº 2234")).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Alternar tema claro e escuro" })).toBeInTheDocument()
   })
+
+  test("o acompanhamento troca a seta por um Cardápio que fecha a tela", () => {
+    render(
+      <TooltipProvider>
+        <TopoPedido voltar={{ href: "/", rotulo: "Cardápio", icone: "fechar" }} />
+      </TooltipProvider>,
+    )
+    expect(screen.getByRole("link", { name: "Cardápio" })).toHaveAttribute("href", "/")
+    expect(screen.queryByRole("link", { name: "Voltar ao cardápio" })).not.toBeInTheDocument()
+  })
+
+  test("o nome longo da loja não some: quebra em até duas linhas em vez de cortar", () => {
+    render(
+      <TooltipProvider>
+        <TopoPedido />
+      </TooltipProvider>,
+    )
+    expect(screen.getByText("Casa da Pizza")).toHaveClass("line-clamp-2")
+  })
 })

@@ -2,13 +2,13 @@
 
 import { usePathname } from "next/navigation"
 import { useEffect } from "react"
-import { LOJAS, useLojaAtual } from "@/lib/loja-atual"
+import { LOJAS, NOMES_DAS_LOJAS, useLoja, useLojaAtual } from "@/lib/loja-atual"
 
 /** Troca o nome de outra loja pelo da escolhida no título da aba. */
 function ajustarTitulo(nome: string) {
-  for (const { loja } of LOJAS) {
-    if (loja.nome !== nome && document.title.includes(loja.nome)) {
-      document.title = document.title.replace(loja.nome, nome)
+  for (const outro of NOMES_DAS_LOJAS) {
+    if (outro !== nome && document.title.includes(outro)) {
+      document.title = document.title.replace(outro, nome)
     }
   }
 }
@@ -19,7 +19,7 @@ function ajustarTitulo(nome: string) {
  * No painel (/admin), as cores são as do painel.
  */
 export function TemaDaLoja() {
-  const id = useLojaAtual((estado) => estado.id)
+  const { id, nome } = useLoja()
   const hidratada = useLojaAtual((estado) => estado.hidratada)
   const caminho = usePathname()
 
@@ -31,13 +31,12 @@ export function TemaDaLoja() {
     else raiz.dataset.loja = id
     if (noPainel) return
 
-    const nome = LOJAS.find(({ loja }) => loja.id === id)?.loja.nome ?? LOJAS[0].loja.nome
     ajustarTitulo(nome)
     // O Next escreve o título da página quando ela chega (e a cada navegação): reaplica.
     const observador = new MutationObserver(() => ajustarTitulo(nome))
     observador.observe(document.head, { subtree: true, childList: true, characterData: true })
     return () => observador.disconnect()
-  }, [id, hidratada, caminho])
+  }, [id, nome, hidratada, caminho])
 
   return null
 }

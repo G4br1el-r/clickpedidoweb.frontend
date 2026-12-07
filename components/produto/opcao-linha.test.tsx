@@ -14,6 +14,17 @@ const SABOR = {
   itens: [{ id: "carne", nome: "Carne", extra: 0 }],
 } as GrupoOpcao
 
+const BORDA = {
+  ...SABOR,
+  id: "borda",
+  nome: "Borda",
+  titulo: "Escolha a borda",
+  itens: [
+    { id: "sem", nome: "Sem borda", extra: 0 },
+    { id: "catupiry", nome: "Catupiry", extra: 8 },
+  ],
+} as GrupoOpcao
+
 function linha() {
   render(
     <RadioGroup aria-label="Escolha o sabor">
@@ -44,5 +55,29 @@ describe("linha de opção", () => {
   test("na pizzaria, a opção ganha a miniatura desenhada", () => {
     linha()
     expect(document.querySelector("[data-miniatura]")).not.toBeNull()
+  })
+
+  test("quando todas as opções do grupo são grátis, ninguém repete 'Incluso'", () => {
+    linha()
+    expect(screen.queryByText("Incluso")).not.toBeInTheDocument()
+  })
+
+  test("quando só algumas cobram, a grátis diz 'Incluso' e a paga mostra o acréscimo", () => {
+    render(
+      <RadioGroup aria-label="Escolha a borda">
+        {BORDA.itens.map((item) => (
+          <OpcaoLinha
+            key={item.id}
+            grupo={BORDA}
+            item={item}
+            selecionada={false}
+            invalida={false}
+            aoClicar={() => {}}
+          />
+        ))}
+      </RadioGroup>,
+    )
+    expect(screen.getAllByText("Incluso")).toHaveLength(1)
+    expect(screen.getByText(/\+ R\$\s8,00/)).toBeInTheDocument()
   })
 })

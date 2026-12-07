@@ -2,13 +2,11 @@ import { subMinutes } from "date-fns"
 import { describe, expect, test } from "vitest"
 import { catalogoDeTeste } from "../../dados/catalogo-de-teste"
 import { pedidoDeTeste as pedido } from "../pedidos-de-teste"
-import { alertasDoPainel, type EntradaAlertas } from "./alertas"
+import { type Alerta, alertasDoPainel, type EntradaAlertas, priorizarAlertas } from "./alertas"
 
-/** Sexta, 13/11/2026, 20:30. */
 const AGORA = new Date(2026, 10, 13, 20, 30)
 const minutosAtras = (minutos: number) => subMinutes(AGORA, minutos)
 
-/** Loja aberta na mão, sem estoque, sem farmácia e sem meta: nada a avisar. */
 function entrada(mudancas: Partial<EntradaAlertas> = {}): EntradaAlertas {
   return {
     segmento: "pizzaria",
@@ -86,7 +84,6 @@ describe("alertasDoPainel", () => {
         acao: { rotulo: "Configurações da loja", href: "/admin/loja" },
       },
     ])
-    // Fora do horário, fechada é o normal.
     const madrugada = new Date(2026, 10, 13, 3)
     expect(alertasDoPainel(entrada({ loja: fechada, agora: madrugada }))).toEqual([])
   })
@@ -219,10 +216,48 @@ describe("alertasDoPainel", () => {
     ])
     expect(alertasDoPainel(entrada({ meta })).at(-1)).toEqual({
       id: "meta-em-risco",
-      // O Intl separa o R$ com espaço não separável.
       texto: "A meta de hoje está em risco: faltam R$ 1.033,33",
       acao: { rotulo: "Ver a meta", href: "#meta" },
     })
     expect(alertasDoPainel(entrada({ meta: { ...meta, emRisco: false } }))).toEqual([])
+  })
+})
+
+const alertaDe = (id: Alerta["id"]): Alerta => ({
+  id,
+  texto: id,
+  acao: { rotulo: "Ver", href: "/admin" },
+})
+
+describe("priorizarAlertas", () => {
+  test("atraso e estoque zerado vêm antes do resto, e os mais urgentes cabem no limite", () => {
+    const alertas = (
+      ["estoque-baixo", "lotes", "receitas", "estoque-zerado", "atrasados"] as const
+    ).map(alertaDe)
+
+    const { visiveis, restantes } = priorizarAlertas(alertas, 3)
+
+    expect(visiveis.map((alerta) => alerta.id)).toEqual([
+      "atrasados",
+      "estoque-zerado",
+      "estoque-baixo",
+    ])
+    expect(restantes.map((alerta) => alerta.id)).toEqual(["lotes", "receitas"])
+  })
+
+  test("a ordem original desempata alertas de mesma urgência", () => {
+    const { visiveis } = priorizarAlertas(
+      ["receitas", "lotes"].map((id) => alertaDe(id as Alerta["id"])),
+      2,
+    )
+
+    expect(visiveis.map((alerta) => alerta.id)).toEqual(["receitas", "lotes"])
+  })
+
+  test("com alertas até o limite, nada fica de fora", () => {
+    const { visiveis, restantes } = priorizarAlertas([alertaDe("pesagem")], 3)
+
+    expect(visiveis).toHaveLength(1)
+    expect(restantes).toEqual([])
   })
 })

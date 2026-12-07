@@ -28,7 +28,6 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Switch } from "@/components/ui/switch"
 import {
   useAlternarProduto,
   useCopiarProduto,
@@ -38,9 +37,13 @@ import {
 import type { Produto } from "@/lib/admin/dados/tipos"
 import { semRelogioDoNavegador } from "@/lib/admin/movimento"
 import { percentualOferta } from "@/lib/admin/regras/cardapio"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { Cadeado, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
+import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { SeloLista, SeloTarja } from "../farmacia/selos"
+import { Interruptor } from "../interruptor"
 import { ItemEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
 
@@ -54,7 +57,8 @@ const TEMPO_SALVO = 1800
  * Ao gravar, um "Salvo" aparece ao lado e some sozinho; o campo não muda de tamanho.
  */
 function PrecoNaLinha({ produto }: { produto: Produto }) {
-  const definirPreco = useDefinirPreco()
+  const definirPreco = useDefinirPreco(produto.filialId)
+  const { bloqueado, motivo } = useBloqueio("editar")
   const semMovimento = useReducedMotion()
   const [valor, setValor] = useState<number | undefined>(produto.preco)
   const [salvo, setSalvo] = useState(false)
@@ -106,33 +110,36 @@ function PrecoNaLinha({ produto }: { produto: Produto }) {
           )}
         </AnimatePresence>
       </span>
-      <NumericFormat
-        customInput={Input}
-        aria-label="Preço"
-        inputMode="decimal"
-        prefix="R$ "
-        decimalSeparator=","
-        thousandSeparator="."
-        decimalScale={2}
-        fixedDecimalScale
-        value={valor ?? ""}
-        onValueChange={({ floatValue }) => setValor(floatValue)}
-        onKeyDown={(evento) => {
-          if (evento.key === "Enter") {
-            evento.preventDefault()
-            salvar()
-          } else if (evento.key === "Escape") {
-            setValor(produto.preco)
-          }
-        }}
-        onBlur={salvar}
-        className={cn(
-          // Parece texto até a pessoa passar o mouse ou focar: a lista continua escaneável.
-          "h-9 w-28 border-transparent bg-foreground/[0.035] text-right font-medium tabular-nums shadow-none transition-[border-color,background-color,box-shadow] duration-150 hover:border-border md:h-8",
-          "focus-visible:bg-background",
-          alterado && "border-(--grafico) bg-background ring-1 ring-(--grafico)",
-        )}
-      />
+      <ComMotivoDeBloqueio motivo={motivo}>
+        <NumericFormat
+          customInput={Input}
+          aria-label="Preço"
+          inputMode="decimal"
+          prefix="R$ "
+          decimalSeparator=","
+          thousandSeparator="."
+          decimalScale={2}
+          fixedDecimalScale
+          disabled={bloqueado}
+          value={valor ?? ""}
+          onValueChange={({ floatValue }) => setValor(floatValue)}
+          onKeyDown={(evento) => {
+            if (evento.key === "Enter") {
+              evento.preventDefault()
+              salvar()
+            } else if (evento.key === "Escape") {
+              setValor(produto.preco)
+            }
+          }}
+          onBlur={salvar}
+          className={cn(
+            // Parece texto até a pessoa passar o mouse ou focar: a lista continua escaneável.
+            "h-9 w-28 border-transparent bg-foreground/[0.035] text-right font-medium tabular-nums shadow-none transition-[border-color,background-color,box-shadow] duration-150 hover:border-border md:h-8",
+            "focus-visible:bg-background",
+            alterado && "border-(--grafico) bg-background ring-1 ring-(--grafico)",
+          )}
+        />
+      </ComMotivoDeBloqueio>
     </div>
   )
 }
@@ -172,9 +179,20 @@ function Chave({
   ligada: boolean
   aoMudar: () => void
 }) {
+  const { bloqueado, motivo } = useBloqueio("editar")
   return (
     <div className="flex items-center gap-2">
-      <Switch id={id} checked={ligada} onCheckedChange={aoMudar} />
+      <ComMotivoDeBloqueio motivo={motivo}>
+        <Interruptor
+          id={id}
+          marcado={ligada}
+          disabled={bloqueado}
+          aoMudar={() => {
+            aoMudar()
+            return null
+          }}
+        />
+      </ComMotivoDeBloqueio>
       <Label
         htmlFor={id}
         className={cn(
@@ -194,6 +212,7 @@ export function LinhaProduto({
   indice,
   mostrarBalcao,
   marcado,
+  bloqueado = false,
   aoMarcar,
   aoEditar,
 }: {
@@ -203,16 +222,31 @@ export function LinhaProduto({
   mostrarBalcao: boolean
   /** Marcado para a ação em lote. */
   marcado: boolean
+  bloqueado?: boolean
   aoMarcar: () => void
   aoEditar: () => void
 }) {
   // Na saída (produto excluído ou fora do filtro) a linha ainda some por 160 ms: já não conta
   // para o leitor de tela nem para o toque.
   const presente = useIsPresent()
-  const alternar = useAlternarProduto()
-  const copiar = useCopiarProduto()
-  const excluir = useExcluirProduto()
+  const chave = chaveDaLinha(produto)
+  const alternar = useAlternarProduto(produto.filialId)
+  const copiar = useCopiarProduto(produto.filialId)
+  const excluir = useExcluirProduto(produto.filialId)
   const [confirmando, setConfirmando] = useState(false)
+  const bloqueioCriar = useBloqueio("criar")
+  const bloqueioExcluir = useBloqueio("excluir")
+  const alternarComAviso = (
+    campo: "disponivel" | "ativo",
+    avisos: { ligado: string; desligado: string },
+  ) => {
+    const ficaLigado = !produto[campo]
+    const inverter = () => alternar.mutate({ id: produto.id, campo })
+    alternar
+      .mutateAsync({ id: produto.id, campo })
+      .then(() => avisarComDesfazer(ficaLigado ? avisos.ligado : avisos.desligado, inverter))
+      .catch((erro: Error) => toast.error(erro.message))
+  }
   const desconto = percentualOferta(produto)
   const opcoes = produto.grupos.length
   const detalhe =
@@ -243,13 +277,14 @@ export function LinhaProduto({
       >
         {/* O rótulo inteiro é o alvo: 44 px no celular, 32 px no computador. */}
         <label
-          htmlFor={`${produto.id}-marca`}
+          htmlFor={`${chave}-marca`}
           className="-ml-3 flex size-11 shrink-0 cursor-pointer items-center justify-center md:ml-0 md:size-8"
         >
           <Checkbox
-            id={`${produto.id}-marca`}
+            id={`${chave}-marca`}
             aria-label={`Selecionar ${produto.nome}`}
             checked={marcado}
+            disabled={bloqueado}
             onCheckedChange={aoMarcar}
             className="max-md:size-5"
           />
@@ -322,21 +357,30 @@ export function LinhaProduto({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
-              <DropdownMenuItem
-                onSelect={() =>
-                  copiar.mutate(produto.id, { onSuccess: () => toast.success("Cópia criada.") })
-                }
-              >
-                <CopyIcon />
-                Copiar
-              </DropdownMenuItem>
+              <ComMotivoDeBloqueio motivo={bloqueioCriar.motivo}>
+                <DropdownMenuItem
+                  disabled={bloqueioCriar.bloqueado}
+                  onSelect={() =>
+                    copiar.mutate(produto.id, { onSuccess: () => toast.success("Cópia criada.") })
+                  }
+                >
+                  {bloqueioCriar.bloqueado ? <Cadeado /> : <CopyIcon />}
+                  Copiar
+                </DropdownMenuItem>
+              </ComMotivoDeBloqueio>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
             <DropdownMenuGroup>
-              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmando(true)}>
-                <Trash2Icon />
-                Excluir
-              </DropdownMenuItem>
+              <ComMotivoDeBloqueio motivo={bloqueioExcluir.motivo}>
+                <DropdownMenuItem
+                  variant="destructive"
+                  disabled={bloqueioExcluir.bloqueado}
+                  onSelect={() => setConfirmando(true)}
+                >
+                  {bloqueioExcluir.bloqueado ? <Cadeado /> : <Trash2Icon />}
+                  Excluir
+                </DropdownMenuItem>
+              </ComMotivoDeBloqueio>
             </DropdownMenuGroup>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -344,16 +388,26 @@ export function LinhaProduto({
 
       <div className="flex basis-full items-center gap-4 @3xl:basis-auto">
         <Chave
-          id={`${produto.id}-disponivel`}
+          id={`${chave}-disponivel`}
           rotulo="Disponível"
           ligada={produto.disponivel}
-          aoMudar={() => alternar.mutate({ id: produto.id, campo: "disponivel" })}
+          aoMudar={() =>
+            alternarComAviso("disponivel", {
+              ligado: `${produto.nome} disponível de novo.`,
+              desligado: `${produto.nome} marcado como esgotado.`,
+            })
+          }
         />
         <Chave
-          id={`${produto.id}-ativo`}
+          id={`${chave}-ativo`}
           rotulo="Visível"
           ligada={produto.ativo}
-          aoMudar={() => alternar.mutate({ id: produto.id, campo: "ativo" })}
+          aoMudar={() =>
+            alternarComAviso("ativo", {
+              ligado: `${produto.nome} visível no cardápio.`,
+              desligado: `${produto.nome} oculto do cardápio.`,
+            })
+          }
         />
       </div>
 

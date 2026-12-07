@@ -1,4 +1,4 @@
-import { addDays, format, parseISO, startOfDay } from "date-fns"
+import { addDays, format, isSameDay, parseISO, startOfDay } from "date-fns"
 import { ptBR } from "date-fns/locale"
 import type { HorarioFuncionamento } from "./admin/dados/tipos"
 import { expediente, horariosLivres } from "./admin/regras/agenda"
@@ -40,4 +40,12 @@ export function horariosParaAgendar(consulta: {
 /** "sábado, 14/11, às 10:00": como a revisão e o acompanhamento mostram o horário. */
 export function textoDoHorario(inicio: string): string {
   return format(parseISO(inicio), "EEEE, dd/MM, 'às' HH:mm", { locale: ptBR })
+}
+
+const ABREVIACAO_DO_DIA = 3
+
+export function rotuloDoDia(dia: Date, agora: Date): string {
+  if (isSameDay(dia, agora)) return "hoje"
+  if (isSameDay(dia, addDays(agora, 1))) return "amanhã"
+  return format(dia, "EEEE", { locale: ptBR }).slice(0, ABREVIACAO_DO_DIA)
 }

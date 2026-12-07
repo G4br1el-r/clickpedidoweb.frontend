@@ -10,6 +10,7 @@ import {
 import { uniformInt } from "pure-rand/distribution/uniformInt"
 import { xoroshiro128plus } from "pure-rand/generator/xoroshiro128plus"
 import type { RandomGenerator } from "pure-rand/types/RandomGenerator"
+import { VARIACAO_PADRAO, type VariacaoDaFilial } from "@/lib/filiais/variacao"
 import { horariosLivres } from "../regras/agenda"
 import { calcularPesagem } from "../regras/pesagem"
 import { proximoStatus } from "../regras/status"
@@ -32,6 +33,7 @@ import type {
 export type OpcoesGeracao = {
   catalogo: CatalogoLoja
   segmento: SegmentoPainelId
+  variacao?: VariacaoDaFilial
   /** Primeiro dia gerado. */
   de: Date
   /** Momento atual: nada é criado depois dele, e hoje tem pedidos em andamento. */
@@ -118,10 +120,14 @@ const minutos = (hora: string) => {
   return h * 60 + m
 }
 
-/** Sorteador do dia: o mesmo dia e segmento sempre dão a mesma sequência. */
-function sorteador(dia: Date, segmento: SegmentoPainelId) {
+export const ESCALA_DO_SAL_DA_FILIAL = 104_729
+
+/** Sorteador do dia: o mesmo dia, segmento e filial sempre dão a mesma sequência. */
+function sorteador(dia: Date, segmento: SegmentoPainelId, sal: number) {
   const indice = SEGMENTOS_PAINEL.findIndex((item) => item.id === segmento)
-  return sorteadorDaSemente(Number(format(dia, "yyyyMMdd")) * 10 + indice)
+  return sorteadorDaSemente(
+    Number(format(dia, "yyyyMMdd")) * 10 + indice + sal * ESCALA_DO_SAL_DA_FILIAL,
+  )
 }
 
 export function sorteadorDaSemente(semente: number) {
@@ -428,6 +434,7 @@ export function gerarPedidos({
   agora,
   ultimo,
   agendamentos,
+  variacao = VARIACAO_PADRAO,
 }: OpcoesGeracao): Pedido[] {
   const { loja } = catalogo
   const produtos = catalogo.produtos.filter((produto) => produto.ativo && produto.disponivel)
@@ -464,11 +471,12 @@ export function gerarPedidos({
       abre + 60,
     )
     const hoje = isSameDay(dia, agora)
-    const sorte = sorteador(dia, segmento)
+    const sorte = sorteador(dia, segmento, variacao.sal)
     const fimDeSemana = [0, 5, 6].includes(dia.getDay())
-    const quantidade = salao
+    const sorteados = salao
       ? sorte.inteiro(3, 6)
       : sorte.inteiro(10, 18) + (fimDeSemana ? sorte.inteiro(6, 12) : 0)
+    const quantidade = Math.max(1, Math.round(sorteados * variacao.volume))
 
     // Hoje, o sorteio vai até 90 min atrás; o movimento de agora vem do roteiro AO_VIVO.
     const limite = hoje && !salao ? addMinutes(agora, -90) : agora

@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto"
-import { clear, set } from "idb-keyval"
+import { clear, get, keys, set } from "idb-keyval"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { catalogoDeTeste } from "./catalogo-de-teste"
 import { carregarCatalogo } from "./catalogos"
@@ -1474,5 +1474,63 @@ describe("servidor de demonstração", () => {
 
     await api.restaurar()
     expect((await api.pedidos.buscar(novo.id))?.status).toBe("recebido")
+  })
+})
+
+describe("servidor por filial", () => {
+  const filial = (chave: string, variacao?: { sal: number; volume: number }) =>
+    criarServidor({
+      segmento: "lanchonete",
+      chave,
+      ...(variacao ? { variacao } : {}),
+      carregarCatalogo: async () => catalogoDeTeste(),
+      espera: 0,
+    })
+
+  test("guarda a base na chave da filial e não mexe na chave do segmento", async () => {
+    await filial("lanchonete-praca").base()
+
+    const guardadas = await keys()
+    expect(guardadas).toContain("clickpedido-admin-dados:lanchonete-praca")
+    expect(guardadas).not.toContain("clickpedido-admin-dados:lanchonete")
+  })
+
+  test("sem chave, a matriz continua guardando na chave do segmento", async () => {
+    await servidor().base()
+
+    expect(await get("clickpedido-admin-dados:lanchonete")).toBeDefined()
+  })
+
+  test("cada filial tem a própria base: cancelar numa não cancela na outra", async () => {
+    const matriz = filial("lanchonete")
+    const praca = filial("lanchonete-praca")
+    const [alvo] = await matriz.pedidos.listar({ status: ["recebido"] })
+
+    await matriz.pedidos.cancelar(alvo.id, alvo.status)
+
+    const naPraca = await praca.pedidos.buscar(alvo.id)
+    expect(naPraca?.status).not.toBe("cancelado")
+  })
+
+  test("a variação muda os pedidos gerados para a filial", async () => {
+    const matriz = await filial("lanchonete").pedidos.listar()
+    const praca = await filial("lanchonete-praca", { sal: 1, volume: 0.5 }).pedidos.listar()
+
+    expect(praca.length).toBeLessThan(matriz.length)
+    expect(praca.map((pedido) => pedido.token)).not.toEqual(
+      matriz.slice(0, praca.length).map((pedido) => pedido.token),
+    )
+  })
+
+  test("os dados guardados na versão 4 são recriados para trazer o recorte por filial", async () => {
+    await set("clickpedido-admin-dados:lanchonete", {
+      versao: 4,
+      geradoEm: AGORA.toISOString(),
+      base: { ...catalogoDeTeste(), pedidos: [], movimentosEstoque: [] },
+    })
+
+    const base = await servidor().base()
+
+    expect(base.pedidos.length).toBeGreaterThan(0)
   })
 })

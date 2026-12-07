@@ -37,6 +37,7 @@ async function irParaFarmacia(page: Page) {
   await page.getByRole("button", { name: "Loja: Casa da Pizza" }).click()
   await page.getByRole("menuitemradio", { name: /Drogaria Bem Estar/ }).click()
   await expect(page.getByRole("heading", { level: 1, name: "Drogaria Bem Estar" })).toBeVisible()
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0, { timeout: 10_000 })
   await esperarAnimacoes(page)
 }
 

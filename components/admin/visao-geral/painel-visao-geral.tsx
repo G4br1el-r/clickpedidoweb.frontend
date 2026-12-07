@@ -6,31 +6,24 @@ import dynamic from "next/dynamic"
 import Link from "next/link"
 import { useState } from "react"
 import { Progress } from "@/components/ui/progress"
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { Alerta } from "@/lib/admin/regras/dashboard/alertas"
 import type { SituacaoMeta } from "@/lib/admin/regras/dashboard/metas"
 import { nomesDo } from "@/lib/admin/regras/dashboard/nomes"
 import type { Resumo } from "@/lib/admin/regras/dashboard/resumo"
-import type { Destaque } from "@/lib/admin/regras/dashboard/segmento"
+import { type Destaque, destaquesSemAlerta } from "@/lib/admin/regras/dashboard/segmento"
 import {
   type ComparacaoHoje,
   textosDaSemanaPassada,
 } from "@/lib/admin/regras/dashboard/semana-passada"
 import { diasNoPeriodo, type Periodo } from "@/lib/admin/regras/periodo"
 import type { SegmentoPainelId } from "@/lib/admin/segmentos-painel"
+import type { LinhaPorFilial } from "@/lib/filiais/por-filial"
+import type { Filial } from "@/lib/filiais/tipos"
 import { emReais, plural } from "@/lib/formato"
 import { BlocoSecao } from "../bloco-secao"
 import { ItemEntrando } from "../movimento/entrada-admin"
-import { SeloStatus } from "../pedidos/selos"
 import { Indicador, Regua } from "../regua"
 import { AoVivoRadar } from "./ao-vivo"
 import { BlocoMeta } from "./bloco-meta"
@@ -39,8 +32,9 @@ import { FaixaAtencao } from "./faixa-atencao"
 import type { MedidaDoGrafico } from "./grafico-por-dia"
 import { inteiro, Numero } from "./numero"
 import { Secao, Variacao } from "./partes"
+import { PedidosRecentes } from "./pedidos-recentes"
+import { BlocoPorFilial } from "./por-filial/bloco-por-filial"
 
-// Recharts pesa: o gráfico chega depois, só no navegador, com o esqueleto no lugar.
 const GraficoPorDia = dynamic(() => import("./grafico-por-dia"), {
   ssr: false,
   loading: () => <EsqueletoGrafico />,
@@ -80,7 +74,6 @@ function ListaMaisVendidos({ produtos }: { produtos: Resumo["maisVendidos"]["per
   )
 }
 
-/** Resumo: o dia de hoje e o essencial do período. */
 export function AbaResumo({
   resumo,
   periodo,
@@ -90,20 +83,25 @@ export function AbaResumo({
   meta = null,
   destaques = [],
   sincronizando = false,
+  atualizadoEm = null,
+  chaveDaMeta,
+  metaSomenteLeitura = false,
+  porFilial,
+  filiais,
 }: {
   resumo: Resumo
   periodo: Periodo
   segmento: SegmentoPainelId
-  /** Hoje contra o mesmo dia da semana passada, até a mesma hora. */
   comparacao?: ComparacaoHoje
-  /** O que precisa de atenção agora; vazio esconde a faixa. */
   alertas?: Alerta[]
-  /** Situação da meta do mês; `null` quando a loja ainda não definiu. */
   meta?: SituacaoMeta | null
-  /** Os números próprios do segmento: agenda, receitas, pesagem, mesas. */
   destaques?: Destaque[]
-  /** Os pedidos estão sendo conferidos de novo: o selo "Ao vivo" vira radar. */
   sincronizando?: boolean
+  atualizadoEm?: number | null
+  chaveDaMeta?: string
+  metaSomenteLeitura?: boolean
+  porFilial?: LinhaPorFilial[]
+  filiais?: Pick<Filial, "id" | "nome">[]
 }) {
   const [medida, setMedida] = useState<MedidaDoGrafico>("faturamento")
   const n = nomesDo(segmento)
@@ -118,6 +116,8 @@ export function AbaResumo({
     ) : undefined
   const dias = diasNoPeriodo(periodo)
   const { hoje, periodo: kpi } = resumo
+  const complementos = destaquesSemAlerta(destaques, alertas)
+  const [destaqueUnico] = complementos.length === 1 ? complementos : []
   const anteriores = dias === 1 ? "o dia anterior" : `os ${dias} dias anteriores`
 
   return (
@@ -126,7 +126,9 @@ export function AbaResumo({
       <Secao
         titulo="Hoje"
         descricao={
-          <AoVivoRadar sincronizando={sincronizando}>Ao vivo, desde a abertura</AoVivoRadar>
+          <AoVivoRadar sincronizando={sincronizando} atualizadoEm={atualizadoEm}>
+            Ao vivo, desde a abertura
+          </AoVivoRadar>
         }
       >
         <Regua>
@@ -168,14 +170,30 @@ export function AbaResumo({
             <span>{plural(hoje.cancelados, "cancelado", "cancelados")} hoje</span>
           )}
         </p>
+        {destaqueUnico && (
+          <p className="flex flex-wrap items-baseline gap-x-3 text-sm">
+            <span className="tabular-nums">{`${destaqueUnico.rotulo}: ${destaqueUnico.valor}`}</span>
+            <Link
+              href={destaqueUnico.href}
+              className="alvo-toque relative text-muted-foreground underline-offset-4 hover:underline"
+            >
+              {destaqueUnico.detalhe ?? "Ver"}
+            </Link>
+          </p>
+        )}
       </Secao>
 
-      <BlocoMeta segmento={segmento} situacao={meta} />
+      <BlocoMeta
+        chave={chaveDaMeta}
+        situacao={meta}
+        somenteLeitura={metaSomenteLeitura}
+        filiais={filiais}
+      />
 
-      {destaques.length > 0 && (
+      {complementos.length > 1 && (
         <Secao titulo="Agora na loja">
           <Regua>
-            {destaques.map((destaque) => (
+            {complementos.map((destaque) => (
               <Indicador
                 key={destaque.id}
                 rotulo={destaque.rotulo}
@@ -259,7 +277,9 @@ export function AbaResumo({
         </BlocoSecao>
       </Secao>
 
-      <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
+      {porFilial && <BlocoPorFilial linhas={porFilial} />}
+
+      <div className="grid grid-cols-1 gap-x-10 gap-y-8 lg:grid-cols-2">
         <Tabs defaultValue="periodo" className="contents">
           <BlocoSecao
             titulo="Mais vendidos"
@@ -294,39 +314,7 @@ export function AbaResumo({
             </Link>
           }
         >
-          {/* As colunas de hora e situação só aparecem quando o bloco tem largura para elas: a coluna ao lado do gráfico é estreita num notebook. */}
-          <div className="@container">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Nº</TableHead>
-                  <TableHead className="hidden @[34rem]:table-cell">Hora</TableHead>
-                  <TableHead>Cliente</TableHead>
-                  <TableHead className="text-right">Total</TableHead>
-                  <TableHead className="hidden @[34rem]:table-cell">Situação</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {resumo.recentes.map((pedido) => (
-                  <TableRow key={pedido.id}>
-                    <TableCell className="font-medium tabular-nums">#{pedido.numero}</TableCell>
-                    <TableCell className="hidden tabular-nums @[34rem]:table-cell">
-                      {format(new Date(pedido.criadoEm), "dd/MM HH:mm")}
-                    </TableCell>
-                    <TableCell className="max-w-28 truncate @[34rem]:max-w-40">
-                      {pedido.cliente.nome}
-                    </TableCell>
-                    <TableCell className="text-right tabular-nums">
-                      {emReais(pedido.total)}
-                    </TableCell>
-                    <TableCell className="hidden @[34rem]:table-cell">
-                      <SeloStatus pedido={pedido} />
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <PedidosRecentes pedidos={resumo.recentes} filiais={filiais} />
         </BlocoSecao>
       </div>
     </div>

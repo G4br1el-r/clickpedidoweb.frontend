@@ -1,6 +1,12 @@
 import { describe, expect, test } from "vitest"
 import type { HorarioFuncionamento } from "./admin/dados/tipos"
-import { diasParaAgendar, duracaoDaSacola, horariosParaAgendar, textoDoHorario } from "./agendar"
+import {
+  diasParaAgendar,
+  duracaoDaSacola,
+  horariosParaAgendar,
+  rotuloDoDia,
+  textoDoHorario,
+} from "./agendar"
 
 // Empório das Deusas: terça a sábado, das 9h às 19h.
 const SALAO: HorarioFuncionamento[] = [0, 1, 2, 3, 4, 5, 6].map((dia) => ({
@@ -51,5 +57,18 @@ describe("textoDoHorario", () => {
     expect(textoDoHorario(new Date(2026, 10, 14, 10, 0).toISOString())).toBe(
       "sábado, 14/11, às 10:00",
     )
+  })
+})
+
+describe("rotuloDoDia", () => {
+  const agora = new Date(2026, 10, 13, 20, 30)
+
+  test("o mesmo dia é hoje e o seguinte é amanhã", () => {
+    expect(rotuloDoDia(new Date(2026, 10, 13), agora)).toBe("hoje")
+    expect(rotuloDoDia(new Date(2026, 10, 14), agora)).toBe("amanhã")
+  })
+
+  test("os outros dias levam a abreviação do dia da semana", () => {
+    expect(rotuloDoDia(new Date(2026, 10, 17), agora)).toBe("ter")
   })
 })

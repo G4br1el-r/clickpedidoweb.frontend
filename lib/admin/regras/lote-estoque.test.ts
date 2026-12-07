@@ -3,7 +3,11 @@ import type { Produto } from "../dados/tipos"
 import {
   ajusteDoMinimo,
   erroDoMinimoEmLote,
+  filialDoLote,
+  linhasParaSelecionarTodas,
   planoDoMinimo,
+  podeMarcarNoLote,
+  selecaoDaFilial,
   textoDoPlanoDoMinimo,
   textoDosProdutos,
 } from "./lote-estoque"
@@ -120,5 +124,60 @@ describe("textoDoPlanoDoMinimo", () => {
     expect(
       textoDoPlanoDoMinimo({ alterar: [], iguais: [controlado("a", 9)], semControle: [] }),
     ).toBe("Nenhum produto muda. 1 já tem esse mínimo: fica como está.")
+  })
+})
+
+const daFilial = (id: string, filialId: string) => ({ ...controlado(id, 5), filialId })
+
+describe("filialDoLote", () => {
+  it("é a filial do primeiro produto marcado", () => {
+    expect(filialDoLote([daFilial("a", "centro"), daFilial("b", "centro")])).toBe("centro")
+  })
+
+  it("sem marcados, nenhuma filial", () => {
+    expect(filialDoLote([])).toBeUndefined()
+  })
+})
+
+describe("podeMarcarNoLote", () => {
+  it("sem filial no lote, qualquer produto pode", () => {
+    expect(podeMarcarNoLote(daFilial("a", "zona-sul"), undefined)).toBe(true)
+  })
+
+  it("com filial no lote, só os produtos dela", () => {
+    expect(podeMarcarNoLote(daFilial("a", "centro"), "centro")).toBe(true)
+    expect(podeMarcarNoLote(daFilial("a", "zona-sul"), "centro")).toBe(false)
+  })
+})
+
+describe("linhasParaSelecionarTodas", () => {
+  const linhas = [daFilial("a", "centro"), daFilial("b", "centro"), daFilial("c", "zona-sul")]
+
+  it("sem lote, seleciona as linhas da primeira filial exibida", () => {
+    expect(linhasParaSelecionarTodas(linhas, undefined).map((linha) => linha.id)).toEqual([
+      "a",
+      "b",
+    ])
+  })
+
+  it("com lote de outra filial, seleciona as linhas dessa filial", () => {
+    expect(linhasParaSelecionarTodas(linhas, "zona-sul").map((linha) => linha.id)).toEqual(["c"])
+  })
+
+  it("com uma filial só, seleciona tudo", () => {
+    expect(linhasParaSelecionarTodas([linhas[0], linhas[1]], undefined)).toHaveLength(2)
+  })
+
+  it("lista vazia não seleciona nada", () => {
+    expect(linhasParaSelecionarTodas([], undefined)).toEqual([])
+  })
+})
+
+describe("selecaoDaFilial", () => {
+  it("mantém só as chaves dos produtos da filial", () => {
+    const produtos = [daFilial("a", "centro"), daFilial("a", "zona-sul"), daFilial("b", "centro")]
+    const marcadas = new Set(["centro:a", "zona-sul:a", "centro:b"])
+
+    expect([...selecaoDaFilial(marcadas, produtos, "centro")]).toEqual(["centro:a", "centro:b"])
   })
 })

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest"
+import { VARIACAO_PADRAO } from "@/lib/filiais/variacao"
 import { clientesDos90Dias, reguaDeClientes, sumidos } from "../regras/dashboard/clientes"
 import { MOTIVOS_CANCELAMENTO } from "../regras/rotulos"
 import { proximoStatus } from "../regras/status"
@@ -518,5 +519,42 @@ describe("combos no pedido gerado", () => {
     })
     // O grupo do Bacon é obrigatório: todo X-Burger leva a opção ligada.
     for (const item of novo.itens) expect(item.produtosDasOpcoes).toEqual(["prod-bacon"])
+  })
+})
+
+describe("variação por filial", () => {
+  const SEMANA = new Date(2026, 10, 7)
+  const opcoes = { catalogo: catalogo(), segmento: "pizzaria" as const, de: SEMANA, agora: AGORA }
+
+  test("a variação padrão gera o mesmo que não passar variação", () => {
+    expect(gerarPedidos({ ...opcoes, variacao: VARIACAO_PADRAO })).toEqual(gerarPedidos(opcoes))
+  })
+
+  test("outra semente gera outros pedidos", () => {
+    const matriz = gerarPedidos(opcoes)
+    const filial = gerarPedidos({ ...opcoes, variacao: { sal: 1, volume: 1 } })
+
+    expect(filial.map((pedido) => pedido.token)).not.toEqual(matriz.map((pedido) => pedido.token))
+  })
+
+  test("a mesma variação sempre gera os mesmos pedidos", () => {
+    const variacao = { sal: 2, volume: 0.5 }
+
+    expect(gerarPedidos({ ...opcoes, variacao })).toEqual(gerarPedidos({ ...opcoes, variacao }))
+  })
+
+  test("volume menor gera menos pedidos e volume maior gera mais", () => {
+    const normal = gerarPedidos(opcoes).length
+    const menor = gerarPedidos({ ...opcoes, variacao: { sal: 0, volume: 0.5 } }).length
+    const maior = gerarPedidos({ ...opcoes, variacao: { sal: 0, volume: 2 } }).length
+
+    expect(menor).toBeLessThan(normal)
+    expect(maior).toBeGreaterThan(normal)
+  })
+
+  test("o volume nunca zera o dia aberto", () => {
+    const pedidos = gerarPedidos({ ...opcoes, variacao: { sal: 0, volume: 0.01 } })
+
+    expect(pedidos.length).toBeGreaterThanOrEqual(1)
   })
 })

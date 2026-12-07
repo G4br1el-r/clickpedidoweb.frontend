@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/table"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCategorias, useProdutos } from "@/lib/admin/dados/consultas-cardapio"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Produto } from "@/lib/admin/dados/tipos"
 import {
   emQuantidade,
@@ -64,14 +65,24 @@ import {
   type SituacaoEstoque,
   situacaoEstoque,
 } from "@/lib/admin/regras/estoque"
-import { planoDoMinimo, textoDosProdutos } from "@/lib/admin/regras/lote-estoque"
+import {
+  filialDoLote,
+  linhasParaSelecionarTodas,
+  planoDoMinimo,
+  podeMarcarNoLote,
+  selecaoDaFilial,
+  textoDosProdutos,
+} from "@/lib/admin/regras/lote-estoque"
 import { alternarMarca, marcarVarios } from "@/lib/admin/regras/selecao"
 import type { TomStatus } from "@/lib/admin/regras/status"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { BotaoAcao, Cadeado, useBloqueio } from "../acao-protegida"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoPagina } from "../esqueletos"
 import { FaixaRolavel } from "../faixa-rolavel"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { Indicador, Regua } from "../regua"
 import { Traco } from "../traco"
@@ -159,13 +170,32 @@ function SeloSituacao({ situacao }: { situacao: Situacao }) {
   )
 }
 
-function Acoes({ linha, aoEscolher }: { linha: Linha; aoEscolher: (acao: AcaoEstoque) => void }) {
-  const controlado = linha.situacao !== "sem-controle"
-  const item = (acao: AcaoEstoque, Icone: LucideIcon, rotulo: string) => (
-    <DropdownMenuItem onSelect={() => aoEscolher(acao)}>
-      <Icone />
+function ItemDoMenu({
+  acao,
+  Icone,
+  rotulo,
+  altera = true,
+  aoEscolher,
+}: {
+  acao: AcaoEstoque
+  Icone: LucideIcon
+  rotulo: string
+  altera?: boolean
+  aoEscolher: (acao: AcaoEstoque) => void
+}) {
+  const { bloqueado } = useBloqueio(altera ? "editar" : undefined)
+  return (
+    <DropdownMenuItem disabled={bloqueado} onSelect={() => aoEscolher(acao)}>
+      {bloqueado ? <Cadeado /> : <Icone />}
       {rotulo}
     </DropdownMenuItem>
+  )
+}
+
+function Acoes({ linha, aoEscolher }: { linha: Linha; aoEscolher: (acao: AcaoEstoque) => void }) {
+  const controlado = linha.situacao !== "sem-controle"
+  const item = (acao: AcaoEstoque, Icone: LucideIcon, rotulo: string, altera = true) => (
+    <ItemDoMenu acao={acao} Icone={Icone} rotulo={rotulo} altera={altera} aoEscolher={aoEscolher} />
   )
   return (
     // Sem modal: a janela que abre em seguida recebe o foco e os cliques.
@@ -188,7 +218,7 @@ function Acoes({ linha, aoEscolher }: { linha: Linha; aoEscolher: (acao: AcaoEst
               {item("entrada", PlusCircleIcon, "Entrada")}
               {item("saida", MinusCircleIcon, "Saída")}
               {item("contagem", ClipboardCheckIcon, "Contagem")}
-              {item("historico", HistoryIcon, "Histórico")}
+              {item("historico", HistoryIcon, "Histórico", false)}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
           </>
@@ -214,14 +244,15 @@ function NumeroComTom({ valor, tom }: { valor: number; tom: TomStatus }) {
  * e as ações de cada um (entrada, saída, contagem, histórico e configuração).
  */
 export function PaginaEstoque() {
-  const { data: produtos, isFetching } = useProdutos()
+  const { escopo } = useEscopoDoAdmin()
+  const { data: produtos, isFetching, isError: produtosFalhou, refetch: recarregar } = useProdutos()
   const { data: categorias = [] } = useCategorias()
   const [busca, setBusca] = useState("")
   const buscaAdiada = useDeferredValue(busca)
   const [filtro, setFiltro] = useState<FiltroSituacao>("controlados")
   const [categoria, setCategoria] = useState("todas")
   const [ordenacao, setOrdenacao] = useState<SortingState>([])
-  const [aberto, setAberto] = useState<{ acao: AcaoEstoque; id: string } | null>(null)
+  const [aberto, setAberto] = useState<{ acao: AcaoEstoque; chave: string } | null>(null)
   const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(new Set())
   const [definindoMinimo, setDefinindoMinimo] = useState(false)
 
@@ -354,7 +385,7 @@ export function PaginaEstoque() {
         cell: ({ row }) => (
           <Acoes
             linha={row.original}
-            aoEscolher={(acao) => setAberto({ acao, id: row.original.produto.id })}
+            aoEscolher={(acao) => setAberto({ acao, chave: chaveDaLinha(row.original.produto) })}
           />
         ),
         meta: { classe: "w-12 text-right" } satisfies Meta,
@@ -367,26 +398,57 @@ export function PaginaEstoque() {
     features: recursos,
     data: linhas,
     columns: colunas,
-    getRowId: (linha) => linha.produto.id,
+    getRowId: (linha) => chaveDaLinha(linha.produto),
     state: { sorting: ordenacao },
     enableSortingRemoval: true,
     onSortingChange: setOrdenacao,
   })
+
+  if (!produtos && produtosFalhou) {
+    return (
+      <div className="flex flex-1 flex-col p-4 md:p-6 lg:px-8">
+        <FalhaAoCarregar titulo="Não foi possível carregar o estoque" aoTentar={recarregar} />
+      </div>
+    )
+  }
 
   if (!produtos) {
     return <EsqueletoPagina rotulo="Carregando o estoque" className="flex-1 lg:px-8" />
   }
 
   // Só conta o que está na lista: quem saiu por um filtro não entra na ação em lote.
-  const marcados = linhas.filter((linha) => selecionados.has(linha.produto.id))
+  const marcados = linhas.filter((linha) => selecionados.has(chaveDaLinha(linha.produto)))
   const marcadosNaLista = marcados.length
   const produtosMarcados = marcados.map((linha) => linha.produto)
   const semControleMarcados = planoDoMinimo(produtosMarcados, Number.NaN).semControle.length
-  const idsDaLista = linhas.map((linha) => linha.produto.id)
+  const linhasDaTabela = tabela.getRowModel().rows
+  const grupos = escopo.consolidado
+    ? escopo.emEscopo
+        .map((filial) => ({
+          filial,
+          linhas: linhasDaTabela.filter((linha) => linha.original.produto.filialId === filial.id),
+        }))
+        .filter((grupo) => grupo.linhas.length > 0)
+    : [{ filial: null, linhas: linhasDaTabela }]
+  const filialDaSelecao = filialDoLote(produtosMarcados)
+  const alvoDoSelecionarTodos = linhasParaSelecionarTodas(
+    grupos.flatMap((grupo) => grupo.linhas.map((linha) => linha.original.produto)),
+    filialDaSelecao,
+  )
+  const chavesDoSelecionarTodos = alvoDoSelecionarTodos.map(chaveDaLinha)
+  const marcadosNoAlvo = alvoDoSelecionarTodos.filter((produto) =>
+    selecionados.has(chaveDaLinha(produto)),
+  ).length
+  const nomeDaFilial = (filialId: string | undefined) =>
+    escopo.emEscopo.find((filial) => filial.id === filialId)?.nome
+  const rotuloDoSelecionarTodos = escopo.consolidado
+    ? `Selecionar todos os produtos de ${nomeDaFilial(alvoDoSelecionarTodos[0]?.filialId)}`
+    : "Selecionar todos os produtos da lista"
+
   const resumo = resumoDoEstoque(produtos)
   const negativos = produtos.filter((produto) => situacaoDe(produto) === "negativo")
   // O produto aberto vem da lista mais nova: o saldo da janela acompanha o servidor.
-  const produtoAberto = aberto && produtos.find((produto) => produto.id === aberto.id)
+  const produtoAberto = aberto && produtos.find((produto) => chaveDaLinha(produto) === aberto.chave)
   const fechar = () => setAberto(null)
 
   return (
@@ -405,7 +467,12 @@ export function PaginaEstoque() {
                 {plural(negativos.length, "produto", "produtos")} com saldo negativo
               </p>
               <p className="text-muted-foreground">
-                Pedidos do site entraram sem saldo ({negativos.map((item) => item.nome).join(", ")}
+                Pedidos do site entraram sem saldo (
+                {negativos
+                  .map((item) =>
+                    escopo.consolidado ? `${item.nome}, ${nomeDaFilial(item.filialId)}` : item.nome,
+                  )
+                  .join("; ")}
                 ). Faça a contagem para acertar.
               </p>
             </div>
@@ -528,16 +595,26 @@ export function PaginaEstoque() {
                       return (
                         <TableHead key={cabecalho.id} className={meta?.classe}>
                           <MarcadorDaLinha
-                            rotulo="Selecionar todos os produtos da lista"
+                            rotulo={rotuloDoSelecionarTodos}
                             checked={
-                              marcadosNaLista === 0
+                              marcadosNoAlvo === 0
                                 ? false
-                                : marcadosNaLista === linhas.length
+                                : marcadosNoAlvo === alvoDoSelecionarTodos.length
                                   ? true
                                   : "indeterminate"
                             }
                             aoMudar={(marcar) =>
-                              setSelecionados((atual) => marcarVarios(atual, idsDaLista, marcar))
+                              setSelecionados((atual) =>
+                                marcarVarios(
+                                  selecaoDaFilial(
+                                    atual,
+                                    produtos,
+                                    alvoDoSelecionarTodos[0]?.filialId,
+                                  ),
+                                  chavesDoSelecionarTodos,
+                                  marcar,
+                                ),
+                              )
                             }
                           />
                         </TableHead>
@@ -582,41 +659,61 @@ export function PaginaEstoque() {
                 </TableRow>
               ))}
             </TableHeader>
-            <TableBody>
-              <AnimatePresence>
-                {tabela.getRowModel().rows.map((linha, indice) => (
-                  <LinhaAnimada
-                    key={linha.id}
-                    indice={indice}
-                    aria-label={linha.original.produto.nome}
-                    data-state={
-                      selecionados.has(linha.original.produto.id) ? "selected" : undefined
-                    }
-                  >
-                    {linha.getAllCells().map((celula) => {
-                      const meta = celula.column.columnDef.meta as Meta | undefined
-                      return (
-                        <TableCell key={celula.id} className={meta?.classe}>
-                          {celula.column.id === "selecionar" ? (
-                            <MarcadorDaLinha
-                              rotulo={`Selecionar o produto ${linha.original.produto.nome}`}
-                              checked={selecionados.has(linha.original.produto.id)}
-                              aoMudar={() =>
-                                setSelecionados((atual) =>
-                                  alternarMarca(atual, linha.original.produto.id),
-                                )
-                              }
-                            />
-                          ) : (
-                            <FlexRender cell={celula} />
-                          )}
-                        </TableCell>
-                      )
-                    })}
-                  </LinhaAnimada>
-                ))}
-              </AnimatePresence>
-            </TableBody>
+            {grupos.map((grupo) => (
+              <TableBody
+                key={grupo.filial?.id ?? "estoque"}
+                aria-label={grupo.filial ? `Estoque de ${grupo.filial.nome}` : undefined}
+              >
+                {grupo.filial && (
+                  <TableRow className="hover:bg-transparent">
+                    <TableCell colSpan={colunas.length} className="bg-muted/40 py-2">
+                      <h2 className="text-sm font-semibold">{grupo.filial.nome}</h2>
+                    </TableCell>
+                  </TableRow>
+                )}
+                <AnimatePresence>
+                  {grupo.linhas.map((linha, indice) => (
+                    <LinhaAnimada
+                      key={linha.id}
+                      indice={indice}
+                      aria-label={linha.original.produto.nome}
+                      data-state={
+                        selecionados.has(chaveDaLinha(linha.original.produto))
+                          ? "selected"
+                          : undefined
+                      }
+                    >
+                      {linha.getAllCells().map((celula) => {
+                        const meta = celula.column.columnDef.meta as Meta | undefined
+                        const produto = linha.original.produto
+                        const chave = chaveDaLinha(produto)
+                        return (
+                          <TableCell key={celula.id} className={meta?.classe}>
+                            {celula.column.id === "selecionar" ? (
+                              <MarcadorDaLinha
+                                rotulo={`Selecionar o produto ${produto.nome}`}
+                                checked={selecionados.has(chave)}
+                                disabled={!podeMarcarNoLote(produto, filialDaSelecao)}
+                                aoMudar={() =>
+                                  setSelecionados((atual) =>
+                                    alternarMarca(
+                                      selecaoDaFilial(atual, produtos, produto.filialId),
+                                      chave,
+                                    ),
+                                  )
+                                }
+                              />
+                            ) : (
+                              <FlexRender cell={celula} />
+                            )}
+                          </TableCell>
+                        )
+                      })}
+                    </LinhaAnimada>
+                  ))}
+                </AnimatePresence>
+              </TableBody>
+            ))}
           </Table>
         </div>
       )}
@@ -634,7 +731,8 @@ export function PaginaEstoque() {
         }
         aoLimpar={() => setSelecionados(new Set())}
       >
-        <Button
+        <BotaoAcao
+          acao="editar"
           type="button"
           size="sm"
           className="max-md:h-11"
@@ -643,7 +741,7 @@ export function PaginaEstoque() {
         >
           <SlidersHorizontalIcon data-icon="inline-start" />
           Definir mínimo
-        </Button>
+        </BotaoAcao>
       </BarraEmLote>
 
       {definindoMinimo && (

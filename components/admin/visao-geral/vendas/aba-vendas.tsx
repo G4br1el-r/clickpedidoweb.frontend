@@ -21,6 +21,7 @@ import type { Pedido } from "@/lib/admin/dados/tipos"
 import { nomesDo } from "@/lib/admin/regras/dashboard/nomes"
 import {
   canaisDasVendas,
+  horaDePico,
   mapaDeCalor,
   mediaPorHora,
   origensDasVendas,
@@ -35,13 +36,13 @@ import type { SegmentoPainelId } from "@/lib/admin/segmentos-painel"
 import { emReais } from "@/lib/formato"
 import { BlocoSecao } from "../../bloco-secao"
 import { Indicador, Regua } from "../../regua"
+import { Traco } from "../../traco"
 import { BaixarCsv, useImprimindo } from "../exportar"
 import type { MedidaDoGrafico } from "../grafico-por-dia"
 import { Numero } from "../numero"
 import { ListaDeFatias, Secao, Variacao } from "../partes"
 import { MapaDeCalor } from "./mapa-de-calor"
 
-// Recharts pesa: o gráfico chega depois, só no navegador, com o esqueleto no lugar.
 const GraficoDeVendas = dynamic(() => import("./grafico-vendas"), {
   ssr: false,
   loading: () => <Skeleton className="h-64 w-full rounded-lg" />,
@@ -53,7 +54,6 @@ const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 })
 
 const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
-/** Média de cada hora do dia, em barras horizontais do mesmo azul dos gráficos. */
 function ListaPorHora({
   horas,
   pedido,
@@ -66,14 +66,19 @@ function ListaPorHora({
   if (horas.length === 0)
     return <p className="text-sm text-muted-foreground">Nenhuma venda no período.</p>
   const maior = Math.max(...horas.map((hora) => hora.faturamento))
+  const pico = horas.length > 1 ? horaDePico(horas) : null
   return (
     <ul className="barras-do-grafico flex flex-col gap-2">
       {horas.map((hora) => (
-        <li key={hora.hora} className="grid grid-cols-[2.5rem_1fr_auto] items-center gap-3 text-sm">
-          <span className="text-muted-foreground tabular-nums">{hora.hora}h</span>
+        <li key={hora.hora} className="grid grid-cols-[3.5rem_1fr_auto] items-center gap-3 text-sm">
+          <span className="inline-flex items-center gap-2 text-muted-foreground tabular-nums">
+            {hora.hora === pico ? <Traco tom="novo" /> : <span className="w-[3px]" />}
+            {hora.hora}h
+          </span>
           <div className="flex min-w-0 flex-col gap-1">
             <span className="text-xs text-muted-foreground">
               {decimal.format(hora.pedidos)} {hora.pedidos < 2 ? pedido : pedidos} por dia
+              {hora.hora === pico && " · pico"}
             </span>
             <Progress
               value={maior ? (hora.faturamento / maior) * 100 : 0}
@@ -88,17 +93,14 @@ function ListaPorHora({
   )
 }
 
-/** Variação sobre o período anterior; `null` quando antes não houve nada. */
 const variacao = (atual: number, anterior: number) =>
   anterior > 0 ? ((atual - anterior) / anterior) * 100 : null
 
-/** Vendas: quanto, quando e por onde a loja vende no período escolhido. */
 export function AbaVendas({
   pedidos,
   periodo,
   segmento,
 }: {
-  /** Pedidos do período e do anterior, de mesmo tamanho. */
   pedidos: Pedido[]
   periodo: Periodo
   segmento: SegmentoPainelId
@@ -112,12 +114,10 @@ export function AbaVendas({
   const origens = useMemo(() => origensDasVendas(pedidos, periodo), [pedidos, periodo])
   const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
   const [tabelaAberta, setTabelaAberta] = useState(false)
-  // Na impressão, a tabela sai aberta.
   const imprimindo = useImprimindo()
   const [medida, setMedida] = useState<MedidaDoGrafico>("faturamento")
   const [escolhido, setAgrupamento] = useState<Agrupamento>("dia")
   const semanal = podeAgruparPorSemana(periodo)
-  // Um período curto volta a agrupar por dia, mesmo que a semana estivesse escolhida.
   const agrupamento = semanal ? escolhido : "dia"
   const dias = diasNoPeriodo(periodo)
   const anteriores = dias === 1 ? "o dia anterior" : `os ${dias} dias anteriores`
@@ -206,7 +206,7 @@ export function AbaVendas({
         <ListaPorHora horas={horas} pedido={n.pedido} pedidos={n.pedidos} />
       </Secao>
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
         <Secao titulo="Canais de venda" descricao="No período">
           <ListaDeFatias
             vazio="Nenhuma venda no período."

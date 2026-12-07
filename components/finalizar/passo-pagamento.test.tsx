@@ -14,7 +14,15 @@ import { PassoPagamento } from "./passo-pagamento"
 const NBSP = " "
 
 /** O passo dentro de um formulário igual ao do checkout. */
-function Formulario({ total, valores }: { total: number; valores?: Partial<DadosCheckout> }) {
+function Formulario({
+  total,
+  valores,
+  estimado = false,
+}: {
+  total: number
+  valores?: Partial<DadosCheckout>
+  estimado?: boolean
+}) {
   const formulario = useForm<DadosCheckout>({
     resolver: zodResolver(esquemaCheckout),
     defaultValues: { ...valoresIniciais(null), ...valores, total },
@@ -22,20 +30,27 @@ function Formulario({ total, valores }: { total: number; valores?: Partial<Dados
   })
   return (
     <FormProvider {...formulario}>
-      <PassoPagamento total={total} />
+      <PassoPagamento total={total} estimado={estimado} />
     </FormProvider>
   )
 }
 
-function abrir(total: number, valores?: Partial<DadosCheckout>) {
+function abrir(total: number, valores?: Partial<DadosCheckout>, estimado = false) {
   const usuario = userEvent.setup()
-  render(<Formulario total={total} valores={valores} />)
+  render(<Formulario total={total} valores={valores} estimado={estimado} />)
   return usuario
 }
 
 const blocoTroco = () => screen.getByRole("radiogroup", { name: "Precisa de troco?" })
 
 describe("PassoPagamento", () => {
+  test("com item por peso, o total é estimado e o valor final sai na pesagem", () => {
+    abrir(73, undefined, true)
+
+    expect(screen.getByText(/Total estimado/)).toBeInTheDocument()
+    expect(screen.getByText("O valor final sai na pesagem.")).toBeInTheDocument()
+  })
+
   test("mostra o total do pedido", () => {
     abrir(73)
 

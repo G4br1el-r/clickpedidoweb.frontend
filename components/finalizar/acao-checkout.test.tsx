@@ -48,4 +48,23 @@ describe("AcaoCheckout", () => {
 
     expect(botao).toHaveAttribute("form", "formulario-checkout")
   })
+
+  test("loja fechada: o botão fica desabilitado e diz Loja fechada", () => {
+    const botao = abrir({ ultimo: true, fechada: true })
+
+    expect(botao).toBeDisabled()
+    expect(botao).toHaveAccessibleName(/^Loja fechada/)
+  })
+
+  test("entrega sem bairro: o total vem com mais a entrega", () => {
+    const botao = abrir({ mostrarTotal: true, entregaPendente: true })
+
+    expect(within(botao).getByText("+ entrega")).toBeInTheDocument()
+  })
+
+  test("com peso, o total é estimado", () => {
+    const botao = abrir({ mostrarTotal: true, estimado: true })
+
+    expect(within(botao).getByText("estimado")).toBeInTheDocument()
+  })
 })

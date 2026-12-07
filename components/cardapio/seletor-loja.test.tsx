@@ -1,7 +1,11 @@
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { Toaster } from "sonner"
 import { beforeEach, describe, expect, test } from "vitest"
+import { useRegistroDeFiliais } from "@/lib/filiais/registro"
+import { useFilialDaVitrine } from "@/lib/filial-da-vitrine"
 import { useLojaAtual } from "@/lib/loja-atual"
+import { FILIAIS_DEMO } from "@/lib/mock/filiais"
 import { useSacola } from "@/lib/sacola"
 import { SeletorLoja } from "./seletor-loja"
 
@@ -21,7 +25,12 @@ beforeEach(() => {
 
 async function escolherFarmacia() {
   const usuario = userEvent.setup()
-  render(<SeletorLoja />)
+  render(
+    <>
+      <SeletorLoja />
+      <Toaster />
+    </>,
+  )
   await usuario.click(screen.getByRole("button", { name: "Loja: Casa da Pizza" }))
   expect(screen.getAllByRole("menuitemradio").map((opcao) => opcao.textContent)).toEqual([
     "Casa da PizzaPizzaria",
@@ -36,6 +45,11 @@ async function escolherFarmacia() {
 }
 
 describe("SeletorLoja", () => {
+  test("ao trocar a loja, avisa com um toast", async () => {
+    await escolherFarmacia()
+    expect(await screen.findByText("Loja trocada para Drogaria Bem Estar")).toBeInTheDocument()
+  })
+
   test("com a sacola vazia, troca a loja na hora", async () => {
     await escolherFarmacia()
     expect(useLojaAtual.getState().id).toBe("drogaria-bem-estar")
@@ -62,5 +76,25 @@ describe("SeletorLoja", () => {
     await usuario.click(within(aviso).getByRole("button", { name: "Esvaziar e trocar" }))
     expect(useLojaAtual.getState().id).toBe("drogaria-bem-estar")
     expect(useSacola.getState().itens).toEqual([])
+  })
+})
+
+describe("SeletorLoja com filial de negócio próprio", () => {
+  beforeEach(() => {
+    useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+    useFilialDaVitrine.setState({
+      ...useFilialDaVitrine.getInitialState(),
+      hidratada: true,
+      escolhas: { pizzaria: "pizzaria-burger-house" },
+    })
+  })
+
+  test("continua mostrando a loja de demonstração, e não o nome da filial", async () => {
+    const usuario = userEvent.setup()
+    render(<SeletorLoja />)
+
+    await usuario.click(screen.getByRole("button", { name: "Loja: Casa da Pizza" }))
+
+    expect(screen.getByRole("menuitemradio", { name: /Casa da Pizza/ })).toBeChecked()
   })
 })

@@ -7,18 +7,22 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { EntradaAoRolar } from "@/components/entrada"
 import { ProdutoSheet } from "@/components/produto/produto-sheet"
 import { BarraSacola } from "@/components/sacola/barra-sacola"
+import { ColunaSacola } from "@/components/sacola/coluna-sacola"
 import { IlhaSacola } from "@/components/sacola/ilha-sacola"
 import { VooParaSacola } from "@/components/sacola/voo-para-sacola"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useCardapio } from "@/hooks/use-cardapio"
 import { useValorAssentado } from "@/hooks/use-valor-assentado"
+import { idsComDetalhe } from "@/lib/etiqueta"
 import { plural } from "@/lib/formato"
 import { useLoja } from "@/lib/loja-atual"
 import { textoDeBusca } from "@/lib/produto"
 import { textosDoSegmento } from "@/lib/segmentos"
+import { categoriasSugeridas } from "@/lib/sugestoes-sacola"
 import type { Banner, Produto } from "@/lib/tipos"
 import { cn } from "@/lib/utils"
+import { useVitrineLida } from "@/lib/vitrine-lida"
 import { BannersLoja } from "./banners-loja"
 import { BarraNavegacao } from "./barra-navegacao"
 import { CabecalhoLoja } from "./cabecalho-loja"
@@ -29,7 +33,6 @@ import { ProdutoLinha } from "./produto-itens"
 import { RodapeLoja } from "./rodape-loja"
 
 const ALTURA_BARRA = 66
-/** Quanto uma categoria precisa ficar sob a barra, rolando, para virar a ativa. */
 const ESPERA_CATEGORIA_MS = 200
 const EVENTOS_ROLAGEM = ["wheel", "touchmove", "keydown"] as const
 
@@ -40,7 +43,7 @@ function normalizar(texto: string) {
     .toLowerCase()
 }
 
-export function Cardapio() {
+function CardapioLido() {
   const lojaEscolhida = useLoja()
   const router = useRouter()
   const { data: categorias } = useCardapio()
@@ -49,13 +52,9 @@ export function Cardapio() {
   const [painelProdutoAberto, setPainelProdutoAberto] = useState(false)
   const [detalhesAbertos, setDetalhesAbertos] = useState(false)
   const [buscando, setBuscando] = useState(false)
-  // A barra de categorias grudada no topo: no celular, as ações descem para a barra de baixo.
   const [grudada, setGrudada] = useState(false)
   const [termo, setTermo] = useState("")
   const [categoriaAtiva, setCategoriaAtiva] = useState<string | null>(null)
-  // Rolando, a categoria sob a barra troca a cada seção que passa. Categorias curtas (a farmácia
-  // tem três itens por seção) passam em menos de um quarto de segundo: só a que fica é marcada,
-  // e a pílula vai direto para ela, sem piscar nas do meio.
   const [ativaNaRolagem, setAtivaNaRolagem] = useState<string | null>(null)
   const ativaAssentada = useValorAssentado(ativaNaRolagem, ESPERA_CATEGORIA_MS)
   const refsSecoes = useRef(new Map<string, HTMLElement>())
@@ -81,7 +80,6 @@ export function Cardapio() {
   }, [categorias, termoNormalizado])
   const totalResultados = categoriasVisiveis.reduce((soma, c) => soma + c.produtos.length, 0)
 
-  // Produto anterior e próximo na ordem em que aparecem no cardápio (respeitando a busca).
   const vizinhos = useMemo(() => {
     const ordem = categoriasVisiveis.flatMap((categoria) => categoria.produtos)
     const indice = produtoAberto ? ordem.findIndex(({ id }) => id === produtoAberto.id) : -1
@@ -89,11 +87,8 @@ export function Cardapio() {
     return { anterior: ordem[indice - 1], proximo: ordem[indice + 1] }
   }, [categoriasVisiveis, produtoAberto])
 
-  // Marca a última seção cujo topo já passou da barra. No fim da página, a última seção
-  // pode não chegar ao topo; se ela já está inteira à vista, é ela que fica marcada.
   useEffect(() => {
     if (!categorias) return
-    // Ao trocar de loja, a ativa da loja anterior não existe aqui: volta para a primeira.
     setCategoriaAtiva((atual) =>
       atual && categorias.some(({ id }) => id === atual) ? atual : (categorias[0]?.id ?? null),
     )
@@ -130,18 +125,14 @@ export function Cardapio() {
   }, [ativaAssentada])
 
   function irParaCategoria(id: string) {
-    // O clique marca na hora; a rolagem que ele causa não muda a escolha.
     setCategoriaAtiva(id)
     setAtivaNaRolagem(id)
     rolagemPorClique.current = true
     const secao = refsSecoes.current.get(id)
-    // Rola só a página: no celular, scrollIntoView também desloca a área visível e esconde parte da barra.
     if (secao) {
       const destino = secao.getBoundingClientRect().top + window.scrollY - ALTURA_BARRA - 12
       window.scrollTo({ top: Math.max(0, destino) })
     }
-    // A categoria escolhida fica marcada até a próxima rolagem feita pela pessoa,
-    // mesmo quando a tela é alta demais para a seção chegar ao topo.
     const liberar = () => {
       rolagemPorClique.current = false
       for (const evento of EVENTOS_ROLAGEM) window.removeEventListener(evento, liberar)
@@ -175,6 +166,12 @@ export function Cardapio() {
     router.push("/finalizar")
   }
 
+  function verCategoriaSugerida(id: string) {
+    setTermo("")
+    setBuscando(false)
+    requestAnimationFrame(() => irParaCategoria(id))
+  }
+
   function alternarBusca(ativo: boolean) {
     setBuscando(ativo)
     if (!ativo) setTermo("")
@@ -199,8 +196,13 @@ export function Cardapio() {
         aoRecolherBusca={() => setBuscando(false)}
         aoGrudar={setGrudada}
       />
-      {/* Com busca ativa, a lista não encolhe abaixo da tela: a barra continua grudada. */}
-      <div className={cn("mx-auto w-full max-w-[1120px]", termoNormalizado && "min-h-dvh")}>
+
+      <div
+        className={cn(
+          "mx-auto w-full max-w-(--coluna-vitrine) lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:pr-6",
+          termoNormalizado && "min-h-dvh",
+        )}
+      >
         <div className="min-w-0">
           <main>
             {!categorias ? (
@@ -232,6 +234,22 @@ export function Cardapio() {
                     <Button type="button" variant="outline" size="cta" onClick={() => setTermo("")}>
                       Limpar busca
                     </Button>
+                    <fieldset
+                      aria-label="Que tal ver"
+                      className="m-0 flex min-w-0 flex-wrap justify-center gap-2 border-0 p-0"
+                    >
+                      {categoriasSugeridas(categorias ?? []).map((categoria) => (
+                        <Button
+                          key={categoria.id}
+                          type="button"
+                          variant="secondary"
+                          className="h-11 rounded-full px-4"
+                          onClick={() => verCategoriaSugerida(categoria.id)}
+                        >
+                          {categoria.nome}
+                        </Button>
+                      ))}
+                    </fieldset>
                   </Empty>
                 ) : (
                   categoriasVisiveis.map((categoria, indice) => (
@@ -245,7 +263,6 @@ export function Cardapio() {
                         aria-labelledby={`titulo-${categoria.id}`}
                         className="scroll-mt-[80px] px-4 md:px-6"
                       >
-                        {/* Abaixo da primeira tela, a categoria espera a rolagem e entra ao chegar. */}
                         <EntradaAoRolar>
                           <div className="flex items-baseline justify-between gap-4">
                             <h2
@@ -258,15 +275,16 @@ export function Cardapio() {
                               {plural(categoria.produtos.length, "opção", "opções")}
                             </span>
                           </div>
-                          {/* Sem cartões: as linhas se separam por um fio; em duas colunas do tablet em diante. */}
+
                           <ul
-                            className="mt-1 grid grid-cols-1 md:grid-cols-2 md:gap-x-10"
+                            className="mt-1 grid grid-cols-1 md:grid-cols-2 md:gap-x-10 lg:grid-cols-1 xl:grid-cols-2"
                             data-testid="grade-produtos"
                           >
                             {categoria.produtos.map((produto) => (
                               <li key={produto.id} className="border-b border-border/70">
                                 <ProdutoLinha
                                   produto={produto}
+                                  comDetalhe={idsComDetalhe(categoria.produtos).has(produto.id)}
                                   aoAbrir={() => abrirProduto(produto)}
                                 />
                               </li>
@@ -274,7 +292,7 @@ export function Cardapio() {
                           </ul>
                         </EntradaAoRolar>
                       </section>
-                      {/* O cardápio abre a página; os banners e os mais pedidos vêm depois da primeira categoria. */}
+
                       {indice === 0 && !termoNormalizado && (
                         <>
                           {lojaEscolhida.banners && (
@@ -296,6 +314,7 @@ export function Cardapio() {
             )}
           </main>
         </div>
+        <ColunaSacola aoContinuar={irParaFinalizar} />
       </div>
 
       <RodapeLoja />
@@ -322,4 +341,10 @@ export function Cardapio() {
       <VooParaSacola />
     </div>
   )
+}
+
+export function Cardapio() {
+  const lida = useVitrineLida()
+  if (!lida) return <CardapioSkeleton neutro />
+  return <CardapioLido />
 }

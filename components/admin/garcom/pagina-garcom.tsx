@@ -33,6 +33,7 @@ import {
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import { usePedido } from "@/lib/admin/dados/consultas"
 import { useLancarNaMesa, useMesas } from "@/lib/admin/dados/consultas-mesas"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Mesa, Produto } from "@/lib/admin/dados/tipos"
 import { useGarcom, useGarcomCarregado } from "@/lib/admin/garcom"
 import { estadoDaMesa } from "@/lib/admin/regras/mesas"
@@ -43,7 +44,6 @@ import {
   precoDeBalcao,
   totaisDaVenda,
 } from "@/lib/admin/regras/pdv"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { emReais, formatoMoeda, plural } from "@/lib/formato"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { RadarAoVivo } from "../entrega/atualizando"
@@ -185,6 +185,7 @@ function Bandeja({
       {/* A ação mais comum por cima, inteira; a de bebida pronta logo abaixo. */}
       <div className="flex flex-col gap-2">
         <BotaoCarregando
+          acao="criar"
           type="button"
           size="lg"
           className="h-11 text-[15px]"
@@ -197,6 +198,7 @@ function Bandeja({
           Enviar para a cozinha
         </BotaoCarregando>
         <BotaoCarregando
+          acao="criar"
           type="button"
           variant="outline"
           size="lg"
@@ -250,7 +252,7 @@ function ResumoDaComanda({
  */
 export function PaginaGarcom() {
   useGarcomCarregado()
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
+  const { segmento } = useEscopoDoAdmin()
   const telaGrande = useTelaGrande()
   const nome = useGarcom((estado) => estado.nome)
   const definirNome = useGarcom((estado) => estado.definirNome)

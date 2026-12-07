@@ -21,7 +21,9 @@ import { textoRetirada } from "@/lib/admin/regras/numero"
 import { itensParaPesar } from "@/lib/admin/regras/pesagem"
 import { rotuloCanal } from "@/lib/admin/regras/rotulos"
 import { rotuloAcao, tomDoStatus } from "@/lib/admin/regras/status"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { cn } from "@/lib/utils"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Traco } from "../traco"
 
@@ -91,7 +93,10 @@ export function CartaoFila({
 }) {
   const semMovimento = useReducedMotion()
   const acao = rotuloAcao(pedido.tipo, pedido.status)
-  const motoboy = motoboys.find((item) => item.id === pedido.motoboyId)
+  const chave = chaveDaLinha(pedido)
+  const motoboy = motoboys.find(
+    (item) => item.id === pedido.motoboyId && item.filialId === pedido.filialId,
+  )
   // Açougue: carne no quilo que ainda não passou pela balança.
   const aPesar = !pedido.pesagem && itensParaPesar(pedido).length > 0
   const canal = pedido.mesa
@@ -101,14 +106,14 @@ export function CartaoFila({
   return (
     <motion.article
       // O mesmo id em todas as colunas: ao avançar, o cartão anda até a coluna seguinte.
-      layoutId={semMovimento ? undefined : `cartao-fila-${pedido.id}`}
+      layoutId={semMovimento ? undefined : `cartao-fila-${chave}`}
       initial={semMovimento ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
         default: { duration: 0.25, ease: [0.23, 1, 0.32, 1] },
         layout: { duration: 0.25, ease: [0.23, 1, 0.32, 1] },
       }}
-      aria-labelledby={`pedido-${pedido.id}`}
+      aria-labelledby={`pedido-${chave}`}
       className="relative"
     >
       <Card
@@ -131,7 +136,7 @@ export function CartaoFila({
         <CardHeader className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1 px-3">
           {/* O traço da etapa: troca de cor quando o pedido anda para a coluna seguinte. */}
           <Traco tom={tomDoStatus(pedido.status)} className="h-3" />
-          <h3 id={`pedido-${pedido.id}`} className="text-base font-semibold tabular-nums">
+          <h3 id={`pedido-${chave}`} className="text-base font-semibold tabular-nums">
             #{pedido.numero}
           </h3>
           <span
@@ -141,6 +146,7 @@ export function CartaoFila({
           >
             {canal}
           </span>
+          <EtiquetaDeFilial filialId={pedido.filialId} />
           {aPesar && (
             <Badge variant="secondary" className="gap-1">
               <ScaleIcon aria-hidden="true" />A pesar
@@ -216,6 +222,7 @@ export function CartaoFila({
             <BotaoCarregando
               type="button"
               size="sm"
+              acao="editar"
               // Cartão estreito: o botão principal tem a linha só para ele, sem cortar o que diz.
               className="min-w-0 basis-full @min-[15rem]/cartao:basis-0 @min-[15rem]/cartao:flex-1"
               carregando={ocupado}
@@ -241,8 +248,7 @@ export function CartaoFila({
             type="button"
             size="icon-sm"
             variant="outline"
-            aria-label="Detalhes"
-            title={`Detalhes de #${pedido.numero}`}
+            aria-label={`Detalhes de #${pedido.numero}`}
             onClick={aoAbrir}
           >
             <PanelRightOpenIcon />

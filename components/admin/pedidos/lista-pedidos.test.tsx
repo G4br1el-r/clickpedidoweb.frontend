@@ -40,6 +40,14 @@ const numeros = () =>
     .map((linha) => within(linha).getAllByRole("cell")[0].textContent)
 
 describe("ListaPedidos", () => {
+  test("sem nenhum pedido no período, não culpa os filtros", () => {
+    renderizar([])
+
+    expect(screen.getByText("Nenhum pedido neste período")).toBeInTheDocument()
+    expect(screen.queryByText("Nenhum pedido com esses filtros")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Limpar filtros" })).not.toBeInTheDocument()
+  })
+
   test("mostra os pedidos do mais novo para o mais antigo, com o total da lista", () => {
     renderizar(PEDIDOS_DE_TESTE)
     expect(numeros()).toEqual(["#6", "#5", "#4", "#3", "#2", "#1", "#7", "#8"])

@@ -21,7 +21,6 @@ import { Field, FieldLabel, FieldLegend, FieldSet } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { Switch } from "@/components/ui/switch"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import type { VendaPdv } from "@/lib/admin/dados/servidor"
 import {
@@ -34,6 +33,8 @@ import {
 } from "@/lib/admin/regras/pdv"
 import { emReais, formatoMoeda } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { BotaoAcao, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
+import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 
 export type Pagamento = VendaPdv["pagamento"]
@@ -197,6 +198,7 @@ export function CaixaPdv({
   const totais = totaisDaVenda(estado.itens, estado.desconto)
   const conta = troco(totais.total, estado.recebido ?? 0)
   const bloqueio = bloqueioDaVenda(estado)
+  const descontoBloqueado = useBloqueio("criar")
   const trocarItem = (chave: string, mudanca: Partial<ItemCaixa>) =>
     mudar({
       itens: estado.itens.map((item) => (item.chave === chave ? { ...item, ...mudanca } : item)),
@@ -332,35 +334,40 @@ export function CaixaPdv({
           <Label htmlFor="pdv-desconto" className="mr-auto">
             Desconto
           </Label>
-          <ToggleGroup
-            type="single"
-            size="sm"
-            variant="segmento"
-            aria-label="Desconto em"
-            value={estado.desconto.modo}
-            onValueChange={(modo) =>
-              modo && mudar({ desconto: { modo: modo as Desconto["modo"], valor: 0 } })
-            }
-          >
-            <ToggleGroupItem value="reais">R$</ToggleGroupItem>
-            <ToggleGroupItem value="porcento">%</ToggleGroupItem>
-          </ToggleGroup>
-          <Button
+          <ComMotivoDeBloqueio motivo={descontoBloqueado.motivo}>
+            <ToggleGroup
+              type="single"
+              size="sm"
+              variant="segmento"
+              aria-label="Desconto em"
+              disabled={descontoBloqueado.bloqueado}
+              value={estado.desconto.modo}
+              onValueChange={(modo) =>
+                modo && mudar({ desconto: { modo: modo as Desconto["modo"], valor: 0 } })
+              }
+            >
+              <ToggleGroupItem value="reais">R$</ToggleGroupItem>
+              <ToggleGroupItem value="porcento">%</ToggleGroupItem>
+            </ToggleGroup>
+          </ComMotivoDeBloqueio>
+          <BotaoAcao
+            acao="criar"
             type="button"
             size="sm"
             variant="ghost"
             onClick={() => mudar({ desconto: { modo: "porcento", valor: 5 } })}
           >
             5%
-          </Button>
-          <Button
+          </BotaoAcao>
+          <BotaoAcao
+            acao="criar"
             type="button"
             size="sm"
             variant="ghost"
             onClick={() => mudar({ desconto: { modo: "porcento", valor: 10 } })}
           >
             10%
-          </Button>
+          </BotaoAcao>
         </div>
         <NumericFormat
           id="pdv-desconto"
@@ -369,6 +376,7 @@ export function CaixaPdv({
           decimalSeparator=","
           thousandSeparator="."
           decimalScale={2}
+          disabled={descontoBloqueado.bloqueado}
           {...(estado.desconto.modo === "reais" ? { prefix: "R$ " } : { suffix: "%" })}
           value={estado.desconto.valor || ""}
           onValueChange={({ floatValue }) =>
@@ -489,16 +497,20 @@ export function CaixaPdv({
 
       <div className="flex flex-col gap-3 border-t border-border/70 pt-4">
         <Field orientation="horizontal">
-          <Switch
+          <Interruptor
             id="pdv-concluida"
-            checked={estado.concluida}
-            onCheckedChange={(concluida) => mudar({ concluida })}
+            marcado={estado.concluida}
+            aoMudar={(concluida) => {
+              mudar({ concluida })
+              return null
+            }}
           />
           <FieldLabel htmlFor="pdv-concluida" className="font-normal">
             Venda concluída no balcão
           </FieldLabel>
         </Field>
         <BotaoCarregando
+          acao="criar"
           type="button"
           size="lg"
           className="h-11 text-[15px]"

@@ -2,6 +2,7 @@ import { emReais, plural } from "../../../formato"
 import type { Lote, Mesa, Pedido, Receita } from "../../dados/tipos"
 import type { SegmentoPainelId } from "../../segmentos-painel"
 import { resumoDaAgenda } from "../agenda"
+import type { Alerta } from "./alertas"
 import { lotesVencendo, pedidosAPesar, receitasAConferir } from "./contagens"
 
 export type Destaque = { id: string; rotulo: string; valor: number; detalhe?: string; href: string }
@@ -13,11 +14,9 @@ export type EntradaDestaques = {
   lotes: Lote[]
   receitas: Receita[]
   decisoes: Record<string, unknown>
-  /** Mesas da loja; `null` onde o segmento não tem mesas. */
   mesas: Mesa[] | null
 }
 
-/** Os números do bloco do segmento no Resumo, cada um com a tela que mostra mais. */
 export function destaquesDoSegmento({
   segmento,
   agora,
@@ -71,4 +70,8 @@ export function destaquesDoSegmento({
       href: "/admin/mesas",
     })
   return destaques
+}
+
+export function destaquesSemAlerta(destaques: Destaque[], alertas: Alerta[]): Destaque[] {
+  return destaques.filter((destaque) => !alertas.some((alerta) => alerta.id === destaque.id))
 }

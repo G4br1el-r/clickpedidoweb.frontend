@@ -8,8 +8,12 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { useAgora } from "@/hooks/use-agora"
 import { useFila } from "@/lib/admin/dados/consultas"
 import { useMesas } from "@/lib/admin/dados/consultas-mesas"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Mesa, Pedido } from "@/lib/admin/dados/tipos"
 import { estadoDaMesa } from "@/lib/admin/regras/mesas"
+import { temModulo } from "@/lib/admin/segmentos-painel"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
+import type { Filial } from "@/lib/filiais/tipos"
 import { emReais, formatoMoeda, plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
 import { CabecalhoPagina } from "../cabecalho-pagina"
@@ -47,8 +51,8 @@ function CartaoMesa({
     <button
       type="button"
       onClick={aoAbrir}
-      aria-labelledby={`mesa-${mesa.id}`}
-      aria-describedby={`mesa-${mesa.id}-detalhes`}
+      aria-labelledby={`mesa-${chaveDaLinha(mesa)}`}
+      aria-describedby={`mesa-${chaveDaLinha(mesa)}-detalhes`}
       className={cn(
         "flex h-full min-h-32 w-full cursor-pointer flex-col gap-1.5 rounded-xl p-3 text-left outline-none",
         "transition-[transform,box-shadow,background-color] duration-150 ease-saida active:scale-[0.98] motion-reduce:transition-none",
@@ -59,7 +63,7 @@ function CartaoMesa({
       )}
     >
       <span className="flex items-center gap-2">
-        <span id={`mesa-${mesa.id}`} className="text-[15px] font-semibold">
+        <span id={`mesa-${chaveDaLinha(mesa)}`} className="text-[15px] font-semibold">
           Mesa {mesa.numero}
         </span>
         <span
@@ -72,7 +76,7 @@ function CartaoMesa({
           {estado.rotulo}
         </span>
       </span>
-      <span id={`mesa-${mesa.id}-detalhes`} className="sr-only">
+      <span id={`mesa-${chaveDaLinha(mesa)}-detalhes`} className="sr-only">
         {[estado.rotulo, mesa.clienteNome, comanda ? emReais(comanda.total) : null]
           .filter(Boolean)
           .join(", ")}
@@ -109,23 +113,88 @@ function CartaoMesa({
   )
 }
 
+function GradeDeMesas({
+  rotulo,
+  mesas,
+  comandaDa,
+  agora,
+  semMovimento,
+  aoAbrir,
+}: {
+  rotulo: string
+  mesas: Mesa[]
+  comandaDa: (mesa: Mesa) => Pedido | undefined
+  agora: Date | null
+  semMovimento: boolean
+  aoAbrir: (mesa: Mesa) => void
+}) {
+  return (
+    <ul aria-label={rotulo} className={GRADE_DE_MESAS}>
+      {/* As mesas entram em sequência na primeira vez; mesa criada ou excluída entra e sai. */}
+      <AnimatePresence>
+        {mesas.map((mesa, indice) => (
+          <ItemEntrando
+            key={chaveDaLinha(mesa)}
+            como="li"
+            indice={indice}
+            layout={semMovimento ? false : "position"}
+          >
+            <CartaoMesa
+              mesa={mesa}
+              comanda={comandaDa(mesa)}
+              agora={agora}
+              aoAbrir={() => aoAbrir(mesa)}
+            />
+          </ItemEntrando>
+        ))}
+      </AnimatePresence>
+    </ul>
+  )
+}
+
+function GrupoDaFilial({
+  filial,
+  ...grade
+}: { filial: Filial } & Omit<Parameters<typeof GradeDeMesas>[0], "rotulo">) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-base font-semibold">{filial.nome}</h2>
+      {grade.mesas.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhuma mesa nesta filial.</p>
+      ) : (
+        <GradeDeMesas rotulo={`Mesas de ${filial.nome}`} {...grade} />
+      )}
+    </section>
+  )
+}
+
 /** Mesas do salão: grade de livres e ocupadas e a comanda de cada uma. */
 export function PaginaMesas() {
-  const { data: mesas, isFetching: sincronizandoMesas } = useMesas()
+  const { escopo } = useEscopoDoAdmin()
+  const { data: todas, isFetching: sincronizandoMesas } = useMesas()
   const { data: fila, isFetching: sincronizandoFila } = useFila()
   const semMovimento = useReducedMotion() ?? false
   const agora = useAgora(30_000)
-  const [abertaId, setAbertaId] = useState<string | null>(null)
+  const [abertaChave, setAbertaChave] = useState<string | null>(null)
 
+  const filiaisDasMesas = escopo.consolidado
+    ? escopo.emEscopo.filter((filial) => temModulo(filial.segmento, "mesas"))
+    : escopo.emEscopo
+  const mesas = todas?.filter((mesa) =>
+    filiaisDasMesas.some((filial) => filial.id === mesa.filialId),
+  )
   const comandas = new Map(
-    (fila ?? []).filter((pedido) => pedido.tipo === "mesa").map((p) => [p.id, p]),
+    (fila ?? []).filter((pedido) => pedido.tipo === "mesa").map((p) => [chaveDaLinha(p), p]),
   )
   const comandaDa = (mesa: Mesa) =>
-    mesa.pedidoAtivoId ? comandas.get(mesa.pedidoAtivoId) : undefined
+    mesa.pedidoAtivoId
+      ? comandas.get(chaveDaLinha({ id: mesa.pedidoAtivoId, filialId: mesa.filialId }))
+      : undefined
   const ocupadas = mesas?.filter((mesa) => mesa.status === "ocupada").length ?? 0
   const naCozinha =
     mesas?.filter((mesa) => estadoDaMesa(mesa, comandaDa(mesa)).tom === "preparo").length ?? 0
-  const aberta = mesas?.find((mesa) => mesa.id === abertaId) ?? null
+  const aberta = mesas?.find((mesa) => chaveDaLinha(mesa) === abertaChave) ?? null
+  const abrir = (mesa: Mesa) => setAbertaChave(chaveDaLinha(mesa))
 
   return (
     <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
@@ -171,30 +240,30 @@ export function PaginaMesas() {
             </EmptyHeader>
           </Empty>
         </BlocoEntrando>
+      ) : escopo.consolidado ? (
+        filiaisDasMesas.map((filial) => (
+          <GrupoDaFilial
+            key={filial.id}
+            filial={filial}
+            mesas={mesas.filter((mesa) => mesa.filialId === filial.id)}
+            comandaDa={comandaDa}
+            agora={agora}
+            semMovimento={semMovimento}
+            aoAbrir={abrir}
+          />
+        ))
       ) : (
-        <ul aria-label="Mesas" className={GRADE_DE_MESAS}>
-          {/* As mesas entram em sequência na primeira vez; mesa criada ou excluída entra e sai. */}
-          <AnimatePresence>
-            {mesas.map((mesa, indice) => (
-              <ItemEntrando
-                key={mesa.id}
-                como="li"
-                indice={indice}
-                layout={semMovimento ? false : "position"}
-              >
-                <CartaoMesa
-                  mesa={mesa}
-                  comanda={comandaDa(mesa)}
-                  agora={agora}
-                  aoAbrir={() => setAbertaId(mesa.id)}
-                />
-              </ItemEntrando>
-            ))}
-          </AnimatePresence>
-        </ul>
+        <GradeDeMesas
+          rotulo="Mesas"
+          mesas={mesas}
+          comandaDa={comandaDa}
+          agora={agora}
+          semMovimento={semMovimento}
+          aoAbrir={abrir}
+        />
       )}
 
-      <ComandaMesa mesa={aberta} aoFechar={() => setAbertaId(null)} />
+      <ComandaMesa mesa={aberta} aoFechar={() => setAbertaChave(null)} />
     </div>
   )
 }

@@ -8,7 +8,7 @@ import { CURVA_SAIDA, CURVA_TELA } from "./movimento"
 export const PASSOS = [
   { id: "dados", nome: "Você" },
   { id: "entrega", nome: "Entrega" },
-  { id: "pagamento", nome: "Pagamento" },
+  { id: "pagamento", nome: "Pagamento", curto: "Pagar" },
   { id: "revisao", nome: "Revisão" },
 ] as const
 
@@ -16,17 +16,11 @@ export type PassoId = (typeof PASSOS)[number]["id"]
 
 type PassosProps = {
   atual: number
-  /** Até onde a pessoa já chegou; dá para voltar a qualquer passo até ali. */
   alcancado: number
   aoIr: (indice: number) => void
-  /** Nome de um passo que muda no segmento (no salão, a entrega é o horário). */
   rotulos?: Partial<Record<PassoId, string>>
 }
 
-/**
- * Um fio fino por passo, que enche na cor da loja (o progresso), com o nome logo abaixo.
- * O passo atual fica em peso maior; os feitos ganham um visto e dá para voltar a eles.
- */
 export function Passos({ atual, alcancado, aoIr, rotulos }: PassosProps) {
   return (
     <nav aria-label="Passos para finalizar o pedido">
@@ -42,7 +36,7 @@ export function Passos({ atual, alcancado, aoIr, rotulos }: PassosProps) {
                 disabled={!liberado}
                 aria-current={ativo ? "step" : undefined}
                 onClick={() => aoIr(indice)}
-                className="group/passo flex min-h-11 w-full flex-col gap-2.5 rounded-md pt-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-default"
+                className="group/passo flex min-h-11 w-full flex-col gap-2.5 rounded-md pt-1.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-default"
               >
                 <span className="relative h-[3px] w-full overflow-hidden rounded-full bg-border">
                   <motion.span
@@ -73,7 +67,17 @@ export function Passos({ atual, alcancado, aoIr, rotulos }: PassosProps) {
                       </motion.span>
                     )}
                   </AnimatePresence>
-                  <span className="truncate">{rotulos?.[passo.id] ?? passo.nome}</span>
+                  {"curto" in passo && !rotulos?.[passo.id] ? (
+                    <>
+                      <span className="truncate sm:hidden" aria-hidden="true">
+                        {passo.curto}
+                      </span>
+                      <span className="truncate max-sm:hidden">{passo.nome}</span>
+                      <span className="sr-only sm:hidden">{passo.nome}</span>
+                    </>
+                  ) : (
+                    <span className="truncate">{rotulos?.[passo.id] ?? passo.nome}</span>
+                  )}
                   {feito && <span className="sr-only">(feito)</span>}
                 </span>
               </button>

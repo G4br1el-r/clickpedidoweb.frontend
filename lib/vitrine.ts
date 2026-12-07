@@ -6,20 +6,18 @@ import type {
   Produto as ProdutoPainel,
 } from "./admin/dados/tipos"
 import { formatarTelefone } from "./admin/regras/mensagens"
+import { nomeDeCategoria } from "./nome-de-categoria"
 import { type SegmentoId, segmentos, type TipoOpcaoDe, type TipoProdutoDe } from "./segmentos"
 import type { Banner, Categoria, GrupoOpcao, HorarioDia, Loja, Produto, Tema } from "./tipos"
 
-/** Segunda a domingo, como a loja mostra os dias. */
 const ORDEM_DOS_DIAS = [1, 2, 3, 4, 5, 6, 0]
 const NOMES_DOS_DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"]
 
-/** "07:00" vira "7h"; "23:30" vira "23h30". */
 function hora(texto: string) {
   const [h, m] = texto.split(":")
   return `${Number(h)}h${m === "00" ? "" : m}`
 }
 
-/** A grade do painel em linhas para a loja: dias seguidos com o mesmo horário ficam juntos. */
 export function horariosDaSemana(horarios: HorarioFuncionamento[]): HorarioDia[] {
   const textos = ORDEM_DOS_DIAS.map((dia) => {
     const horario = horarios.find((item) => item.dia === dia)
@@ -44,7 +42,7 @@ export function horariosDaSemana(horarios: HorarioFuncionamento[]): HorarioDia[]
   return linhas
 }
 
-const semPrefixo = (id: string) => id.replace(/^(prod|cat)-/, "")
+export const semPrefixo = (id: string) => id.replace(/^(prod|cat)-/, "")
 
 const PAGAMENTOS: Record<FormaPagamento, string> = {
   pix: "Pix",
@@ -54,13 +52,11 @@ const PAGAMENTOS: Record<FormaPagamento, string> = {
   "pagar-apos-pesagem": "Pagar após a pesagem",
 }
 
-/** Uma cor lisa, do fundo da loja, enquanto a foto chega. */
 function desfoqueDa(cor: string) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="3" height="2"><rect width="3" height="2" fill="${cor}"/></svg>`
   return `data:image/svg+xml;base64,${btoa(svg)}`
 }
 
-/** Foto do `/public` no formato que o next/image espera de uma importação estática. */
 const foto = (src: string, desfoque: string): StaticImageData => ({
   src,
   width: 800,
@@ -74,14 +70,9 @@ export type InfoVitrine<S extends SegmentoId> = {
   tema: Tema
   logo: string
   banner: string
-  /** Banners escritos à mão; sem eles, saem dos destaques e das ofertas. */
   banners?: Banner[]
 }
 
-/**
- * A vitrine do cliente a partir do catálogo do painel: o mesmo cadastro para os dois lados.
- * Só entra o que está visível e disponível; os ids perdem o prefixo `prod-` e `cat-`.
- */
 export function vitrineDoCatalogo<S extends SegmentoId>(
   catalogo: CatalogoLoja,
   info: InfoVitrine<S>,
@@ -130,7 +121,7 @@ export function vitrineDoCatalogo<S extends SegmentoId>(
     .toSorted((a, b) => a.ordem - b.ordem)
     .map((categoria) => ({
       id: semPrefixo(categoria.id),
-      nome: categoria.nome,
+      nome: nomeDeCategoria(categoria.nome),
       produtos: visiveis
         .filter((produto) => produto.categoriaId === categoria.id)
         .toSorted((a, b) => a.ordem - b.ordem)

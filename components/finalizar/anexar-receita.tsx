@@ -3,27 +3,28 @@
 import { CameraIcon, FileTextIcon, RefreshCwIcon } from "lucide-react"
 import { useEffect, useId } from "react"
 import { Button } from "@/components/ui/button"
+import { avisoDaReceita } from "@/lib/checkout"
 import { cn } from "@/lib/utils"
 
 export type ReceitaAnexada = { nome: string; url: string }
 
 type AnexarReceitaProps = {
-  /** O que a sacola pede (lib/farmacia.ts → receitaDaSacola). */
   exigida: { itens: string[]; retida: boolean }
   receita: ReceitaAnexada | null
   aoMudar: (receita: ReceitaAnexada | null) => void
-  /** A pessoa tentou enviar sem a foto. */
   invalida?: boolean
+  tipo: "entrega" | "retirada"
 }
 
-/**
- * Farmácia: a foto da receita, pedida na revisão quando a sacola tem remédio de tarja vermelha.
- * A farmacêutica confere antes de separar (painel → Receitas).
- */
-export function AnexarReceita({ exigida, receita, aoMudar, invalida = false }: AnexarReceitaProps) {
+export function AnexarReceita({
+  exigida,
+  receita,
+  aoMudar,
+  invalida = false,
+  tipo,
+}: AnexarReceitaProps) {
   const id = useId()
 
-  // A prévia é um endereço temporário do navegador: solta ao trocar ou sair.
   useEffect(() => {
     if (!receita) return
     return () => URL.revokeObjectURL(receita.url)
@@ -47,14 +48,15 @@ export function AnexarReceita({ exigida, receita, aoMudar, invalida = false }: A
             Pedem receita: <span className="text-foreground">{exigida.itens.join(", ")}</span>
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            A farmacêutica confere a foto antes de separar o pedido.
+            Seu pedido precisa de receita. Pode anexar já: a farmacêutica confere a foto antes de
+            separar.
           </p>
         </div>
       </div>
 
       {exigida.retida && (
-        <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-950 ring-1 ring-amber-200 dark:bg-amber-400/10 dark:text-amber-100 dark:ring-amber-400/30">
-          Tenha a via original em mãos: o entregador recolhe na entrega.
+        <p className="rounded-2xl bg-atencao/10 p-3 text-sm text-foreground ring-1 ring-atencao/40">
+          {avisoDaReceita(tipo)}
         </p>
       )}
 
@@ -70,7 +72,7 @@ export function AnexarReceita({ exigida, receita, aoMudar, invalida = false }: A
           <Button
             type="button"
             variant="ghost"
-            size="sm"
+            className="min-h-11 min-w-11 rounded-full px-3"
             aria-label="Trocar a foto da receita"
             onClick={() => aoMudar(null)}
           >
@@ -81,7 +83,7 @@ export function AnexarReceita({ exigida, receita, aoMudar, invalida = false }: A
       ) : (
         <label
           htmlFor={`${id}-arquivo`}
-          className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 text-sm font-medium text-marca-texto outline-none transition-[border-color,transform] duration-150 ease-saida hover:border-primary active:scale-[0.98] has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+          className="flex min-h-14 cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-border px-4 text-sm font-medium text-marca-texto outline-none transition-[border-color,transform] duration-150 ease-saida hover:border-primary active:scale-[0.98] has-focus-visible:ring-3 has-focus-visible:ring-ring"
         >
           <CameraIcon className="size-5" aria-hidden="true" />
           Tirar foto ou escolher arquivo

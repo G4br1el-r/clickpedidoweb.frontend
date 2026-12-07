@@ -9,24 +9,26 @@ import type { Produto } from "@/lib/tipos"
 import { cn } from "@/lib/utils"
 import { BotaoAdicionar } from "./botao-adicionar"
 
-/** A foto cresce de leve dentro da moldura, só com mouse (o hover do Tailwind já exige ponteiro). */
 const ZOOM_FOTO =
   "[&_img]:transition-transform [&_img]:duration-300 [&_img]:ease-saida group-hover:[&_img]:scale-[1.03]"
 
-/**
- * A etiqueta: o único detalhe marcado do produto. Um traço na cor da loja, o dado que importa
- * no segmento (a embalagem, a duração, "a partir de") e o preço em números tabulares.
- */
-export function Etiqueta({ produto, className }: { produto: Produto; className?: string }) {
-  const { preco, precoAntigo, aPartirDe, porKg, detalhe } = etiquetaDoProduto(produto)
-  const suave = "text-[13px] font-normal text-muted-foreground"
+export function Etiqueta({
+  produto,
+  comDetalhe = true,
+  className,
+}: {
+  produto: Produto
+  comDetalhe?: boolean
+  className?: string
+}) {
+  const { preco, precoAntigo, aPartirDe, porKg, detalhe } = etiquetaDoProduto(produto, comDetalhe)
+  const suave = "text-[13px] font-normal whitespace-nowrap text-muted-foreground"
 
   return (
     <p
       data-testid={`etiqueta-${produto.id}`}
       className={cn("flex min-w-0 flex-col gap-0.5 leading-tight tabular-nums", className)}
     >
-      {/* O dado do segmento em cima, numa linha só; o preço embaixo, com o ponto da loja. */}
       {detalhe && <span className={cn(suave, "truncate")}>{detalhe}</span>}
       <span className="flex flex-wrap items-baseline gap-x-2">
         <span
@@ -55,17 +57,11 @@ export function Etiqueta({ produto, className }: { produto: Produto; className?:
   )
 }
 
-type ItemProps = { produto: Produto; aoAbrir: () => void }
+type ItemProps = { produto: Produto; aoAbrir: () => void; comDetalhe?: boolean }
 
-/**
- * Linha do cardápio, sem cartão: a foto à esquerda e, ao lado, nome, descrição e, no pé,
- * a etiqueta e o botão de adicionar. As linhas se separam por um fio fino.
- * A linha inteira abre o produto; a foto amplia e o botão responde à parte.
- */
-export function ProdutoLinha({ produto, aoAbrir }: ItemProps) {
+export function ProdutoLinha({ produto, aoAbrir, comDetalhe = true }: ItemProps) {
   return (
     <article
-      // Tocar no nome afunda a linha de leve; o botão de adicionar responde à parte.
       className="group relative flex h-full gap-4 py-4 transition-transform duration-150 ease-saida has-[h3_button:active]:scale-[0.985]"
       data-testid={`produto-${produto.id}`}
     >
@@ -90,14 +86,14 @@ export function ProdutoLinha({ produto, aoAbrir }: ItemProps) {
         {produto.medicamento && (
           <SeloRemedio medicamento={produto.medicamento} className="mt-1.5" />
         )}
-        <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-muted-foreground">
+        <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-pretty text-muted-foreground">
           {produto.descricao}
         </p>
         <div
           className="mt-auto flex items-end justify-between gap-3 pt-3"
           data-testid={`rodape-${produto.id}`}
         >
-          <Etiqueta produto={produto} />
+          <Etiqueta produto={produto} comDetalhe={comDetalhe} />
           <BotaoAdicionar produto={produto} aoAbrir={aoAbrir} embutido className="shrink-0" />
         </div>
       </div>
@@ -105,11 +101,7 @@ export function ProdutoLinha({ produto, aoAbrir }: ItemProps) {
   )
 }
 
-/**
- * Mais pedidos: a foto grande é o cartão, o botão de adicionar fica no canto dela,
- * e o nome e a etiqueta vêm embaixo, fora da foto, como no resto do cardápio.
- */
-export function ProdutoDestaque({ produto, aoAbrir }: ItemProps) {
+export function ProdutoDestaque({ produto, aoAbrir, comDetalhe = true }: ItemProps) {
   return (
     <article className="group relative w-full" data-testid={`destaque-${produto.id}`}>
       <div className="relative aspect-[4/5] overflow-hidden rounded-2xl bg-muted">
@@ -139,7 +131,7 @@ export function ProdutoDestaque({ produto, aoAbrir }: ItemProps) {
           {produto.nome}
         </button>
       </h3>
-      <Etiqueta produto={produto} className="mt-1" />
+      <Etiqueta produto={produto} comDetalhe={comDetalhe} className="mt-1" />
     </article>
   )
 }

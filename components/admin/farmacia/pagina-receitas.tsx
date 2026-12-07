@@ -47,10 +47,13 @@ import {
 import { alternarMarca } from "@/lib/admin/regras/selecao"
 import { plural } from "@/lib/formato"
 import { farmaceuticaResponsavel, receitasDemo } from "@/lib/mock/admin/farmacia"
+import { BotaoAcao } from "../acao-protegida"
+import { DESFAZER_EM_MS } from "../avisar-com-desfazer"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { BarraEmLote } from "../estoque/barra-em-lote"
 import { FioDeAtualizacao } from "../estoque/fio-de-atualizacao"
 import { FaixaRolavel } from "../faixa-rolavel"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { BlocoEntrando, ItemEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
 import { SeloReceita, SeloTarja } from "./selos"
@@ -67,6 +70,11 @@ const MOTIVOS = [
   "Dados do prescritor incompletos",
   "Receita ilegível ou rasurada",
 ] as const
+
+const acaoDesfazer = (aoDesfazer: () => void) => ({
+  duration: DESFAZER_EM_MS,
+  action: { label: "Desfazer", onClick: aoDesfazer },
+})
 
 const data = (texto: string) => format(parseISO(texto), "dd/MM/yyyy")
 
@@ -100,6 +108,7 @@ function JanelaRecusar({
   aoRecusar?: () => void
 }) {
   const recusar = useFarmacia((estado) => estado.recusar)
+  const desfazer = useFarmacia((estado) => estado.desfazer)
   const [motivo, setMotivo] = useState<string>(MOTIVOS[0])
   const unica = receitas.length === 1 ? receitas[0] : null
   return (
@@ -142,6 +151,9 @@ function JanelaRecusar({
                 unica
                   ? `Receita de ${unica.paciente.nome} recusada`
                   : textoDaDecisao("recusada", receitas.length),
+                acaoDesfazer(() => {
+                  for (const receita of receitas) desfazer(receita.id)
+                }),
               )
               aoRecusar?.()
               aoFechar()
@@ -294,7 +306,8 @@ function CartaoReceita({
               Recusada: {decisao.motivo}
             </span>
           )}
-          <Button
+          <BotaoAcao
+            acao="editar"
             type="button"
             variant="ghost"
             size="sm"
@@ -303,7 +316,7 @@ function CartaoReceita({
           >
             <Undo2Icon data-icon="inline-start" />
             Desfazer
-          </Button>
+          </BotaoAcao>
         </div>
       ) : (
         <div className="mt-auto flex flex-wrap items-center justify-between gap-3">
@@ -325,7 +338,8 @@ function CartaoReceita({
             </span>
           )}
           <div className="ml-auto flex gap-2">
-            <Button
+            <BotaoAcao
+              acao="editar"
               type="button"
               variant="outline"
               size="sm"
@@ -334,8 +348,9 @@ function CartaoReceita({
             >
               <XIcon data-icon="inline-start" />
               Recusar
-            </Button>
-            <Button
+            </BotaoAcao>
+            <BotaoAcao
+              acao="editar"
               type="button"
               size="sm"
               className="active:scale-[0.97] max-md:h-11"
@@ -348,12 +363,13 @@ function CartaoReceita({
                     lancadas.length > 0
                       ? "Saída lançada na escrituração dos controlados."
                       : "Pode separar o pedido.",
+                  ...acaoDesfazer(() => desfazer(receita.id)),
                 })
               }}
             >
               <ShieldCheckIcon data-icon="inline-start" />
               Aprovar
-            </Button>
+            </BotaoAcao>
           </div>
         </div>
       )}
@@ -418,9 +434,10 @@ const RESUMO =
 /** Farmácia: o farmacêutico confere cada receita que chega antes de o pedido ser separado. */
 export function PaginaReceitas() {
   const agora = useAgora()
-  const { data: produtos, isFetching } = useProdutos()
+  const { data: produtos, isFetching, isError: comFalha, refetch: recarregar } = useProdutos()
   const decisoes = useFarmacia((estado) => estado.decisoes)
   const aprovar = useFarmacia((estado) => estado.aprovar)
+  const desfazerDecisao = useFarmacia((estado) => estado.desfazer)
   const [aba, setAba] = useState<Aba>("aguardando")
   const [selecionadas, setSelecionadas] = useState<ReadonlySet<string>>(new Set())
   const [confirmouVia, setConfirmouVia] = useState(false)
@@ -463,6 +480,9 @@ export function PaginaReceitas() {
         comSaida > 0
           ? "Saídas lançadas na escrituração dos controlados."
           : "Pode separar os pedidos.",
+      ...acaoDesfazer(() => {
+        for (const receita of plano.aprovaveis) desfazerDecisao(receita.id)
+      }),
     })
     limparSelecao()
   }
@@ -480,7 +500,9 @@ export function PaginaReceitas() {
         }
       />
 
-      {!agora || !produtos ? (
+      {comFalha && !produtos ? (
+        <FalhaAoCarregar titulo="Não deu para carregar as receitas" aoTentar={() => recarregar()} />
+      ) : !agora || !produtos ? (
         <EsqueletoReceitas />
       ) : (
         <Tabs value={aba} onValueChange={(valor) => setAba(valor as Aba)} className="gap-4">
@@ -576,7 +598,8 @@ export function PaginaReceitas() {
               : `Retive a via das ${plano.comRetencao} receitas que exigem`}
           </Label>
         )}
-        <Button
+        <BotaoAcao
+          acao="editar"
           type="button"
           variant="outline"
           size="sm"
@@ -585,8 +608,9 @@ export function PaginaReceitas() {
         >
           <XIcon data-icon="inline-start" />
           Recusar {plural(marcadas.length, "receita", "receitas")}
-        </Button>
-        <Button
+        </BotaoAcao>
+        <BotaoAcao
+          acao="editar"
           type="button"
           size="sm"
           className="max-md:h-11"
@@ -595,7 +619,7 @@ export function PaginaReceitas() {
         >
           <ShieldCheckIcon data-icon="inline-start" />
           Aprovar {plural(plano.aprovaveis.length, "receita", "receitas")}
-        </Button>
+        </BotaoAcao>
       </BarraEmLote>
 
       {recusandoLote && (

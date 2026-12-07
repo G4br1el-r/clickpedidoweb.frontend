@@ -6,6 +6,7 @@ import {
 } from "../pedidos-de-teste"
 import {
   canaisDasVendas,
+  horaDePico,
   mapaDeCalor,
   mediaPorHora,
   origensDasVendas,
@@ -88,7 +89,6 @@ describe("mapaDeCalor", () => {
     const mapa = mapaDeCalor(PEDIDOS, PERIODO)
     expect(mapa.horas).toEqual([19, 20])
     expect(mapa.dias.map((linha) => linha.dia)).toEqual([1, 2, 3, 4, 5, 6, 0])
-    // 12/11/2026 é quinta; 13/11, sexta.
     expect(mapa.dias[3]).toEqual({
       dia: 4,
       celulas: [
@@ -102,7 +102,6 @@ describe("mapaDeCalor", () => {
 
 describe("mapaDeCalor: tons", () => {
   test("cinco tons: 0 sem venda e de 1 a 4 em relação à célula mais cheia", () => {
-    // Segunda, 9/11/2026: 4 pedidos às 10h, 2 às 11h, 3 às 12h e 1 às 13h.
     const em = (hora: number, quantos: number, primeiroId: number) =>
       Array.from({ length: quantos }, (_, indice) =>
         pedidoDeTeste(primeiroId + indice, new Date(2026, 10, 9, hora), 10),
@@ -120,6 +119,22 @@ describe("mediaPorHora", () => {
       { hora: 19, pedidos: 1, faturamento: 60 },
       { hora: 20, pedidos: 1, faturamento: 25 },
     ])
+  })
+})
+
+describe("horaDePico", () => {
+  test("é a hora que mais fatura; no empate, a mais cedo", () => {
+    expect(horaDePico(mediaPorHora(PEDIDOS, PERIODO))).toBe(19)
+    expect(
+      horaDePico([
+        { hora: 12, pedidos: 2, faturamento: 80 },
+        { hora: 13, pedidos: 2, faturamento: 80 },
+      ]),
+    ).toBe(12)
+  })
+
+  test("sem nenhuma hora com venda, não há pico", () => {
+    expect(horaDePico([])).toBeNull()
   })
 })
 

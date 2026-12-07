@@ -7,7 +7,7 @@ import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { reiniciarServidores } from "@/lib/admin/dados/consultas"
+import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaPedidos } from "./pagina-pedidos"
 
@@ -57,6 +57,22 @@ describe("PaginaPedidos", () => {
     expect(screen.getByRole("status", { name: "Carregando pedidos" })).toBeInTheDocument()
     expect(await screen.findByRole("table", {}, { timeout: 8000 })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: /07\/11 a 13\/11 · 7 dias/ })).toBeInTheDocument()
+  })
+
+  test("se os pedidos não carregam, mostra a falha e Tentar de novo recarrega", async () => {
+    const usuario = userEvent.setup({ advanceTimers: () => {} })
+    const listar = vi
+      .spyOn(servidorDo("pizzaria").pedidos, "listar")
+      .mockRejectedValueOnce(new Error("Sem conexão"))
+    renderizar("")
+
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar os pedidos",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+
+    expect(await screen.findByRole("table", {}, { timeout: 8000 })).toBeInTheDocument()
   })
 
   test("vindo do gráfico da visão geral, mostra só o dia escolhido", async () => {

@@ -26,26 +26,30 @@ import {
   SelectValue,
 } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useAgora } from "@/hooks/use-agora"
 import { useLoja } from "@/lib/admin/dados/consultas"
 import { useConectarPagamento, useSalvarLoja } from "@/lib/admin/dados/consultas-entrega"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { ConfigLoja, FormaPagamento, SomAlerta, TaxasPagamento } from "@/lib/admin/dados/tipos"
 import { esquemaLoja, type FormularioLoja } from "@/lib/admin/regras/esquema-loja"
 import { copiarParaTodos, textoDoHorario } from "@/lib/admin/regras/loja"
 import { rotuloTaxa } from "@/lib/admin/regras/rotulos"
 import { resumoDasAlteracoes, secoesAlteradas } from "@/lib/admin/regras/secoes-loja"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { temModulo, temRecurso } from "@/lib/admin/segmentos-painel"
 import { tocarAlerta } from "@/lib/admin/som"
 import { cn } from "@/lib/utils"
+import { useBloqueio } from "../acao-protegida"
+import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { semRelogioDoNavegador } from "../entrega/linha-animada"
 import { Cupom, pedidoDeTeste, useImpressora } from "../impressao/cupom"
+import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
+import { useProtecaoDeSaida } from "../protecao-de-saida"
 import { Etapa, Sequencia } from "../secoes/sequencia"
 import { Traco } from "../traco"
+import { FiliaisDaLoja } from "./filiais-da-loja"
 
 type Controle = Control<FormularioLoja, unknown, ConfigLoja>
 
@@ -75,13 +79,24 @@ const dinheiro = {
  * Seção plana das configurações: fio no topo; no desktop, o título e a explicação ficam na
  * coluna da esquerda e os campos na da direita, para o olho descer só pela coluna dos campos.
  */
+function Editavel({ children }: { children: ReactNode }) {
+  const { bloqueado } = useBloqueio("editar")
+  return (
+    <fieldset disabled={bloqueado} className="contents">
+      {children}
+    </fieldset>
+  )
+}
+
 function Secao({
   titulo,
   descricao,
+  livre = false,
   children,
 }: {
   titulo: string
   descricao?: string
+  livre?: boolean
   children: ReactNode
 }) {
   const id = useId()
@@ -97,7 +112,9 @@ function Secao({
         </h2>
         {descricao && <p className="text-[13px] text-pretty text-muted-foreground">{descricao}</p>}
       </div>
-      <div className="flex min-w-0 flex-col gap-5">{children}</div>
+      <div className="flex min-w-0 flex-col gap-5">
+        {livre ? children : <Editavel>{children}</Editavel>}
+      </div>
     </Etapa>
   )
 }
@@ -333,11 +350,14 @@ function Chave({
             {descricao && <span className="text-[13px] text-muted-foreground">{descricao}</span>}
             {erro && <FieldError>{erro}</FieldError>}
           </div>
-          <Switch
+          <Interruptor
             id={id}
-            checked={Boolean(field.value)}
+            marcado={Boolean(field.value)}
             disabled={desabilitada}
-            onCheckedChange={field.onChange}
+            aoMudar={(marcado) => {
+              field.onChange(marcado)
+              return null
+            }}
           />
         </div>
       )}
@@ -406,9 +426,12 @@ function Horarios({
               control={controle}
               name={`horarios.${indice}.aberto`}
               render={({ field }) => (
-                <Switch
-                  checked={field.value}
-                  onCheckedChange={field.onChange}
+                <Interruptor
+                  marcado={field.value}
+                  aoMudar={(marcado) => {
+                    field.onChange(marcado)
+                    return null
+                  }}
                   aria-label={`Aberto ${noDia(dia)}`}
                 />
               )}
@@ -610,6 +633,7 @@ function BarraSalvar({
         </Button>
         <BotaoCarregando
           type="submit"
+          acao="editar"
           carregando={salvando}
           rotuloCarregando="Salvando as alterações"
           className="max-md:min-h-11"
@@ -622,7 +646,7 @@ function BarraSalvar({
 }
 
 function Formulario({ loja }: { loja: ConfigLoja }) {
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
+  const { segmento } = useEscopoDoAdmin()
   const agora = useAgora(60_000)
   const salvar = useSalvarLoja()
   const conectar = useConectarPagamento()
@@ -647,6 +671,7 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
   })
   // Conectar e desconectar salvam na hora: vale o que está no servidor, não o rascunho.
   const conectado = Boolean(loja.pagamentoOnlineConectado)
+  const { bloqueado: somenteLeitura } = useBloqueio("editar")
   const comEntrega = temModulo(segmento, "motoboys")
   const salao = segmento === "salao"
 
@@ -658,10 +683,12 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
     return () => window.removeEventListener("beforeunload", avisar)
   }, [formState.isDirty])
 
+  const protecaoDeSaida = useProtecaoDeSaida(formState.isDirty)
+
   const enviar = handleSubmit((dados) =>
     salvar.mutate(dados, {
       onSuccess: (salva) => {
-        toast.success("Configurações salvas.")
+        avisarComDesfazer("Configurações salvas.", () => salvar.mutate(loja))
         reset(valoresIniciais(salva))
       },
       onError: (erro) => toast.error(erro.message),
@@ -670,6 +697,11 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
 
   return (
     <form onSubmit={enviar} noValidate className="flex flex-col gap-3">
+      {somenteLeitura && (
+        <p role="status" className="text-[13px] text-muted-foreground">
+          Você só pode ver as configurações da loja
+        </p>
+      )}
       <Sequencia className="flex flex-col gap-3">
         <Secao titulo="Loja" descricao="Como a loja aparece no site e no cupom.">
           <Grade>
@@ -770,10 +802,13 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
                     name={`vitrines.${chave}.ativo`}
                     render={({ field }) => (
                       <div className="flex items-center gap-2.5">
-                        <Switch
+                        <Interruptor
                           id={`vitrine-${chave}-ativo`}
-                          checked={field.value}
-                          onCheckedChange={field.onChange}
+                          marcado={field.value}
+                          aoMudar={(marcado) => {
+                            field.onChange(marcado)
+                            return null
+                          }}
                         />
                         <label htmlFor={`vitrine-${chave}-ativo`} className="text-sm">
                           Mostrar {nome}
@@ -929,11 +964,14 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
                         <FieldError>{erros.pagamentos[forma]?.message}</FieldError>
                       )}
                     </span>
-                    <Switch
+                    <Interruptor
                       aria-labelledby={`pagamento-${forma}`}
-                      checked={field.value}
+                      marcado={field.value}
                       disabled={online && !conectado}
-                      onCheckedChange={field.onChange}
+                      aoMudar={(marcado) => {
+                        field.onChange(marcado)
+                        return null
+                      }}
                     />
                   </div>
                 )}
@@ -961,6 +999,7 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
               <BotaoCarregando
                 variant="outline"
                 type="button"
+                acao="editar"
                 className="ml-auto max-md:min-h-11"
                 carregando={conectar.isPending}
                 rotuloCarregando={conectado ? "Desconectando" : "Conectando"}
@@ -1008,21 +1047,31 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
         <Secao
           titulo="Impressão"
           descricao="O cupom sai pela impressora configurada neste computador."
+          livre
         >
-          <Linhas>
-            <Chave
-              controle={controle}
-              nome="impressaoAutomatica"
-              rotulo="Imprimir os pedidos novos sozinho"
-              descricao="Na Fila, cada pedido novo sai uma vez só."
-            />
-            <Chave controle={controle} nome="cortarPapel" rotulo="Cortar o papel no fim do cupom" />
-          </Linhas>
+          <Editavel>
+            <Linhas>
+              <Chave
+                controle={controle}
+                nome="impressaoAutomatica"
+                rotulo="Imprimir os pedidos novos sozinho"
+                descricao="Na Fila, cada pedido novo sai uma vez só."
+              />
+              <Chave
+                controle={controle}
+                nome="cortarPapel"
+                rotulo="Cortar o papel no fim do cupom"
+              />
+            </Linhas>
+          </Editavel>
           <Button
             type="button"
             variant="outline"
             className="self-start max-md:min-h-11"
-            onClick={() => imprimir()}
+            onClick={() => {
+              imprimir()
+              toast("Cupom de teste enviado para impressão")
+            }}
           >
             <PrinterIcon data-icon="inline-start" />
             Imprimir cupom de teste
@@ -1033,28 +1082,31 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
         <Secao
           titulo="Alerta sonoro"
           descricao="O som padrão da loja. Cada aparelho (Fila, Cozinha) pode escolher outro."
+          livre
         >
           <div className="flex flex-wrap items-center gap-2">
-            <Controller
-              control={controle}
-              name="som"
-              render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger aria-label="Som da loja" className="w-40 max-md:h-11">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {SONS.map(({ valor, rotulo }) => (
-                        <SelectItem key={valor} value={valor}>
-                          {rotulo}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
-              )}
-            />
+            <Editavel>
+              <Controller
+                control={controle}
+                name="som"
+                render={({ field }) => (
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <SelectTrigger aria-label="Som da loja" className="w-40 max-md:h-11">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectGroup>
+                        {SONS.map(({ valor, rotulo }) => (
+                          <SelectItem key={valor} value={valor}>
+                            {rotulo}
+                          </SelectItem>
+                        ))}
+                      </SelectGroup>
+                    </SelectContent>
+                  </Select>
+                )}
+              />
+            </Editavel>
             <Button
               type="button"
               variant="outline"
@@ -1074,10 +1126,17 @@ function Formulario({ loja }: { loja: ConfigLoja }) {
             key="salvar"
             resumo={resumoDasAlteracoes(secoesAlteradas(formState.dirtyFields))}
             salvando={salvar.isPending}
-            aoDescartar={() => reset(valoresIniciais(loja))}
+            aoDescartar={() => {
+              const antes = getValues()
+              reset(valoresIniciais(loja))
+              avisarComDesfazer("Alterações descartadas", () =>
+                reset(antes, { keepDefaultValues: true }),
+              )
+            }}
           />
         )}
       </AnimatePresence>
+      {protecaoDeSaida}
     </form>
   )
 }
@@ -1118,14 +1177,25 @@ function EsqueletoFormulario() {
 
 /** Configurações da loja: dados, horários, entrega, pagamento, impressão e som. */
 export function PaginaLoja() {
+  const { escopo } = useEscopoDoAdmin()
   const { data: loja } = useLoja()
   return (
     <div className="flex w-full max-w-5xl flex-1 flex-col gap-6 p-4 md:p-6 lg:px-8">
       <CabecalhoPagina
         titulo="Configurações da loja"
-        resumo="Tudo é salvo junto, pelo botão que aparece quando algo muda."
+        resumo={
+          escopo.consolidado
+            ? "Escolha a filial para ajustar horários, entrega, pagamento e o restante."
+            : "Tudo é salvo junto, pelo botão que aparece quando algo muda."
+        }
       />
-      {loja ? <Formulario key={loja.nome} loja={loja} /> : <EsqueletoFormulario />}
+      {escopo.consolidado ? (
+        <FiliaisDaLoja />
+      ) : loja ? (
+        <Formulario key={`${escopo.ativa?.id}:${loja.nome}`} loja={loja} />
+      ) : (
+        <EsqueletoFormulario />
+      )}
     </div>
   )
 }

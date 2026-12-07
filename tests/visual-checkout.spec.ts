@@ -59,7 +59,7 @@ async function preencherEndereco(page: Page) {
     }),
   )
   await page.getByLabel("CEP").fill("12245-000")
-  await expect(page.getByLabel("Rua")).toHaveValue("Rua das Flores")
+  await expect(page.getByText("Rua das Flores", { exact: false }).first()).toBeVisible()
   await expect(page.getByLabel("Número")).toBeFocused()
   await page.getByLabel("Número").fill("10")
   await expect(page.getByText("Entrega para Jardim Aquarius:")).toBeVisible()

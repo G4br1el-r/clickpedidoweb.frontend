@@ -1,13 +1,8 @@
 import { expect, type Page, test } from "@playwright/test"
 import { esperarAnimacoes } from "./apoio"
 
-/**
- * Referências visuais do acompanhamento do pedido e da busca de pedidos.
- * Mudança de estilo só depois de existir a imagem do antes. Roda em um celular e um computador.
- */
 const TELAS_VISUAIS = ["celular-390", "desktop-1920"]
 
-/** O andamento depende do relógio: a página roda sempre no mesmo instante, no horário de Brasília. */
 const AGORA = new Date("2026-11-14T21:00:00-03:00").getTime()
 
 test.use({ timezoneId: "America/Sao_Paulo" })
@@ -19,7 +14,6 @@ const foto = {
   blurDataURL: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
 }
 
-/** Cada item com a foto dele: o refrigerante não pode aparecer com foto de pizza. */
 const fotoRefrigerante = { ...foto, src: "/mock/refrigerante.jpg" }
 
 function pedido(numero: number, segundosAtras: number, extra: Record<string, unknown> = {}) {
@@ -87,7 +81,7 @@ test.describe("visual do pedido", () => {
     test(`acompanhamento em preparo, tema ${nomeTema}`, async ({ page }) => {
       const emPreparo = pedido(2234, 10)
       await abrirCom(page, tema, { ultimoPedido: emPreparo, pedidos: [emPreparo] }, "/pedido")
-      await expect(page.getByRole("heading", { level: 1, name: "Em preparo" })).toBeVisible()
+      await expect(page.getByRole("heading", { level: 1, name: "No forno" })).toBeVisible()
       await page.waitForLoadState("networkidle")
       await esperarAnimacoes(page)
       await expect(page.locator("main")).toHaveScreenshot(`acompanhamento-preparo-${tema}.png`, {
@@ -128,7 +122,6 @@ test.describe("visual do pedido", () => {
       await abrirCom(page, tema, { ultimoPedido: null, pedidos: [] }, "/pedidos")
       await page.getByLabel("Celular (WhatsApp)").fill("12988887766")
       await page.getByRole("button", { name: "Ver meu pedido" }).click()
-      // O ponteiro sai do botão: a foto não pega o hover.
       await page.mouse.move(0, 0)
       await expect(page.getByTestId("sem-pedidos")).toBeVisible({ timeout: 4000 })
       await page.waitForLoadState("networkidle")
@@ -143,7 +136,6 @@ test.describe("visual do pedido", () => {
       await abrirCom(page, tema, { ultimoPedido: null, pedidos }, "/pedidos")
       await page.getByLabel("Celular (WhatsApp)").fill("12977776655")
       await page.getByRole("button", { name: "Ver meu pedido" }).click()
-      // O ponteiro sai do botão: a foto não pega o hover.
       await page.mouse.move(0, 0)
       await expect(page.getByTestId("lista-pedidos")).toBeVisible({ timeout: 4000 })
       await page.waitForLoadState("networkidle")

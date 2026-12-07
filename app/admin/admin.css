@@ -1,12 +1,9 @@
-/* Efeitos do painel administrativo: brilho do plano Pro e amostras da prévia. */
-
 @property --angulo-pro {
   syntax: "<angle>";
   inherits: false;
   initial-value: 0deg;
 }
 
-/* Opção Pro liberada: contorno dourado girando e um brilho que passa uma vez ao liberar. */
 .opcao-pro {
   position: relative;
   isolation: isolate;
@@ -61,7 +58,6 @@
   background-size: 200% 100%;
 }
 
-/* Botão de ação no estilo "Brilho": um reflexo passa de tempos em tempos. */
 .botao-brilho {
   position: relative;
   overflow: hidden;
@@ -80,9 +76,15 @@
   background-size: 250% 100%;
   background-position: 130% 0;
   pointer-events: none;
+  transition: background-position 0s;
 }
 
-/* Card com destaque "Contorno": reflexo ao passar o mouse. */
+.botao-brilho:hover::after,
+.botao-brilho:focus-visible::after {
+  background-position: -30% 0;
+  transition: background-position 0.7s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
 .card-brilho {
   position: relative;
   overflow: hidden;
@@ -113,7 +115,6 @@
 
 @media (prefers-reduced-motion: no-preference) {
   .opcao-pro::after {
-    /* Uma volta só, ao liberar: o painel não tem movimento contínuo. */
     animation: giro-pro 1.6s cubic-bezier(0.23, 1, 0.32, 1) 1 both;
   }
 
@@ -123,10 +124,6 @@
 
   .selo-pro[data-pro-liberada] {
     animation: brilho-selo 1.6s cubic-bezier(0.23, 1, 0.32, 1) 1 both;
-  }
-
-  .botao-brilho::after {
-    animation: varrer-botao 2.8s ease-in-out infinite;
   }
 }
 
@@ -153,51 +150,26 @@
   }
 }
 
-@keyframes varrer-botao {
-  0%,
-  55% {
-    background-position: 130% 0;
-  }
-  100% {
-    background-position: -30% 0;
-  }
-}
-
-/*
- * Cor dos gráficos do painel: uma série só, validada pela skill de dataviz
- * (contraste ≥ 3:1 sobre o cartão nos dois temas).
- */
 :root {
   --grafico: #2a78d6;
-  /* Período anterior, atrás da série azul: a tinta em baixa opacidade, nunca cinza novo. */
   --grafico-anterior: color-mix(in oklab, var(--foreground) 16%, transparent);
 }
 .dark {
   --grafico: #3987e5;
 }
 
-/* Barras de proporção das listas da visão geral: a mesma cor dos gráficos. */
 .barras-do-grafico [data-slot="progress-indicator"] {
   background-color: var(--grafico);
 }
 
-/*
- * No escuro, o painel usa o primário claro (o neutro do shadcn): a cor quase preta
- * do tema some no fundo escuro, e chaves ligadas e botões principais ficam ilegíveis.
- */
 :root.dark {
   --primary: #f4f4f5;
   --primary-foreground: #18181c;
   --ring: #a1a1aa;
 }
 
-/*
- * Tons do traço de status do painel. Fixos (não mudam por loja), na ordem em que o pedido
- * anda; no escuro, clareados para ler sobre a superfície.
- */
 :root {
   --tom-espera: #7357d1;
-  /* Novo pede ação: a cor da ação primária, a tinta. O laranja fica só para atenção. */
   --tom-novo: #1f1e24;
   --atencao: #d9480f;
   --tom-preparo: #c98a00;
@@ -205,10 +177,9 @@
   --tom-caminho: #2e6bd6;
   --tom-fim: #b4b4ae;
   --tom-cancelado: #c2362b;
-  /* Texto sobre o fundo de preparo (atraso leve): o âmbar do traço não tem contraste no claro. */
   --tom-preparo-texto: #8a5c00;
-  /* Dourado do plano Pro e das estrelas do wireframe. */
   --dourado: #c27c00;
+  --perigo: var(--tom-cancelado);
 }
 
 .dark {
@@ -224,10 +195,6 @@
   --dourado: #f5b700;
 }
 
-/*
- * Movimento do painel. A página entra a cada troca de módulo (o template remonta), os
- * esqueletos entram em sequência e brilham de leve, e com movimento reduzido tudo fica quieto.
- */
 @keyframes pagina-admin-entra {
   from {
     opacity: 0;
@@ -255,7 +222,6 @@
     animation: pagina-admin-entra 0.28s var(--ease-saida) both;
   }
 
-  /* Página que já entra em sequência (Configurações): o fade da página somaria ao dos blocos. */
   .pagina-admin-entra:has(.sequencia-admin) {
     animation: none;
   }
@@ -264,7 +230,6 @@
     animation: esqueleto-entra 0.24s var(--ease-saida) both;
   }
 
-  /* O pulso do componente base dá lugar a um brilho que atravessa o bloco. */
   .painel-admin [data-slot="skeleton"] {
     background-image: linear-gradient(
       100deg,
@@ -283,10 +248,6 @@
   }
 }
 
-/*
- * Entrada em CSS dos blocos e dos itens de lista: roda na primeira pintura, sem esperar o
- * JavaScript. O Motion cuida só da saída. `--atraso` é a espera do item na lista (teto de 8).
- */
 @keyframes entra-bloco {
   from {
     opacity: 0;
@@ -316,7 +277,6 @@
     animation: entra-item 0.24s var(--ease-saida) var(--atraso, 0s) both;
   }
 
-  /* Etapas de uma sequência (seções de uma aba, blocos de campos): uma depois da outra. */
   .sequencia-admin > .entra-bloco:nth-child(2) {
     animation-delay: 0.05s;
   }
@@ -344,12 +304,6 @@
   }
 }
 
-/*
- * Toque no celular. Com o dedo (`pointer: coarse`), todo controle do painel alcança 44 px sem
- * mudar de tamanho na tela: um `::after` transparente, centrado no controle, amplia a área.
- * Vale também para as janelas, que saem do painel (portal). O desenho fica igual; só o toque cresce.
- * Campos de texto não entram: são largos e o dedo cai em qualquer ponto deles.
- */
 @media (pointer: coarse) {
   :is(.painel-admin, [data-slot$="-content"])
     :is(
@@ -374,11 +328,6 @@
   }
 }
 
-/*
- * O mesmo alcance de 44 px para o que não é botão do sistema: as abas (a linha de baixo da aba
- * usa o `::after`, então a ampliação vai no `::before`) e qualquer link ou botão pequeno com a
- * classe `alvo-toque`. Só no celular; no computador o desenho e o clique são os de sempre.
- */
 @media (pointer: coarse) {
   :is(.painel-admin, [data-slot$="-content"]) :is([data-slot="tabs-trigger"], .alvo-toque)::before {
     content: "";
@@ -392,10 +341,6 @@
   }
 }
 
-/*
- * Em tela de toque, a lista da barra lateral e os seletores crescem de verdade (são largos, então
- * ganham altura sem estranhar), e o trilho de arrastar, que só serve ao mouse, some.
- */
 @media (pointer: coarse) {
   .painel-admin
     :is(
@@ -413,4 +358,131 @@
   .painel-admin [data-slot="select-trigger"] {
     min-height: 36px;
   }
+}
+
+@keyframes altura-abre {
+  from {
+    height: 0;
+    opacity: 0;
+  }
+  to {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+}
+
+@keyframes altura-fecha {
+  from {
+    height: var(--radix-collapsible-content-height);
+    opacity: 1;
+  }
+  to {
+    height: 0;
+    opacity: 0;
+  }
+}
+
+.altura-suave {
+  overflow: hidden;
+}
+
+.altura-suave[data-state="open"] {
+  animation: altura-abre 0.24s var(--ease-saida);
+}
+
+.altura-suave[data-state="closed"] {
+  animation: altura-fecha 0.18s var(--ease-saida);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .altura-suave[data-state] {
+    animation: none;
+  }
+}
+
+.pular-para-conteudo {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  border-radius: var(--radius-md);
+  background: var(--foreground);
+  color: var(--background);
+  font-size: 0.875rem;
+  font-weight: 500;
+  transform: translateY(-200%);
+}
+
+.pular-para-conteudo:focus-visible {
+  transform: translateY(0);
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.painel-admin main h1[tabindex="-1"]:focus {
+  outline: none;
+}
+
+@keyframes interruptor-recusa {
+  0%,
+  100% {
+    translate: 0;
+  }
+  25% {
+    translate: -8px;
+  }
+  55% {
+    translate: 6px;
+  }
+  80% {
+    translate: -3px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  [data-slot="interruptor"][data-recusando] {
+    animation: interruptor-recusa 0.2s var(--ease-saida);
+  }
+}
+
+.painel-admin,
+[data-slot$="-content"] {
+  --ring: #5f5f68;
+}
+
+.dark .painel-admin,
+.dark [data-slot$="-content"] {
+  --ring: #b4b4bc;
+}
+
+.painel-admin :focus-visible,
+[data-slot$="-content"] :focus-visible {
+  --tw-ring-color: var(--ring);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .painel-admin.trocando-tema,
+  .painel-admin.trocando-tema *,
+  .painel-admin.trocando-tema *::before,
+  .painel-admin.trocando-tema *::after {
+    transition:
+      background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+      border-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+      color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+      fill 150ms cubic-bezier(0.23, 1, 0.32, 1),
+      stroke 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+
+.painel-admin [data-slot="tabs-trigger"]:not([data-active]):not(:hover) {
+  color: var(--muted-foreground);
+}
+
+.painel-admin .recharts-cartesian-axis-tick-value,
+.painel-admin .recharts-cartesian-axis-tick-value tspan {
+  fill: var(--muted-foreground);
 }

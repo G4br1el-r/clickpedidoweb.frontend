@@ -15,7 +15,7 @@ export const ticket = (pedidos: Pedido[]) =>
   pedidos.length ? reais(soma(pedidos) / pedidos.length) : 0
 
 /** Pedidos criados entre o início do primeiro dia e o fim do último. */
-export function noPeriodo(pedidos: Pedido[], { de, ate }: Periodo) {
+export function noPeriodo<T extends Pedido>(pedidos: T[], { de, ate }: Periodo): T[] {
   const inicio = startOfDay(de).getTime()
   const fim = endOfDay(ate).getTime()
   return pedidos.filter((pedido) => {

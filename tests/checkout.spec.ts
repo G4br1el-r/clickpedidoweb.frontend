@@ -14,7 +14,6 @@ async function preencherDados(page: Page) {
   await expect(page.getByRole("heading", { name: "Como você quer receber?" })).toBeVisible()
 }
 
-/** A busca de CEP é simulada para o teste não depender da internet. */
 async function preencherEndereco(page: Page) {
   await page.route("**/viacep.com.br/**", (rota) =>
     rota.fulfill({
@@ -27,8 +26,16 @@ async function preencherEndereco(page: Page) {
     }),
   )
   await page.getByLabel("CEP").fill("12245-000")
-  await expect(page.getByLabel("Rua")).toHaveValue("Rua das Flores")
+  await expect(page.getByText("Rua das Flores", { exact: false }).first()).toBeVisible()
   await expect(page.getByLabel("Número")).toBeFocused()
+  const cartao = await page
+    .getByRole("group", { name: "Endereço encontrado pelo CEP" })
+    .boundingBox()
+  expect(cartao).not.toBeNull()
+  expect((cartao?.x ?? 0) + (cartao?.width ?? 0)).toBeLessThanOrEqual(
+    page.viewportSize()?.width ?? 0,
+  )
+  await expect(page.locator("[data-sonner-toast]")).toHaveCount(0)
   await page.getByLabel("Número").fill("10")
 }
 
@@ -83,7 +90,6 @@ test.describe("checkout", () => {
     await preencherDados(page)
     await preencherEndereco(page)
     await expect(page.getByText("Entrega para Jardim Aquarius:")).toBeVisible()
-    // 2 refrigerantes de cola (R$ 30,00) + R$ 8,00 do bairro.
     const total = page.getByTestId("total-resumo").last()
     await expect(total).toContainText("R$ 38,00")
     await page.getByTestId("opcao-retirada").click()
@@ -134,8 +140,10 @@ test.describe("checkout", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Aguardando o Pix" })).toBeVisible({
       timeout: 8000,
     })
-    await expect(page.getByRole("img", { name: "QR Code do Pix" })).toBeVisible()
     await expect(page.getByRole("button", { name: "Copiar código Pix" })).toBeVisible()
+    const verQr = page.getByRole("button", { name: "Ver QR Code" })
+    if (await verQr.isVisible()) await verQr.click()
+    await expect(page.getByRole("img", { name: "QR Code do Pix" })).toBeVisible()
   })
 
   test("sem itens na sacola, mostra o caminho de volta ao cardápio", async ({ page }) => {

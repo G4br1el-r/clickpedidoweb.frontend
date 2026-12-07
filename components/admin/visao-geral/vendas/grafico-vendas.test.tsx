@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 import type { PontoDeVendas } from "@/lib/admin/regras/dashboard/vendas"
 import GraficoDeVendas from "./grafico-vendas"
 
-// Navegação do Next: a fronteira. O teste confere para onde o clique leva.
 const navegacao = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock("next/navigation", () => ({ useRouter: () => navegacao }))
 
@@ -27,20 +26,17 @@ const SEMANA: PontoDeVendas[] = [
   { ...DIAS[0], inicio: new Date(2026, 10, 1), fim: new Date(2026, 10, 7) },
 ]
 
-/** O SVG do recharts não tem papéis acessíveis para as barras: busca pelas classes dele. */
 const barrasDe = (container: HTMLElement, serie: "atual" | "anterior") =>
   Array.from(container.querySelectorAll(`.barras-${serie} .recharts-bar-rectangle path`))
 
 beforeEach(() => {
   navegacao.push.mockClear()
-  // jsdom não calcula layout: a área do gráfico mede 640 × 256, como no painel.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
     const grafico = this.classList.contains("recharts-responsive-container")
     return DOMRect.fromRect(grafico ? { width: 640, height: 256 } : { width: 0, height: 0 })
   })
-  // Sem animação (reduzir movimento): as barras aparecem de uma vez.
   vi.stubGlobal("matchMedia", (consulta: string) => ({
     matches: consulta.includes("prefers-reduced-motion"),
     media: consulta,

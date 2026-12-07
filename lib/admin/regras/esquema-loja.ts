@@ -3,19 +3,19 @@ import { esquemaLinkDeVideo } from "./video"
 
 const HORA = /^([01]\d|2[0-3]):[0-5]\d$/
 
-const texto = (maximo: number) =>
+export const texto = (maximo: number) =>
   z
     .string()
     .trim()
     .max(maximo, { error: `Até ${maximo} caracteres.` })
 
-const telefone = (mensagem: string) =>
+export const telefone = (mensagem: string) =>
   z
     .string()
     .transform((valor) => valor.replace(/\D/g, ""))
     .pipe(z.string().regex(/^\d{10,13}$/, { error: mensagem }))
 
-const dinheiro = (negativo: string) =>
+export const dinheiro = (negativo: string) =>
   z
     .number({ error: "Informe o valor." })
     .min(0, { error: negativo })

@@ -24,26 +24,22 @@ import { MiniaturaPizza, PreviewPizza } from "./pizzaria/preview-pizza"
 import { PreviewFoto } from "./preview-foto"
 
 type BlocosDoSegmento = {
-  /** Prévia que muda conforme as escolhas do produto; destaca o grupo em escolha. */
   PreviewProduto: ComponentType<{
     produto: Produto
     selecoes: Selecoes
     grupoAtivo?: GrupoOpcao
+    recolhida?: boolean
   }>
-  /**
-   * Imagem de cada opção na lista. Desenhada pelo próprio sistema, para nunca depender
-   * de uma foto cadastrada (que pode não combinar ou nem existir).
-   */
+
   MiniaturaOpcao?: ComponentType<{ grupo: GrupoOpcao; item: ItemOpcao }>
-  /** Arte do carregamento ao enviar o pedido, em quatro etapas. Cada nicho tem a sua. */
+
   ArteEnvio: ComponentType<{ etapa: number; itens: ItemSacola[] }>
-  /** Carregador pequeno, em laço, do próprio ofício: aparece em toda espera da loja. */
+
   Carregador: ComponentType<{ className?: string }>
-  /** Uma mensagem por etapa do envio. */
+
   mensagensEnvio?: string[]
 }
 
-/** O layout é único; só estes blocos mudam de um segmento para outro. */
 export const registroSegmentos: Record<SegmentoId, BlocosDoSegmento> = {
   pizzaria: {
     PreviewProduto: PreviewPizza,

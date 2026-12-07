@@ -1,7 +1,9 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup, configure } from "@testing-library/react"
 import { toast } from "sonner"
-import { afterEach, vi } from "vitest"
+import { afterEach, beforeEach, vi } from "vitest"
+import { FILIAIS_UMA_POR_LOJA } from "@/lib/filiais/filiais-de-teste"
+import { useRegistroDeFiliais } from "@/lib/filiais/registro"
 
 // Os testes de lote aplicam uma mudança por vez no armazenamento de demonstração e esperam a
 // animação de saída: com vários arquivos rodando juntos, 1 s é pouco. Só dá mais tempo a quem espera.
@@ -39,6 +41,7 @@ Object.assign(globalThis, {
 
 // jsdom não rola elementos; a barra de categorias centraliza a ativa com scrollTo.
 Element.prototype.scrollTo ??= () => {}
+window.scrollTo = () => {}
 // A lista dos filtros (cmdk) leva a opção marcada até a vista.
 Element.prototype.scrollIntoView ??= () => {}
 // O Select do Radix captura o ponteiro ao abrir.
@@ -64,6 +67,10 @@ vi.mock("next/font/google", () => {
     Playfair_Display: fonte,
     Space_Grotesk: fonte,
   }
+})
+
+beforeEach(() => {
+  useRegistroDeFiliais.setState({ filiais: FILIAIS_UMA_POR_LOJA })
 })
 
 afterEach(() => {

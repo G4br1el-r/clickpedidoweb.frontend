@@ -22,6 +22,7 @@ import {
   textoDosParadosAgenda,
 } from "@/lib/admin/regras/lote-agenda"
 import { plural } from "@/lib/formato"
+import { BotaoAcao } from "../acao-protegida"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 
@@ -78,7 +79,8 @@ export function BarraDeLoteAgenda({
                 <XIcon data-icon="inline-start" />
                 Limpar seleção
               </Button>
-              <Button
+              <BotaoAcao
+                acao="excluir"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -88,10 +90,11 @@ export function BarraDeLoteAgenda({
               >
                 <BanIcon data-icon="inline-start" />
                 Cancelar {quantosCancelaveis}
-              </Button>
+              </BotaoAcao>
               <BotaoCarregando
                 type="button"
                 size="sm"
+                acao="editar"
                 className="max-sm:h-11"
                 carregando={ocupada === "avancar"}
                 rotuloCarregando="Avançando os atendimentos"

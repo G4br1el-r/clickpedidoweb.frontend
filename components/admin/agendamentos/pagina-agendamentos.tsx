@@ -11,6 +11,7 @@ import { resumoDaAgenda } from "@/lib/admin/regras/agenda"
 import { emReais } from "@/lib/formato"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { BarraAtualizando } from "../entrega/atualizando"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { DetalhesPedido } from "../pedidos/detalhes-pedido"
 import { usePedidoAberto } from "../pedidos/estado-lista"
 import { Indicador } from "../regua"
@@ -34,7 +35,7 @@ const REGUA =
 /** Agenda do salão: resumo, o dia em linha do tempo e a lista com busca. */
 export function PaginaAgendamentos() {
   const agora = useAgora(60_000)
-  const { data: pedidos, isFetching } = useAgenda()
+  const { data: pedidos, isFetching, isError: comFalha, refetch: recarregar } = useAgenda()
   const { data: loja } = useLoja()
   const [dia, mudarDia] = useDiaDaAgenda(agora)
   const [, abrirPedido] = usePedidoAberto()
@@ -85,7 +86,9 @@ export function PaginaAgendamentos() {
         </dl>
       </section>
 
-      {!pedidos || !loja || !agora || !dia ? (
+      {comFalha && !pedidos ? (
+        <FalhaAoCarregar titulo="Não deu para carregar a agenda" aoTentar={() => recarregar()} />
+      ) : !pedidos || !loja || !agora || !dia ? (
         <EsqueletoAgenda />
       ) : (
         <Tabs defaultValue="dia" className="gap-4">
@@ -106,15 +109,11 @@ export function PaginaAgendamentos() {
               pedidos={pedidos}
               horarios={loja.horarios}
               mudarDia={mudarDia}
-              aoAbrir={(pedido) => abrirPedido(pedido.id)}
+              aoAbrir={abrirPedido}
             />
           </TabsContent>
           <TabsContent value="lista">
-            <ListaAgenda
-              pedidos={pedidos}
-              agora={agora}
-              aoAbrir={(pedido) => abrirPedido(pedido.id)}
-            />
+            <ListaAgenda pedidos={pedidos} agora={agora} aoAbrir={abrirPedido} />
           </TabsContent>
         </Tabs>
       )}

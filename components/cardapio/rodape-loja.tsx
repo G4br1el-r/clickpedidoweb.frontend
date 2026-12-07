@@ -4,13 +4,12 @@ import Image from "next/image"
 import { linkDoTelefone } from "@/lib/contato"
 import { useLoja } from "@/lib/loja-atual"
 
-/** Fechamento discreto: a marca, onde fica e como falar com a loja. O resto está em "A loja". */
 export function RodapeLoja() {
   const loja = useLoja()
 
   return (
     <footer data-testid="rodape-loja" className="mt-16 border-t bg-card md:mt-20">
-      <div className="mx-auto flex w-full max-w-[1120px] flex-col gap-5 px-5 pt-8 pb-28 md:flex-row md:items-center md:justify-between md:px-6 md:pb-8">
+      <div className="mx-auto flex w-full max-w-(--coluna-vitrine) flex-col gap-5 px-5 pt-8 pb-28 md:flex-row md:items-center md:justify-between md:px-6 md:pb-8">
         <div className="flex items-center gap-3">
           <span className="relative size-11 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-border">
             <Image src={loja.logo} alt="" fill sizes="44px" />

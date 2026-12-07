@@ -14,7 +14,7 @@ import {
 } from "lucide-react"
 import { AnimatePresence, useReducedMotion } from "motion/react"
 import Link from "next/link"
-import { useRef, useState } from "react"
+import { type ComponentProps, useRef, useState } from "react"
 import { NumericFormat } from "react-number-format"
 import { toast } from "sonner"
 import {
@@ -50,6 +50,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
+import type { Acao } from "@/lib/acesso/tipos"
 import { useLoja, usePedido } from "@/lib/admin/dados/consultas"
 import {
   useAlterarQuantidade,
@@ -64,9 +65,12 @@ import type { ItemPedido, Mesa, Pedido } from "@/lib/admin/dados/tipos"
 import { cozinhaJaPreparou } from "@/lib/admin/regras/cozinha"
 import { estadoDaMesa } from "@/lib/admin/regras/mesas"
 import { rotuloPagamento } from "@/lib/admin/regras/rotulos"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, formatoMoeda } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { BotaoAcao, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
 import { EsqueletoLista } from "../esqueletos"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Carregador } from "../movimento/carregador"
 import { ItemEntrando } from "../movimento/entrada-admin"
@@ -126,10 +130,23 @@ function ContaImpressa({
   )
 }
 
-function ItemAvulso({ mesaId }: { mesaId: string }) {
+function BotaoDeIconeAcao({
+  acao,
+  disabled,
+  ...props
+}: ComponentProps<typeof Button> & { acao: Acao }) {
+  const { bloqueado, motivo } = useBloqueio(acao)
+  return (
+    <ComMotivoDeBloqueio motivo={motivo}>
+      <Button disabled={disabled || bloqueado} {...props} />
+    </ComMotivoDeBloqueio>
+  )
+}
+
+function ItemAvulso({ mesaId, filialId }: { mesaId: string; filialId: string | undefined }) {
   const [nome, setNome] = useState("")
   const [valor, setValor] = useState<number | undefined>()
-  const lancar = useLancarNaMesa()
+  const lancar = useLancarNaMesa(filialId)
   return (
     <form
       className="grid grid-cols-[1fr_7rem_auto] items-end gap-2"
@@ -177,6 +194,7 @@ function ItemAvulso({ mesaId }: { mesaId: string }) {
         />
       </Field>
       <BotaoCarregando
+        acao="criar"
         type="submit"
         variant="outline"
         aria-label="Incluir item avulso"
@@ -204,7 +222,7 @@ function FecharConta({
   aoFechar: () => void
 }) {
   const [pagamento, setPagamento] = useState<PagamentoMesa | null>(null)
-  const fechar = useFecharConta()
+  const fechar = useFecharConta(mesa.filialId)
   return (
     <Dialog open={aberta} onOpenChange={aoMudar}>
       <DialogContent className="sm:max-w-sm">
@@ -240,6 +258,7 @@ function FecharConta({
         </RadioGroup>
         <DialogFooter>
           <BotaoCarregando
+            acao="editar"
             type="button"
             className="h-11 w-full"
             carregando={fechar.isPending}
@@ -270,10 +289,10 @@ function FecharConta({
 }
 
 function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFechar: () => void }) {
-  const { data: loja } = useLoja()
-  const alterar = useAlterarQuantidade()
-  const remover = useRemoverItem()
-  const liberar = useLiberarMesa()
+  const { data: loja } = useLoja(mesa.filialId)
+  const alterar = useAlterarQuantidade(mesa.filialId)
+  const remover = useRemoverItem(mesa.filialId)
+  const liberar = useLiberarMesa(mesa.filialId)
   const [fechando, setFechando] = useState(false)
   const conta = useRef<HTMLDivElement>(null)
   const { imprimir, imprimindo } = useImpressao({
@@ -303,6 +322,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
       <SheetHeader className="gap-1.5 border-b border-border/70">
         <div className="flex items-center gap-3 pr-8">
           <SheetTitle className="text-lg">Mesa {mesa.numero}</SheetTitle>
+          <EtiquetaDeFilial filialId={mesa.filialId} />
           <span className="flex items-center gap-1.5 text-xs font-medium">
             <Traco tom={estado.tom} />
             {estado.rotulo}
@@ -353,7 +373,8 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
                     </span>
                   </div>
                   <div className="flex items-center gap-1">
-                    <Button
+                    <BotaoDeIconeAcao
+                      acao="editar"
                       type="button"
                       size="icon-sm"
                       className="max-md:size-11"
@@ -363,11 +384,12 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
                       onClick={() => comConfirmacao(item, () => diminuir(item))}
                     >
                       <MinusIcon />
-                    </Button>
+                    </BotaoDeIconeAcao>
                     <span className="w-7 text-center text-sm font-medium tabular-nums">
                       {item.quantidade}
                     </span>
-                    <Button
+                    <BotaoDeIconeAcao
+                      acao="editar"
                       type="button"
                       size="icon-sm"
                       className="max-md:size-11"
@@ -382,8 +404,9 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
                       }
                     >
                       <PlusIcon />
-                    </Button>
-                    <Button
+                    </BotaoDeIconeAcao>
+                    <BotaoDeIconeAcao
+                      acao="excluir"
                       type="button"
                       size="icon-sm"
                       className="max-md:size-11"
@@ -392,14 +415,14 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
                       onClick={() => comConfirmacao(item, () => tirar(item))}
                     >
                       <Trash2Icon />
-                    </Button>
+                    </BotaoDeIconeAcao>
                   </div>
                 </ItemEntrando>
               ))}
             </AnimatePresence>
           </ul>
         )}
-        <ItemAvulso mesaId={mesa.id} />
+        <ItemAvulso mesaId={mesa.id} filialId={mesa.filialId} />
       </div>
 
       <SheetFooter className="gap-3 border-t border-border/70">
@@ -416,6 +439,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
         <div className="flex flex-col gap-2 sm:flex-row">
           {vazia ? (
             <BotaoCarregando
+              acao="editar"
               type="button"
               variant="outline"
               size="lg"
@@ -450,7 +474,8 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
               Imprimir conta
             </Button>
           )}
-          <Button
+          <BotaoAcao
+            acao="editar"
             type="button"
             size="lg"
             className="h-11 flex-1"
@@ -459,7 +484,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
           >
             <ReceiptIcon data-icon="inline-start" />
             Fechar conta
-          </Button>
+          </BotaoAcao>
         </div>
       </SheetFooter>
 
@@ -502,7 +527,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
 }
 
 function MesaLivre({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
-  const excluir = useExcluirMesa()
+  const excluir = useExcluirMesa(mesa.filialId)
   return (
     <>
       <SheetHeader className="gap-1.5 border-b border-border/70">
@@ -521,10 +546,10 @@ function MesaLivre({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
       <SheetFooter className="border-t border-border/70">
         <AlertDialog>
           <AlertDialogTrigger asChild>
-            <Button type="button" variant="outline" className="text-destructive">
+            <BotaoAcao acao="excluir" type="button" variant="outline" className="text-destructive">
               <Trash2Icon data-icon="inline-start" />
               Excluir mesa
-            </Button>
+            </BotaoAcao>
           </AlertDialogTrigger>
           <AlertDialogContent>
             <AlertDialogHeader>
@@ -558,7 +583,7 @@ function MesaLivre({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
 }
 
 function ConteudoComanda({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
-  const { data: pedido } = usePedido(mesa.pedidoAtivoId ?? null)
+  const { data: pedido } = usePedido(mesa.pedidoAtivoId ?? null, mesa.filialId)
   if (!mesa.pedidoAtivoId) return <MesaLivre mesa={mesa} aoFechar={aoFechar} />
   if (!pedido) {
     return (
@@ -581,7 +606,7 @@ export function ComandaMesa({ mesa, aoFechar }: { mesa: Mesa | null; aoFechar: (
         side={telaGrande ? "right" : "bottom"}
         className="gap-0 data-[side=bottom]:max-h-[92dvh] data-[side=right]:w-full data-[side=right]:sm:max-w-md"
       >
-        {mesa && <ConteudoComanda key={mesa.id} mesa={mesa} aoFechar={aoFechar} />}
+        {mesa && <ConteudoComanda key={chaveDaLinha(mesa)} mesa={mesa} aoFechar={aoFechar} />}
       </SheetContent>
     </Sheet>
   )

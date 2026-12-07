@@ -12,6 +12,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { useHorariosLivres } from "@/lib/admin/dados/consultas-agenda"
 import type { HorarioFuncionamento } from "@/lib/admin/dados/tipos"
 import { expediente } from "@/lib/admin/regras/agenda"
+import type { FilialId } from "@/lib/filiais/tipos"
 import { EsqueletoHorarios } from "./esqueletos-agenda"
 
 /** "1 h", "1 h 30" ou "30 min". */
@@ -32,6 +33,7 @@ export const textoDoHorario = (inicio: Date) =>
 export function EscolhaHorario({
   servicos,
   ignorarId,
+  filialId,
   diaInicial,
   agora,
   horarios,
@@ -40,6 +42,7 @@ export function EscolhaHorario({
 }: {
   servicos: string[]
   ignorarId?: number
+  filialId?: FilialId
   diaInicial: Date
   agora: Date
   horarios: HorarioFuncionamento[]
@@ -49,7 +52,7 @@ export function EscolhaHorario({
   const hoje = startOfDay(agora)
   const indisponivel = (data: Date) => data < hoje || expediente(data, horarios) === null
   const [dia, setDia] = useState<Date | null>(indisponivel(diaInicial) ? null : diaInicial)
-  const { data: livres, isFetching } = useHorariosLivres(dia, servicos, ignorarId)
+  const { data: livres, isFetching } = useHorariosLivres(dia, servicos, ignorarId, filialId)
 
   let horariosDoDia: React.ReactNode
   if (servicos.length === 0) {

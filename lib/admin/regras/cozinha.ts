@@ -1,3 +1,4 @@
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import type { ItemPedido, Pedido, StatusPedido } from "../dados/tipos"
 import type { Urgencia } from "./fila"
 
@@ -37,10 +38,9 @@ export const cozinhaJaPreparou = (comanda: Pedido, item: ItemPedido) =>
   (item.vaiParaCozinha ?? comanda.enviarParaCozinha) &&
   (comanda.status === "em-preparo" || comanda.status === "pronto")
 
-/** "id:rodada" da rodada que a cozinha tem de cada pedido. */
 function chaveDaRodada(pedido: Pedido): string | null {
   const [primeiro] = itensDaCozinha(pedido).atuais
-  return primeiro ? `${pedido.id}:${rodadaDo(primeiro)}` : null
+  return primeiro ? `${chaveDaLinha(pedido)}:${rodadaDo(primeiro)}` : null
 }
 
 export const rodadasNaCozinha = (pedidos: Pedido[]): Set<string> =>

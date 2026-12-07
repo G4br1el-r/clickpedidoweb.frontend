@@ -27,7 +27,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
 import {
   type Bloco,
   type BlocoId,
@@ -37,7 +36,9 @@ import {
   useOpcaoPro,
 } from "@/lib/admin/config"
 import { cn } from "@/lib/utils"
+import { ComMotivoDeBloqueio, useBloqueio } from "./acao-protegida"
 import { avisarSacola, SeloPro } from "./campos"
+import { Interruptor } from "./interruptor"
 import { usePrevia } from "./previa/estado"
 import { useFocoNaPrevia } from "./previa/foco"
 
@@ -103,8 +104,10 @@ function LinhaBloco({ bloco }: { bloco: Bloco }) {
   const blocos = useConfig((estado) => estado.config.inicio.blocos)
   const atualizar = useConfig((estado) => estado.atualizar)
   const { ehPro, bloqueada, naSacola, liberada } = useOpcaoPro(`inicio.bloco:${bloco.id}`)
+  const { bloqueado, motivo } = useBloqueio("editar")
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: bloco.id,
+    disabled: bloqueado,
   })
   const nome = nomeDoBloco(bloco.id)
   const ativo = bloco.ativo
@@ -137,20 +140,23 @@ function LinhaBloco({ bloco }: { bloco: Bloco }) {
         liberada && "opcao-pro",
       )}
     >
-      <button
-        type="button"
-        {...attributes}
-        {...listeners}
-        // Entra na tela na hora, sem a rolagem suave da página: o arraste pelo teclado
-        // mede as posições logo em seguida e erraria o alvo no meio da animação.
-        onFocus={(evento) =>
-          evento.currentTarget.scrollIntoView({ block: "nearest", behavior: "instant" })
-        }
-        aria-label={`Mover ${nome}. Use espaço e as setas para mudar a posição.`}
-        className="grid w-7 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
-      >
-        <GripVerticalIcon className="size-4" />
-      </button>
+      <ComMotivoDeBloqueio motivo={motivo}>
+        <button
+          type="button"
+          disabled={bloqueado}
+          {...attributes}
+          {...listeners}
+          // Entra na tela na hora, sem a rolagem suave da página: o arraste pelo teclado
+          // mede as posições logo em seguida e erraria o alvo no meio da animação.
+          onFocus={(evento) =>
+            evento.currentTarget.scrollIntoView({ block: "nearest", behavior: "instant" })
+          }
+          aria-label={`Mover ${nome}. Use espaço e as setas para mudar a posição.`}
+          className="grid w-7 shrink-0 cursor-grab touch-none place-items-center rounded-lg text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
+        >
+          <GripVerticalIcon className="size-4" />
+        </button>
+      </ComMotivoDeBloqueio>
       <div className={cn("flex min-w-0 flex-1 flex-col gap-2 py-0.5", !ativo && "opacity-45")}>
         <div className="flex items-center gap-2">
           <span className="truncate text-sm font-semibold">{nome}</span>
@@ -160,17 +166,22 @@ function LinhaBloco({ bloco }: { bloco: Bloco }) {
         <Esqueleto id={bloco.id} exibicao={bloco.exibicao} />
       </div>
       <div className="flex shrink-0 flex-col items-end justify-between gap-2">
-        <Switch
-          checked={ativo}
-          aria-label={`Mostrar ${nome}`}
-          onCheckedChange={(marcado) => {
-            mudar({ ativo: marcado })
-            if (marcado && bloqueada) avisarSacola(nome)
-          }}
-        />
+        <ComMotivoDeBloqueio motivo={motivo}>
+          <Interruptor
+            marcado={ativo}
+            disabled={bloqueado}
+            aria-label={`Mostrar ${nome}`}
+            aoMudar={(marcado) => {
+              mudar({ ativo: marcado })
+              if (marcado && bloqueada) avisarSacola(nome)
+              return null
+            }}
+          />
+        </ComMotivoDeBloqueio>
         {(categoria || bloco.id === "mais-pedidas" || bloco.id === "ofertas") && (
           <Select
             value={bloco.exibicao}
+            disabled={bloqueado}
             onValueChange={(valor) => mudar({ exibicao: valor as ExibicaoBloco })}
           >
             <SelectTrigger

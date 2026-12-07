@@ -87,7 +87,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import {
@@ -96,12 +95,15 @@ import {
   useReplicarOpcoes,
   useSalvarProduto,
 } from "@/lib/admin/dados/consultas-cardapio"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Produto } from "@/lib/admin/dados/tipos"
 import { prepararFoto } from "@/lib/admin/imagem"
 import { opcaoDoProduto } from "@/lib/admin/regras/cardapio"
 import { camposDoProduto, esquemaProduto } from "@/lib/admin/regras/esquema-produto"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { temRecurso } from "@/lib/admin/segmentos-painel"
+import { useBloqueio } from "../acao-protegida"
+import { SeletorDeFilialDoCadastro, useFilialDoCadastro } from "../filial-do-cadastro"
+import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Traco } from "../traco"
 import { EsqueletoFormularioProduto } from "./esqueletos-cardapio"
@@ -567,14 +569,27 @@ function GrupoDeOpcoes({
 }
 
 function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFechar: () => void }) {
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
+  const { segmento: segmentoDoEscopo, filiais } = useEscopoDoAdmin()
+  const cadastro = useFilialDoCadastro(produto?.filialId)
+  const { filialId } = cadastro
+  const segmento = filiais.find((filial) => filial.id === filialId)?.segmento ?? segmentoDoEscopo
   const campos = camposDoProduto(segmento)
-  const { data: categorias = [] } = useCategorias()
-  const { data: produtos = [] } = useProdutos()
-  const salvar = useSalvarProduto()
-  const replicar = useReplicarOpcoes()
+  const { data: todasAsCategorias = [] } = useCategorias()
+  const { data: todosOsProdutos = [] } = useProdutos()
+  const categorias = useMemo(
+    () => todasAsCategorias.filter((categoria) => categoria.filialId === filialId),
+    [todasAsCategorias, filialId],
+  )
+  const produtos = useMemo(
+    () => todosOsProdutos.filter((item) => item.filialId === filialId),
+    [todosOsProdutos, filialId],
+  )
+  const salvar = useSalvarProduto(filialId)
+  const replicar = useReplicarOpcoes(filialId)
   const esquema = useMemo(() => esquemaProduto(segmento), [segmento])
   const [enviandoFoto, setEnviandoFoto] = useState(false)
+  const acaoDoSalvar = produto ? "editar" : "criar"
+  const { bloqueado: somenteLeitura } = useBloqueio(acaoDoSalvar)
 
   const { control, handleSubmit, watch, setValue, formState } = useForm<Valores>({
     resolver: zodResolver(esquema) as never,
@@ -597,6 +612,7 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
   }
 
   const enviar = handleSubmit((valores) => {
+    if (!cadastro.pronto) return
     const categoriaMudou = produto?.categoriaId !== valores.categoriaId
     const ordem =
       produto && !categoriaMudou
@@ -668,9 +684,29 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
 
   return (
     <form onSubmit={enviar} noValidate className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-1 flex-col gap-6 overflow-y-auto px-4 pt-5 pb-6">
+      {somenteLeitura && (
+        <p
+          role="status"
+          className="border-b border-border/70 px-4 py-2.5 text-[13px] text-muted-foreground"
+        >
+          Você só pode ver este produto
+        </p>
+      )}
+      <fieldset
+        disabled={somenteLeitura}
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-6 overflow-y-auto px-4 pt-5 pb-6"
+      >
         <Secao titulo="Sobre o produto">
           <FieldGroup className="gap-4">
+            {!produto && (
+              <SeletorDeFilialDoCadastro
+                valor={cadastro.filialId}
+                aoMudar={(escolhida) => {
+                  cadastro.escolher(escolhida)
+                  setValue("categoriaId", "")
+                }}
+              />
+            )}
             <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,14rem)]">
               <Controller
                 control={control}
@@ -891,10 +927,13 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
                   name={nome}
                   render={({ field }) => (
                     <Field orientation="horizontal" className="items-start">
-                      <Switch
+                      <Interruptor
                         id={`produto-${nome}`}
-                        checked={field.value}
-                        onCheckedChange={field.onChange}
+                        marcado={field.value}
+                        aoMudar={(proximo) => {
+                          field.onChange(proximo)
+                          return null
+                        }}
                         className="mt-0.5"
                       />
                       <div className="flex flex-col gap-0.5">
@@ -1016,7 +1055,7 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
             </Button>
           </fieldset>
         )}
-      </div>
+      </fieldset>
 
       <SheetFooter className="gap-2 border-t border-border/70">
         {faltando > 0 && (
@@ -1033,8 +1072,10 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
           </Button>
           <BotaoCarregando
             type="submit"
+            acao={acaoDoSalvar}
             className="flex-1 max-md:h-11"
             carregando={salvar.isPending}
+            disabled={!cadastro.pronto}
             rotuloCarregando="Salvando produto"
           >
             Salvar produto
@@ -1047,18 +1088,19 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
 
 /** Formulário do produto num painel: largo no computador, tela cheia no celular. */
 export function FormularioProduto() {
-  const [aberto, setAberto] = useProdutoAberto()
+  const { produto: aberto, filial, fechar } = useProdutoAberto()
   const telaGrande = useTelaGrande()
   const { data: produtos, isPending } = useProdutos()
   const produto =
-    aberto && aberto !== "novo" ? produtos?.find((item) => item.id === aberto) : undefined
+    aberto && aberto !== "novo"
+      ? produtos?.find((item) => item.id === aberto && (!filial || item.filialId === filial))
+      : undefined
   const pronto = aberto === "novo" || Boolean(produto)
-  const fechar = () => setAberto(null)
 
   // Produto apagado ou de outro segmento: fecha em vez de abrir um formulário vazio.
   useEffect(() => {
-    if (aberto && aberto !== "novo" && produtos && !produto) setAberto(null)
-  }, [aberto, produtos, produto, setAberto])
+    if (aberto && aberto !== "novo" && produtos && !produto) fechar()
+  }, [aberto, produtos, produto, fechar])
 
   return (
     <Sheet open={aberto !== null} onOpenChange={(abrir) => !abrir && fechar()}>
@@ -1071,7 +1113,7 @@ export function FormularioProduto() {
           <SheetDescription>Os campos mudam conforme o segmento da loja.</SheetDescription>
         </SheetHeader>
         {pronto && !isPending ? (
-          <Formulario key={aberto ?? ""} produto={produto} aoFechar={fechar} />
+          <Formulario key={`${aberto ?? ""}:${filial ?? ""}`} produto={produto} aoFechar={fechar} />
         ) : (
           <EsqueletoFormularioProduto />
         )}

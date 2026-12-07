@@ -27,6 +27,7 @@ import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoLista } from "../esqueletos"
 import { FioDeAtualizacao } from "../estoque/fio-de-atualizacao"
 import { LinhaAnimada } from "../estoque/linha-animada"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { Carregador } from "../movimento/carregador"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
@@ -50,7 +51,7 @@ const quando = (em: string) => format(parseISO(em), "dd/MM HH:mm")
  */
 export function PaginaControlados() {
   const agora = useAgora()
-  const { data: produtos, isFetching } = useProdutos()
+  const { data: produtos, isFetching, isError: comFalha, refetch: recarregar } = useProdutos()
   const decisoes = useFarmacia((estado) => estado.decisoes)
   const [gerando, setGerando] = useState(false)
   const temporizador = useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -60,7 +61,14 @@ export function PaginaControlados() {
     return (
       <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
         <CabecalhoPagina titulo="Controlados" resumo={RESUMO} />
-        <EsqueletoLista linhas={5} rotulo="Carregando a escrituração" />
+        {comFalha ? (
+          <FalhaAoCarregar
+            titulo="Não deu para carregar os controlados"
+            aoTentar={() => recarregar()}
+          />
+        ) : (
+          <EsqueletoLista linhas={5} rotulo="Carregando a escrituração" />
+        )}
       </div>
     )
   }

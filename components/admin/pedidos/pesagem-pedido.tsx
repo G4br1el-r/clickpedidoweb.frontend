@@ -13,6 +13,7 @@ import { linkWhatsApp } from "@/lib/admin/regras/mensagens"
 import { calcularPesagem, itensParaPesar, mensagemLinkPagamento } from "@/lib/admin/regras/pesagem"
 import { emReais } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { BotaoAcao } from "../acao-protegida"
 
 const gramas = (valor: number) =>
   valor >= 1000 ? `${(valor / 1000).toLocaleString("pt-BR")} kg` : `${valor} g`
@@ -122,14 +123,19 @@ export function PesagemPedido({ pedido, loja }: { pedido: Pedido; loja: string }
       {pago ? (
         <p className="text-sm text-muted-foreground">Pedido pago: a pesagem não muda o valor.</p>
       ) : (
-        <Button
+        <BotaoAcao
+          acao="editar"
           type="button"
           size="sm"
           className="self-start"
           disabled={!conta || registrar.isPending}
           onClick={() =>
             registrar.mutate(
-              { id: pedido.id, pesos: pesos as Record<string, number> },
+              {
+                id: pedido.id,
+                pesos: pesos as Record<string, number>,
+                filialId: pedido.filialId,
+              },
               {
                 onSuccess: () => toast.success("Pesagem registrada."),
                 onError: (erro) => toast.error(erro.message),
@@ -138,7 +144,7 @@ export function PesagemPedido({ pedido, loja }: { pedido: Pedido; loja: string }
           }
         >
           Registrar pesagem
-        </Button>
+        </BotaoAcao>
       )}
 
       {pedido.pagamento === "pagar-apos-pesagem" && pedido.pesagem && !pago && (

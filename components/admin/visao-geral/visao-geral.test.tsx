@@ -1,6 +1,6 @@
 import "fake-indexeddb/auto"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
 import { MotionGlobalConfig } from "motion/react"
@@ -8,7 +8,9 @@ import { NuqsTestingAdapter, type OnUrlUpdateFunction } from "nuqs/adapters/test
 import type { ComponentProps, ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useEquipe } from "@/lib/acesso/equipe"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useFilialAtual } from "@/lib/admin/filial-atual"
 import { useMetas } from "@/lib/admin/metas"
 import { resumir } from "@/lib/admin/regras/dashboard/resumo"
 import {
@@ -17,16 +19,26 @@ import {
   PERIODO_DE_TESTE,
 } from "@/lib/admin/regras/pedidos-de-teste"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
+import { useUsuarioAtual } from "@/lib/admin/usuario-atual"
+import { useRegistroDeFiliais } from "@/lib/filiais/registro"
+import { FILIAIS_DEMO } from "@/lib/mock/filiais"
 import { FiltroPeriodo } from "./filtro-periodo"
 import { AbaResumo } from "./painel-visao-geral"
 import { VisaoGeral } from "./visao-geral"
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }))
 
-/** A impressão abre a janela do navegador: o teste guarda as opções e roda o "antes de imprimir". */
+const aviso = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn() }))
+vi.mock("sonner", () => ({ toast: aviso }))
+
 const impressao = vi.hoisted(() => ({
   opcoes: undefined as
-    | { documentTitle?: string; onBeforePrint?: () => Promise<void>; onAfterPrint?: () => void }
+    | {
+        documentTitle?: string
+        onBeforePrint?: () => Promise<void>
+        onAfterPrint?: () => void
+        onPrintError?: (local: string, erro: Error) => void
+      }
     | undefined,
 }))
 vi.mock("react-to-print", () => ({
@@ -60,7 +72,6 @@ function Provedores({
 const RESUMO = resumir(PEDIDOS_DE_TESTE, PERIODO_DE_TESTE, AGORA_DE_TESTE)
 const regiao = (nome: string) => within(screen.getByRole("region", { name: nome }))
 
-/** O Resumo com os dados de teste; cada teste muda só o que importa para ele. */
 function renderizarResumo(mudancas: Partial<ComponentProps<typeof AbaResumo>> = {}) {
   return render(
     <AbaResumo resumo={RESUMO} periodo={PERIODO_DE_TESTE} segmento="pizzaria" {...mudancas} />,
@@ -69,13 +80,15 @@ function renderizarResumo(mudancas: Partial<ComponentProps<typeof AbaResumo>> = 
 }
 
 beforeEach(async () => {
-  // O relógio de teste volta para 13/11, atrás do real: sem isto, as animações do Motion nunca terminam.
   MotionGlobalConfig.skipAnimations = true
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(AGORA_DE_TESTE)
   await clear()
   reiniciarServidores()
   useSegmentoAtual.setState(useSegmentoAtual.getInitialState(), true)
+  useFilialAtual.setState(useFilialAtual.getInitialState(), true)
+  useEquipe.setState(useEquipe.getInitialState(), true)
+  useUsuarioAtual.setState(useUsuarioAtual.getInitialState(), true)
   useMetas.setState(useMetas.getInitialState(), true)
 })
 
@@ -155,7 +168,7 @@ describe("abas do painel", () => {
     )
   })
 
-  test("o bloco do segmento mostra cada número com o caminho para ver mais", () => {
+  test("um destaque só entra na linha de Hoje, com o caminho para ver mais, sem bloco próprio", () => {
     renderizarResumo({
       destaques: [
         {
@@ -167,13 +180,57 @@ describe("abas do painel", () => {
         },
       ],
     })
-    const bloco = regiao("Agora na loja")
-    const mesas = bloco.getByText("Mesas ocupadas").closest("[data-indicador]")
+    const hoje = regiao("Hoje")
+    expect(hoje.getByText("Mesas ocupadas: 2")).toBeInTheDocument()
+    expect(hoje.getByRole("link", { name: "De 3 mesas" })).toHaveAttribute("href", "/admin/mesas")
+    expect(screen.queryByRole("region", { name: "Agora na loja" })).not.toBeInTheDocument()
+  })
+
+  test("dois destaques ou mais mantêm o bloco Agora na loja, cada número com o caminho", () => {
+    renderizarResumo({
+      segmento: "farmacia",
+      destaques: [
+        {
+          id: "agenda",
+          rotulo: "Agenda de hoje",
+          valor: 4,
+          detalhe: "R$ 200,00",
+          href: "/admin/agendamentos",
+        },
+        {
+          id: "mesas",
+          rotulo: "Mesas ocupadas",
+          valor: 2,
+          detalhe: "De 3 mesas",
+          href: "/admin/mesas",
+        },
+      ],
+    })
+    const mesas = regiao("Agora na loja").getByText("Mesas ocupadas").closest("[data-indicador]")
     expect(mesas).toHaveTextContent("2De 3 mesas")
     expect(within(mesas as HTMLElement).getByRole("link", { name: "De 3 mesas" })).toHaveAttribute(
       "href",
       "/admin/mesas",
     )
+  })
+
+  test("o que a faixa de atenção já avisa não se repete em Agora na loja", () => {
+    renderizarResumo({
+      alertas: [
+        {
+          id: "receitas",
+          texto: "7 receitas esperando conferência",
+          acao: { rotulo: "Conferir receitas", href: "/admin/receitas" },
+        },
+      ],
+      destaques: [
+        { id: "receitas", rotulo: "Receitas a conferir", valor: 7, href: "/admin/receitas" },
+        { id: "lotes", rotulo: "Lotes vencendo", valor: 6, href: "/admin/validade" },
+        { id: "mesas", rotulo: "Mesas ocupadas", valor: 2, href: "/admin/mesas" },
+      ],
+    })
+    expect(screen.queryByText("Receitas a conferir")).not.toBeInTheDocument()
+    expect(regiao("Agora na loja").getByText("Lotes vencendo")).toBeInTheDocument()
   })
 
   test("no Resumo, os mais vendidos param nos 5 primeiros", () => {
@@ -252,11 +309,36 @@ describe("FiltroPeriodo", () => {
   })
 })
 
+describe("FiltroPeriodo em folha, no celular", () => {
+  test("um botão com o período abre a folha com os atalhos e o calendário", async () => {
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    render(
+      <Provedores onUrlUpdate={aoMudar}>
+        <FiltroPeriodo emFolha />
+      </Provedores>,
+    )
+    expect(screen.queryByRole("radio", { name: "7 dias" })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /Últimos 7 dias/ }))
+
+    expect(await screen.findByRole("radio", { name: "7 dias" })).toBeChecked()
+    expect(screen.getByRole("grid")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("radio", { name: "Ontem" }))
+
+    await waitFor(() =>
+      expect(aoMudar.mock.lastCall?.[0].searchParams.get("de")).toBe("2026-11-12"),
+    )
+    await waitFor(() =>
+      expect(screen.getByRole("dialog", { hidden: true })).toHaveAttribute("data-state", "closed"),
+    )
+  })
+})
+
 describe("VisaoGeral", () => {
   test("mostra o esqueleto e depois os números da loja", async () => {
     render(<VisaoGeral />, { wrapper: Provedores })
     expect(screen.getByRole("status", { name: "Carregando a visão geral" })).toBeInTheDocument()
-    // Na primeira vez, o servidor de demonstração gera 90 dias de pedidos.
     expect(
       await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 }),
     ).toBeInTheDocument()
@@ -297,16 +379,20 @@ describe("VisaoGeral", () => {
     )
   })
 
-  test("no Resumo da pizzaria, o bloco do segmento mostra as mesas", async () => {
+  test("no Resumo da pizzaria, as mesas ocupadas entram na linha de Hoje", async () => {
     render(<VisaoGeral />, { wrapper: Provedores })
-    const bloco = within(
-      await screen.findByRole("region", { name: "Agora na loja" }, { timeout: 8000 }),
-    )
-    expect(bloco.getByText("Mesas ocupadas")).toBeInTheDocument()
+    const hoje = within(await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 }))
+    expect(await hoje.findByText(/^Mesas ocupadas: \d+$/)).toBeInTheDocument()
+  })
+
+  test("o selo Ao vivo diz há quanto tempo os pedidos foram conferidos", async () => {
+    render(<VisaoGeral />, { wrapper: Provedores })
+    const hoje = within(await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 }))
+
+    expect(await hoje.findByText(/^Atualizado (agora|há \d+ s)$/)).toBeInTheDocument()
   })
 
   test("o Resumo se atualiza sozinho a cada 30 segundos", async () => {
-    // Só o relógio e os intervalos são falsos: as esperas da Testing Library seguem de verdade.
     vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
     vi.setSystemTime(AGORA_DE_TESTE)
     render(<VisaoGeral />, { wrapper: Provedores })
@@ -438,6 +524,59 @@ describe("VisaoGeral", () => {
   )
 })
 
+describe("VisaoGeral: atalhos do teclado", () => {
+  test("a tecla 2 abre a segunda aba, e as teclas Home e End ficam descritas para quem não vê", async () => {
+    const usuario = userEvent.setup()
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    render(
+      <Provedores onUrlUpdate={aoMudar}>
+        <VisaoGeral />
+      </Provedores>,
+    )
+    await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 })
+    expect(screen.getByRole("tab", { name: "Vendas" })).toHaveAttribute("aria-keyshortcuts", "2")
+    expect(
+      screen.getByRole("tablist", { name: "Abas da visão geral" }),
+    ).toHaveAccessibleDescription(/Home e End/)
+
+    await usuario.keyboard("2")
+
+    await waitFor(() => expect(aoMudar.mock.lastCall?.[0].searchParams.get("aba")).toBe("vendas"))
+  })
+
+  test("digitar um número num campo de texto não troca de aba", async () => {
+    const usuario = userEvent.setup()
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    render(
+      <Provedores onUrlUpdate={aoMudar}>
+        <VisaoGeral />
+        <input aria-label="Busca" />
+      </Provedores>,
+    )
+    await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 })
+
+    await usuario.click(screen.getByRole("textbox", { name: "Busca" }))
+    await usuario.keyboard("3")
+
+    expect(aoMudar).not.toHaveBeenCalled()
+  })
+})
+
+describe("VisaoGeral: cabeçalho no celular", () => {
+  test("Abrir a fila é o único botão; Imprimir e Pedidos vão para o menu Mais ações", async () => {
+    render(<VisaoGeral />, { wrapper: Provedores })
+    await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 })
+
+    expect(screen.getByRole("button", { name: "Mais ações" })).toBeInTheDocument()
+    const imprimir = screen.getByRole("button", { name: "Imprimir" })
+    expect(imprimir.parentElement).toHaveClass("max-md:hidden")
+    expect(screen.getAllByRole("link", { name: "Pedidos" })[0]).toHaveClass("max-md:hidden")
+    expect(screen.getAllByRole("link", { name: "Abrir a fila" })[0]).not.toHaveClass(
+      "max-md:hidden",
+    )
+  })
+})
+
 describe("VisaoGeral: imprimir", () => {
   test("imprime a aba aberta com a loja, o período e a hora, e com as tabelas abertas", async () => {
     const usuario = userEvent.setup()
@@ -487,6 +626,27 @@ describe("VisaoGeral: imprimir", () => {
   })
 })
 
+describe("VisaoGeral: impressão com problema", () => {
+  test("se a folha não sai, o botão volta ao normal e um aviso explica", async () => {
+    const usuario = userEvent.setup()
+    aviso.error.mockClear()
+    render(
+      <Provedores endereco="?aba=vendas">
+        <VisaoGeral />
+      </Provedores>,
+    )
+    await screen.findByRole("region", { name: "Canais de venda" }, { timeout: 8000 })
+    const botao = screen.getByRole("button", { name: "Imprimir" })
+    await usuario.click(botao)
+    expect(botao).toBeDisabled()
+
+    act(() => impressao.opcoes?.onPrintError?.("print", new Error("falhou")))
+
+    await waitFor(() => expect(botao).toBeEnabled())
+    expect(aviso.error).toHaveBeenCalledWith("Não deu para montar a folha. Tente imprimir de novo.")
+  })
+})
+
 describe("VisaoGeral: toque no celular", () => {
   test("abas, atalhos de período e ações do cabeçalho têm 44 px de altura no celular", async () => {
     render(<VisaoGeral />, { wrapper: Provedores })
@@ -494,11 +654,8 @@ describe("VisaoGeral: toque no celular", () => {
     for (const aba of screen.getAllByRole("tab", { name: /^(Resumo|Vendas|Financeiro)$/ })) {
       expect(aba).toHaveClass("max-md:min-h-11")
     }
-    const periodo = screen.getByRole("radiogroup", { name: "Período" })
-    for (const atalho of within(periodo).getAllByRole("radio")) {
-      expect(atalho).toHaveClass("max-md:min-h-11")
-    }
-    expect(screen.getAllByRole("link", { name: "Pedidos" })[0]).toHaveClass("max-md:min-h-11")
+    expect(screen.getByRole("button", { name: /Últimos 7 dias/ })).toHaveClass("max-md:min-h-11")
+    expect(screen.getByRole("button", { name: "Mais ações" })).toHaveClass("min-h-11")
     expect(screen.getAllByRole("link", { name: "Abrir a fila" })[0]).toHaveClass("max-md:min-h-11")
   })
 
@@ -512,4 +669,144 @@ describe("VisaoGeral: toque no celular", () => {
     expect(screen.getByRole("tab", { name: "Hoje" })).toHaveClass("max-md:min-h-11")
     expect(screen.getByRole("link", { name: "Ver todos" })).toHaveClass("alvo-toque")
   })
+})
+
+describe("VisaoGeral: filiais", () => {
+  const LINHAS_POR_FILIAL = [
+    {
+      filialId: "centro",
+      nome: "Centro",
+      pedidos: 3,
+      faturamento: 300,
+      ticket: 100,
+      percentual: 75,
+    },
+    {
+      filialId: "zona-sul",
+      nome: "Zona Sul",
+      pedidos: 1,
+      faturamento: 100,
+      ticket: 100,
+      percentual: 25,
+    },
+  ]
+
+  beforeEach(() => {
+    useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+  })
+
+  test("o Resumo mostra Por filial quando recebe as linhas, e nada quando não recebe", () => {
+    const { unmount } = renderizarResumo({ porFilial: LINHAS_POR_FILIAL })
+    expect(screen.getByRole("region", { name: "Por filial" })).toBeInTheDocument()
+    unmount()
+
+    renderizarResumo()
+    expect(screen.queryByRole("region", { name: "Por filial" })).not.toBeInTheDocument()
+  })
+
+  test("consolidado, o Resumo traz uma linha por filial da loja", async () => {
+    render(<VisaoGeral />, { wrapper: Provedores })
+
+    const bloco = within(
+      await screen.findByRole("region", { name: "Por filial" }, { timeout: 20_000 }),
+    )
+    const tabela = within(bloco.getByRole("table", { name: "Por filial" }))
+    for (const nome of ["Centro", "Zona Sul", "Burger House"]) {
+      expect(tabela.getByRole("cell", { name: nome })).toBeInTheDocument()
+    }
+  }, 30_000)
+
+  test("com uma filial escolhida, o Por filial some", async () => {
+    useFilialAtual.setState({ escolha: "pizzaria-zona-sul" })
+    render(<VisaoGeral />, { wrapper: Provedores })
+
+    await screen.findByRole("region", { name: "Hoje" }, { timeout: 20_000 })
+    expect(screen.queryByRole("region", { name: "Por filial" })).not.toBeInTheDocument()
+  }, 30_000)
+
+  test("consolidado, a meta é a soma das metas das filiais e fica só para leitura", async () => {
+    useMetas.getState().definir("pizzaria", { faturamento: 60_000, pedidos: null })
+    useMetas.getState().definir("pizzaria-zona-sul", { faturamento: 20_000, pedidos: null })
+    render(<VisaoGeral />, { wrapper: Provedores })
+
+    const meta = within(
+      await screen.findByRole("region", { name: "Meta do mês" }, { timeout: 20_000 }),
+    )
+    expect(meta.getByText("Vendido no mês").closest("[data-indicador]")).toHaveTextContent(
+      "de R$ 80.000,00",
+    )
+    expect(meta.getByText("Soma das metas de cada filial")).toBeInTheDocument()
+    expect(meta.queryByRole("button", { name: "Mudar meta" })).not.toBeInTheDocument()
+  }, 30_000)
+
+  test("com uma filial escolhida, a meta é a dela e dá para mudar", async () => {
+    useFilialAtual.setState({ escolha: "pizzaria-zona-sul" })
+    useMetas.getState().definir("pizzaria-zona-sul", { faturamento: 20_000, pedidos: null })
+    render(<VisaoGeral />, { wrapper: Provedores })
+
+    const meta = within(
+      await screen.findByRole("region", { name: "Meta do mês" }, { timeout: 20_000 }),
+    )
+    expect(meta.getByText("Vendido no mês").closest("[data-indicador]")).toHaveTextContent(
+      "de R$ 20.000,00",
+    )
+    expect(meta.getByRole("button", { name: "Mudar meta" })).toBeInTheDocument()
+  }, 30_000)
+})
+
+describe("VisaoGeral: permissões das abas", () => {
+  function verComoAnalista() {
+    const equipe = useEquipe.getState()
+    const analista = {
+      id: "analista",
+      nome: "Analista",
+      descricao: "",
+      protegido: false,
+      permissoes: {
+        "visao-geral": ["ver" as const],
+        "aba:resumo": ["ver" as const],
+        "aba:vendas": ["ver" as const],
+      },
+    }
+    const gerente = equipe.funcionarios.find((funcionario) => funcionario.id === "pizzaria-gerente")
+    if (!gerente) throw new Error("A demonstração precisa ter o gerente da pizzaria")
+    useEquipe.setState({
+      roles: [...equipe.roles, analista],
+      funcionarios: equipe.funcionarios.map((funcionario) =>
+        funcionario.id === gerente.id ? { ...gerente, rolesIds: ["analista"] } : funcionario,
+      ),
+    })
+    useUsuarioAtual.setState({ funcionarioId: gerente.id })
+  }
+
+  test("só aparecem as abas que o usuário pode ver", async () => {
+    verComoAnalista()
+    useFilialAtual.setState({ escolha: "pizzaria-centro" })
+    render(<VisaoGeral />, { wrapper: Provedores })
+
+    const abas = await screen.findByRole("tablist", {}, { timeout: 20_000 })
+
+    expect(
+      within(abas)
+        .getAllByRole("tab")
+        .map((aba) => aba.textContent),
+    ).toEqual(["Resumo", "Vendas"])
+  }, 30_000)
+
+  test("a aba da URL que o usuário não pode ver abre a primeira permitida", async () => {
+    verComoAnalista()
+    useFilialAtual.setState({ escolha: "pizzaria-centro" })
+    render(
+      <Provedores endereco="?aba=financeiro">
+        <VisaoGeral />
+      </Provedores>,
+    )
+
+    const abas = await screen.findByRole("tablist", {}, { timeout: 20_000 })
+
+    expect(within(abas).getByRole("tab", { name: "Resumo" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
+  }, 30_000)
 })

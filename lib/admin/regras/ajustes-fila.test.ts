@@ -41,4 +41,11 @@ describe("resumoDosAjustes", () => {
       "Loja aberta · Entrega ligada · Som ligado · Simulando pedidos",
     )
   })
+
+  it("em todas as filiais, não fala de loja nem de entrega: só do som", () => {
+    expect(resumoDosAjustes({ ...base, consolidado: true })).toBe("Todas as filiais · Som ligado")
+    expect(resumoDosAjustes({ ...base, consolidado: true, somLigado: false })).toBe(
+      "Todas as filiais · Som desligado",
+    )
+  })
 })

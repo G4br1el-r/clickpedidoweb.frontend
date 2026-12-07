@@ -22,11 +22,6 @@ type CartaoOpcaoProps = {
   testId?: string
 }
 
-/**
- * Opção de escolha (FieldLabel + RadioGroupItem do shadcn), grande e fácil de tocar:
- * ícone, título, detalhe e, à direita, preço ou prazo. Plana, só com o fio; escolhida,
- * o fio e o rádio ganham a cor da loja. Vai dentro de um RadioGroup.
- */
 export function CartaoOpcao({
   valor,
   selecionado,
@@ -46,7 +41,6 @@ export function CartaoOpcao({
       }}
       className={cn(
         "w-full cursor-pointer rounded-xl border-border! bg-transparent! hover:bg-muted/40! transition-[border-color,box-shadow,transform] duration-150 ease-saida active:scale-[0.985]",
-        // Escolhida: o fio vira a cor da loja e engrossa por dentro, sem mudar o tamanho.
         "has-data-checked:border-primary! has-data-checked:shadow-[inset_0_0_0_1px_var(--primary)]",
       )}
     >

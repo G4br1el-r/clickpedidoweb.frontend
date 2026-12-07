@@ -1,9 +1,11 @@
-/**
- * Vibração curta nos aparelhos que permitem.
- * O iPhone não oferece esse recurso para sites, então o feedback visual funciona sozinho.
- */
-export function vibrar(duracao = 8) {
-  if (typeof navigator !== "undefined" && "vibrate" in navigator) {
+const DURACAO_PADRAO_MS = 8
+
+export function vibrar(duracao = DURACAO_PADRAO_MS) {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return
+  try {
     navigator.vibrate(duracao)
+  } catch {
+    return
   }
 }

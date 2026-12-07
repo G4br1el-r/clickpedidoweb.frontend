@@ -44,6 +44,16 @@ describe("ListaDeFatias", () => {
     expect(segunda.style.getPropertyValue("--atraso")).toBe("0.04s")
   })
 
+  test("o link da fatia amplia a área de toque sem cortar o nome comprido", () => {
+    render(
+      <ListaDeFatias itens={[{ ...itens[0], href: "/admin/pedidos?canal=balcao" }]} vazio="Nada" />,
+    )
+    const link = screen.getByRole("link", { name: "Balcão" })
+    expect(link).toHaveClass("alvo-toque", "relative")
+    expect(link).not.toHaveClass("truncate")
+    expect(screen.getByText("Balcão")).toHaveClass("truncate")
+  })
+
   test("vazia, diz o motivo", () => {
     render(<ListaDeFatias itens={[]} vazio="Nada por aqui" />)
     expect(screen.getByText("Nada por aqui")).toBeInTheDocument()

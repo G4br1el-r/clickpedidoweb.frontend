@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useEffectEvent, useState } from "react"
+import { toast } from "sonner"
 import { useLoja } from "@/lib/admin/dados/consultas"
 import { useMarcarImpresso } from "@/lib/admin/dados/consultas-entrega"
 import type { Pedido } from "@/lib/admin/dados/tipos"
@@ -11,22 +12,23 @@ import { Cupom, useImpressora } from "./cupom"
  * `elemento` precisa estar na tela (fica escondido; é dele que sai o cupom).
  */
 export function useImpressaoDePedidos() {
-  const { data: loja } = useLoja()
-  const marcar = useMarcarImpresso()
-  const { area, imprimir } = useImpressora("Cupom do pedido")
   const [fila, setFila] = useState<Pedido[]>([])
   const atual = fila[0]
+  const { data: loja } = useLoja(atual?.filialId)
+  const marcar = useMarcarImpresso(atual?.filialId)
+  const { area, imprimir } = useImpressora("Cupom do pedido")
 
   // Com o cupom do primeiro da fila na tela, manda imprimir e passa para o próximo.
   // Só o pedido da vez dispara: cada cupom sai uma vez.
   const mandar = useEffectEvent((pedido: Pedido) => {
     imprimir()
+    toast(`Cupom do pedido #${pedido.numero} enviado para impressão`)
     marcar.mutate(pedido.id)
     setFila((resto) => resto.slice(1))
   })
   useEffect(() => {
-    if (atual) mandar(atual)
-  }, [atual])
+    if (atual && loja) mandar(atual)
+  }, [atual, loja])
 
   return {
     imprimir: (pedido: Pedido) => setFila((atuais) => [...atuais, pedido]),

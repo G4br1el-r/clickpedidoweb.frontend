@@ -131,7 +131,14 @@ describe("rodadasNovas", () => {
     ])
     // A comanda 20 só tem bebida: não chega nada na cozinha, nada toca.
     const depois = [QUADRO[0], QUADRO[1], QUADRO[2], QUADRO[3], QUADRO[10]]
-    expect(rodadasNovas(antes, depois)).toEqual(["11:1", "12:2"])
+    expect(rodadasNovas(antes, depois)).toEqual([":11:1", ":12:2"])
+  })
+
+  test("a mesma rodada com o mesmo id em outra filial é rodada nova", () => {
+    const doCentro = { ...QUADRO[0], filialId: "pizzaria-centro" }
+    const daZonaSul = { ...QUADRO[0], filialId: "pizzaria-zona-sul" }
+    const antes = rodadasNaCozinha([doCentro])
+    expect(rodadasNovas(antes, [doCentro, daZonaSul])).toEqual(["pizzaria-zona-sul:10:1"])
   })
 })
 

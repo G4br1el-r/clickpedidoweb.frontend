@@ -24,7 +24,6 @@ const porcento = new Intl.NumberFormat("pt-BR", {
 const comSinal = (valor: number) =>
   `${valor > 0 ? "+" : valor < 0 ? "−" : ""}${emReais(Math.abs(valor))}`
 
-/** Pesagem do açougue: quanto saiu na balança, quanto o peso real mudou o valor e as retiradas. */
 export function AbaPesagem({ pedidos, periodo }: { pedidos: Pedido[]; periodo: Periodo }) {
   const pesagens = useMemo(() => pesagensDoPeriodo(pedidos, periodo), [pedidos, periodo])
   const kg = useMemo(() => kgVendidos(pedidos, periodo), [pedidos, periodo])

@@ -1,5 +1,6 @@
 import {
   differenceInCalendarDays,
+  format,
   isValid,
   max,
   min,
@@ -11,7 +12,6 @@ import {
 
 export type Atalho = "hoje" | "ontem" | "7d" | "15d" | "30d" | "mes"
 
-/** Intervalo de dias inteiros: `de` e `ate` são o começo de cada dia. */
 export type Periodo = { de: Date; ate: Date }
 
 export const ATALHOS: readonly { id: Atalho; rotulo: string }[] = [
@@ -23,7 +23,6 @@ export const ATALHOS: readonly { id: Atalho; rotulo: string }[] = [
   { id: "mes", rotulo: "Este mês" },
 ]
 
-/** O painel guarda 90 dias de histórico. */
 export const MAXIMO_DE_DIAS = 90
 
 export function periodoDoAtalho(atalho: Atalho, agora: Date): Periodo {
@@ -48,7 +47,6 @@ export function diasNoPeriodo({ de, ate }: Periodo): number {
   return differenceInCalendarDays(ate, de) + 1
 }
 
-/** O período de mesmo tamanho que termina na véspera. */
 export function periodoAnterior(periodo: Periodo): Periodo {
   const ate = subDays(periodo.de, 1)
   return { de: subDays(ate, diasNoPeriodo(periodo) - 1), ate }
@@ -57,10 +55,6 @@ export function periodoAnterior(periodo: Periodo): Periodo {
 const lerData = (texto?: string) =>
   texto ? parse(texto, "yyyy-MM-dd", new Date()) : new Date(Number.NaN)
 
-/**
- * Período a partir das datas do endereço (`yyyy-MM-dd`). Datas inválidas ou invertidas
- * voltam aos últimos 7 dias; o fim não passa de hoje e o intervalo, de 90 dias.
- */
 export function normalizarPeriodo(
   { de, ate }: { de?: string | null; ate?: string | null },
   agora: Date,
@@ -86,4 +80,19 @@ export function normalizarPeriodo(
     )
   })?.id
   return atalho ? { ...periodo, atalho } : periodo
+}
+
+const ROTULO_POR_EXTENSO: Record<Atalho, string> = {
+  hoje: "Hoje",
+  ontem: "Ontem",
+  "7d": "Últimos 7 dias",
+  "15d": "Últimos 15 dias",
+  "30d": "Últimos 30 dias",
+  mes: "Este mês",
+}
+
+export function rotuloDoPeriodo(periodo: Periodo & { atalho?: Atalho }): string {
+  if (periodo.atalho) return ROTULO_POR_EXTENSO[periodo.atalho]
+  const de = format(periodo.de, "dd/MM")
+  return diasNoPeriodo(periodo) === 1 ? de : `${de} a ${format(periodo.ate, "dd/MM")}`
 }

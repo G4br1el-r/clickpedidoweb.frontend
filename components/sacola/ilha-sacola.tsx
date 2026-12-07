@@ -2,59 +2,59 @@
 
 import NumberFlow from "@number-flow/react"
 import { ShoppingBagIcon } from "lucide-react"
-import { AnimatePresence, motion, useAnimationControls } from "motion/react"
+import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "motion/react"
 import { Dialog } from "radix-ui"
 import { useEffect, useRef } from "react"
+import { toast } from "sonner"
 import { create } from "zustand"
 import { Dica } from "@/components/dica"
 import { BotaoFecharPainel, VEU_DO_MODAL } from "@/components/modal"
 import { Button } from "@/components/ui/button"
+import { useSugestoesDaSacola } from "@/hooks/use-sugestoes-da-sacola"
+import { ID_AVISO_ADICAO } from "@/lib/aviso-adicao"
 import { formatoMoeda, plural } from "@/lib/formato"
 import { calcularSubtotal, contarItens, useSacola } from "@/lib/sacola"
 import { cn } from "@/lib/utils"
 import { manterToastClicavel } from "./manter-toast-clicavel"
 import { ConteudoSacola } from "./sacola-sheet"
 
-/**
- * De onde a sacola nasce: do ícone sobre a foto ("topo"), do ícone da barra grudada ("fixo")
- * ou da barra do celular ("barra", que sobe).
- */
+export const ID_COLUNA_SACOLA = "coluna-sacola"
+
 export type OrigemIlha = "topo" | "fixo" | "barra"
 
 type EstadoIlha = {
   aberta: boolean
   de: OrigemIlha
-  /** Quem abriu a sacola; recebe o foco de volta ao fechar. */
   origem: HTMLElement | null
+  colunaVisivel: boolean
+  definirColunaVisivel: (visivel: boolean) => void
   abrir: (de?: OrigemIlha) => void
   fechar: () => void
 }
 
-/** Abre a sacola de qualquer lugar: o ícone do topo ou a barra do celular. */
 export const useIlhaSacola = create<EstadoIlha>()((set) => ({
   aberta: false,
   de: "topo",
   origem: null,
-  abrir: (de = "topo") =>
+  colunaVisivel: false,
+  definirColunaVisivel: (colunaVisivel) => set({ colunaVisivel }),
+  abrir: (de = "topo") => {
+    toast.dismiss(ID_AVISO_ADICAO)
     set({
       aberta: true,
       de,
       origem: document.activeElement instanceof HTMLElement ? document.activeElement : null,
-    }),
+    })
+  },
   fechar: () => set({ aberta: false }),
 }))
 
-/** Peça compartilhada de cada origem: o fundo dela é o que cresce até virar o painel. */
 export const PECA_ILHA: Record<OrigemIlha, string> = {
   topo: "ilha-topo",
   fixo: "ilha-fixo",
   barra: "ilha-barra",
 }
 
-/**
- * Ao abrir, o foco vai para o painel, não para o botão de fechar: assim a dica
- * "Fechar sacola" não aparece sozinha e o Esc fecha a sacola de primeira.
- */
 export function focarPainel(evento: Event) {
   evento.preventDefault()
   if (evento.currentTarget instanceof HTMLElement)
@@ -71,22 +71,16 @@ function devolverFoco(evento: Event) {
   alvo?.focus({ preventScroll: true })
 }
 
-/** Mola da transformação ícone ou barra ⇄ painel: rápida, com um assentamento quase imperceptível. */
 export const MOLA_ILHA = { type: "spring", duration: 0.5, bounce: 0.14 } as const
-/** Tempo do voo do produto até o ícone. */
 const CHEGADA_S = 0.3
 
-/**
- * Ícone da sacola: sobre a foto ("topo") com a barra parada, e na barra grudada ("fixo").
- * Na barra grudada, do tablet em diante, vira a pílula principal da barra, com quantidade
- * e valor na cor da marca (vazia, fica só contornada). O fundo é a mesma peça que vira
- * o painel ao abrir, por isso a sacola parece crescer de dentro do botão.
- */
 export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "fixo" }) {
   const noTopo = origemIcone === "topo"
   const abertaAqui = useIlhaSacola((estado) => estado.aberta && estado.de === origemIcone)
   const algumaAberta = useIlhaSacola((estado) => estado.aberta)
   const abrir = useIlhaSacola((estado) => estado.abrir)
+  const colunaVisivel = useIlhaSacola((estado) => estado.colunaVisivel)
+  const reduzido = useReducedMotion()
   const hidratada = useSacola((estado) => estado.hidratada)
   const quantidade = useSacola((estado) => (hidratada ? contarItens(estado.itens) : 0))
   const subtotal = useSacola((estado) => (hidratada ? calcularSubtotal(estado.itens) : 0))
@@ -95,7 +89,6 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
   const balanco = useAnimationControls()
   const anterior = useRef(quantidade)
 
-  // Quando a etiqueta chega, a sacola cresce um instante: recebeu o item.
   useEffect(() => {
     const aumentou = quantidade > anterior.current
     anterior.current = quantidade
@@ -106,15 +99,21 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
     })
   }, [quantidade, balanco])
 
+  function irParaColuna() {
+    const coluna = document.getElementById(ID_COLUNA_SACOLA)
+    coluna?.scrollIntoView({ behavior: reduzido ? "auto" : "smooth", block: "nearest" })
+    coluna?.focus({ preventScroll: true })
+  }
+
+  const verbo = colunaVisivel ? "Ir para a sacola" : "Abrir sacola"
+
   return (
     <Dica texto="Sua sacola" desligada={algumaAberta}>
       <button
         type="button"
-        onClick={() => abrir(origemIcone)}
-        aria-haspopup="dialog"
-        aria-label={
-          quantidade > 0 ? `Abrir sacola, ${plural(quantidade, "item", "itens")}` : "Abrir sacola"
-        }
+        onClick={() => (colunaVisivel ? irParaColuna() : abrir(origemIcone))}
+        aria-haspopup={colunaVisivel ? undefined : "dialog"}
+        aria-label={quantidade > 0 ? `${verbo}, ${plural(quantidade, "item", "itens")}` : verbo}
         data-testid={noTopo ? "icone-sacola" : "icone-sacola-fixo"}
         data-alvo-sacola
         className={cn(
@@ -139,7 +138,7 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
             transition={MOLA_ILHA}
           />
         )}
-        {/* No hover a sacola sobe um pixel; o crescer da chegada fica por dentro. */}
+
         <span
           aria-hidden="true"
           className="relative transition-transform duration-200 ease-saida group-hover/sacola:-translate-y-px"
@@ -168,8 +167,7 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
               key="contador"
               aria-hidden="true"
               className={cn(
-                "absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-bold tabular-nums ring-2 ring-background",
-                // Na pílula, a quantidade já está escrita; o contador fica só no círculo.
+                "absolute -top-1 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-xs font-bold tabular-nums ring-2 ring-background",
                 noTopo
                   ? "bg-primary text-primary-foreground"
                   : "bg-marca-acento text-white md:hidden",
@@ -188,17 +186,12 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
   )
 }
 
-/**
- * A sacola em si: cresce a partir de quem a abriu até virar um painel flutuante,
- * com o resto da tela desfocado ao fundo.
- * - Pelo ícone do topo: desce do ícone. No computador fica logo abaixo da barra.
- * - Pela barra do celular: a própria barra sobe e vira o painel, preso embaixo.
- */
 export function IlhaSacola({ aoContinuar }: { aoContinuar: () => void }) {
   const aberta = useIlhaSacola((estado) => estado.aberta)
   const de = useIlhaSacola((estado) => estado.de)
   const fechar = useIlhaSacola((estado) => estado.fechar)
   const quantidade = useSacola((estado) => contarItens(estado.itens))
+  const sugestoes = useSugestoesDaSacola()
   const deBarra = de === "barra"
 
   return (
@@ -227,16 +220,10 @@ export function IlhaSacola({ aoContinuar }: { aoContinuar: () => void }) {
                 data-testid="ilha-sacola"
                 data-origem={de}
                 className={cn(
-                  "fixed inset-x-3 z-50 flex max-h-[calc(100dvh-24px)] outline-none md:inset-x-auto md:top-[74px] md:bottom-auto md:right-[max(1.5rem,calc((100vw-1120px)/2+1.5rem))] md:max-h-[min(680px,calc(100dvh-96px))] md:w-[420px]",
-                  // Vinda da barra, a sacola fica presa embaixo, perto do polegar, e cresce para cima.
+                  "fixed inset-x-3 z-50 flex max-h-[calc(100dvh-24px)] outline-none md:inset-x-auto md:top-[74px] md:bottom-auto md:right-[max(1.5rem,calc((100vw-var(--coluna-vitrine))/2+1.5rem))] md:max-h-[min(680px,calc(100dvh-96px))] md:w-[420px]",
                   deBarra ? "bottom-[max(0.75rem,env(safe-area-inset-bottom))]" : "top-3",
                 )}
               >
-                {/*
-                  O fundo é a peça que cresce a partir do botão, e o conteúdo mora dentro dele,
-                  recortado: nada aparece antes do fundo chegar. O `layout` do conteúdo desfaz a
-                  escala da peça, então o texto não estica; ele só é revelado enquanto o fundo cresce.
-                */}
                 <motion.div
                   layoutId={PECA_ILHA[de]}
                   data-parte="fundo"
@@ -244,7 +231,6 @@ export function IlhaSacola({ aoContinuar }: { aoContinuar: () => void }) {
                   style={{ borderRadius: 20 }}
                   transition={MOLA_ILHA}
                 >
-                  {/* O azul da barra se dissolve no fundo do painel enquanto ele cresce. */}
                   {deBarra && (
                     <motion.span
                       aria-hidden="true"
@@ -282,6 +268,9 @@ export function IlhaSacola({ aoContinuar }: { aoContinuar: () => void }) {
                       </Dica>
                     </div>
                     <ConteudoSacola
+                      sugestoes={sugestoes}
+                      desfazer="inline"
+                      aoAdicionarMais={fechar}
                       aoContinuar={() => {
                         fechar()
                         aoContinuar()

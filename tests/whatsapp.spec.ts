@@ -6,12 +6,8 @@ import {
 } from "./apoio"
 import { abrirConversa } from "./apoio-whatsapp"
 
-/**
- * A conversa simulada no WhatsApp da loja, aberta direto com um pedido salvo neste aparelho.
- * O caminho até ela, do cardápio ao acompanhamento, fica no fluxo completo de pedido.spec.ts.
- */
 test.describe("conversa no WhatsApp da loja", () => {
-  test("a loja lê o pedido, digita e responde; no fim, o novo pedido volta ao cardápio", async ({
+  test("a loja lê o pedido, digita e responde; o rodapé leva ao acompanhamento", async ({
     page,
   }) => {
     await abrirConversa(page, "casa-da-pizza")
@@ -33,19 +29,19 @@ test.describe("conversa no WhatsApp da loja", () => {
 
     const conversa = page.getByRole("log", { name: "Conversa com a loja" })
     await expect(conversa.getByText(/Recebemos seu pedido nº 4821/)).toBeVisible()
-    await expect(conversa.getByText(/A previsão de entrega é de/)).toBeVisible({ timeout: 8000 })
+    await expect(conversa.getByText(/Para começar, pague com o Pix/)).toBeVisible({ timeout: 8000 })
+    await expect(conversa.getByRole("button", { name: "Copiar" })).toBeVisible()
     await expect(page.getByRole("status", { name: "Casa da Pizza está digitando" })).toHaveCount(0)
     await expect(topo.getByText("online")).toBeVisible()
 
-    const novoPedido = page.getByRole("link", { name: "Fazer novo pedido" })
-    await expect(novoPedido).toBeVisible()
+    const acompanhar = page.getByRole("link", { name: "Acompanhar pedido" })
+    await expect(acompanhar).toBeVisible()
     await verificarSemRolagemHorizontal(page)
     await verificarAreasDeToque(page.locator("main"))
     await verificarAcessibilidade(page)
 
-    await novoPedido.click()
-    await expect(page).toHaveURL("/")
-    await expect(page.getByTestId("resumo-sacola")).toHaveText("Sacola vazia")
+    await acompanhar.click()
+    await expect(page).toHaveURL("/pedido")
   })
 
   test("na farmácia, no escuro, a retirada é no balcão e a tela continua legível", async ({

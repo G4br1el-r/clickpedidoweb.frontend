@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest"
+import { FILIAIS_DEMO } from "@/lib/mock/filiais"
 import { esquemaLoja } from "../regras/esquema-loja"
 import { SEGMENTOS_PAINEL } from "../segmentos-painel"
-import { carregarCatalogo } from "./catalogos"
+import { carregarCatalogo, carregarCatalogoDaFilial } from "./catalogos"
 import { gerarPedidos } from "./gerar-pedidos"
 
 const LOJAS = {
@@ -61,5 +62,43 @@ describe("combos da adega", () => {
       // Sem produto no cardápio: continua uma opção solta.
       "Gelo Tradicional": null,
     })
+  })
+})
+
+describe("catálogo de cada filial", () => {
+  const filial = (id: string) => {
+    const encontrada = FILIAIS_DEMO.find((item) => item.id === id)
+    if (!encontrada) throw new Error(`Filial ${id} não existe na demonstração`)
+    return encontrada
+  }
+
+  test("a filial negócio próprio usa o catálogo do modelo dela", async () => {
+    const catalogo = await carregarCatalogoDaFilial(filial("pizzaria-burger-house"))
+
+    expect(catalogo.loja.nome).toBe("Burger House")
+    expect(catalogo.loja.endereco).toBe("Av. Cassiano Ricardo, 620 - Jardim Aquarius")
+    expect(catalogo.produtos.some((produto) => produto.id === "prod-bh-x-burger")).toBe(true)
+  })
+
+  test("a variação usa o catálogo da loja, com o endereço da filial e produtos desligados", async () => {
+    const catalogo = await carregarCatalogoDaFilial(filial("pizzaria-zona-sul"))
+
+    expect(catalogo.loja.nome).toBe("Casa da Pizza")
+    expect(catalogo.loja.endereco).toBe("Rua dos Sabiás, 455, Jardim Satélite")
+    expect(catalogo.produtos.find((produto) => produto.id === "prod-quatro-queijos")?.ativo).toBe(
+      false,
+    )
+    expect(catalogo.produtos.find((produto) => produto.id === "prod-calabresa")?.ativo).toBe(true)
+  })
+
+  test("negócio próprio sem modelo cai no catálogo do segmento da filial", async () => {
+    const catalogo = await carregarCatalogoDaFilial({
+      ...filial("pizzaria-burger-house"),
+      modelo: undefined,
+    })
+
+    expect(catalogo.loja.nome).toBe("Burger House")
+    expect(catalogo.produtos.some((produto) => produto.id === "prod-pastel-mineiro")).toBe(true)
+    expect(catalogo.produtos.some((produto) => produto.id === "prod-bh-x-burger")).toBe(false)
   })
 })

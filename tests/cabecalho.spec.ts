@@ -39,17 +39,16 @@ test.describe("cabeçalho e barra", () => {
     const sacola = await caixa(page.getByTestId("icone-sacola-fixo"))
     const chips = await caixa(barra.locator('[aria-current="true"]').locator(".."))
     const acoes = await caixa(barra.getByRole("button", { name: /busca/i }))
-    // Coluna de leitura central: até 1120 px em qualquer tela, com 24 px de respiro.
-    const larguraMaxima = 1120
+
+    const larguraMaxima = largura >= 1024 ? 1480 : 1120
     const borda = Math.max(0, (largura - larguraMaxima) / 2) + 24
     const folgaDireita = largura - (sacola.x + sacola.width)
     expect(Math.abs(folgaDireita - borda), "sacola na borda direita").toBeLessThanOrEqual(2)
-    // As ações nunca ficam por cima das categorias.
+
     expect(chips.x + chips.width, "categorias antes das ações").toBeLessThanOrEqual(acoes.x)
 
     const marca = barra.getByText("Casa da Pizza")
     if (largura >= 1280) {
-      // A marca começa no logo, logo depois da borda esquerda, e não encosta nas categorias.
       const medida = await caixa(marca)
       expect(Math.abs(medida.x - borda), "marca na borda esquerda").toBeLessThanOrEqual(48)
       expect(medida.x + medida.width, "marca antes das categorias").toBeLessThanOrEqual(chips.x)
@@ -64,11 +63,14 @@ test.describe("cabeçalho e barra", () => {
     }
   })
 
-  test("os três pontinhos só existem na barra grudada e abrem as opções", async ({ page }) => {
+  test("os três pontinhos abrem as opções (no celular estreito já ficam no topo, na barra grudada em telas maiores)", async ({
+    page,
+  }) => {
     await abrirCardapio(page)
-    await expect(page.getByRole("button", { name: "Mais opções" })).toHaveCount(0)
+    const estreito = (page.viewportSize()?.width ?? 0) < 420
+    await expect(page.getByRole("button", { name: "Mais opções" })).toHaveCount(estreito ? 1 : 0)
     await page.evaluate(() => window.scrollTo(0, 900))
-    const mais = page.getByRole("button", { name: "Mais opções" })
+    const mais = page.getByRole("button", { name: "Mais opções" }).last()
     await expect(mais).toBeVisible()
     await esperarParado(mais)
     await mais.click()
@@ -94,7 +96,7 @@ test.describe("cabeçalho e barra", () => {
     await page.waitForTimeout(1500)
     await expect(campo, "ainda aberta antes dos 3 s").toBeVisible()
     await expect(campo).toHaveCount(0, { timeout: 3000 })
-    // O texto continua valendo: a lista segue filtrada e a lupa avisa (no celular, na barra de baixo).
+
     await expect(page.getByRole("button", { name: "Abrir busca, buscando cal" })).toBeVisible()
     await expect(page.getByTestId("produto-calzone")).toBeVisible()
     await expect(page.getByTestId("produto-mussarela")).toHaveCount(0)
@@ -173,7 +175,6 @@ test.describe("cabeçalho e barra", () => {
     await expect(barra).toHaveAttribute("data-grudada", "true")
     await esperarAnimacoes(page)
 
-    // Volta ao topo e mede quadro a quadro, durante a saída animada.
     const maiorSobra = await page.evaluate(async () => {
       window.scrollTo({ top: 0, behavior: "instant" })
       let maior = 0

@@ -34,7 +34,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import {
   useConfigurarEstoque,
@@ -53,11 +52,13 @@ import {
 import {
   ajusteDoMinimo,
   erroDoMinimoEmLote,
+  filialDoLote,
   planoDoMinimo,
   textoDoPlanoDoMinimo,
 } from "@/lib/admin/regras/lote-estoque"
 import { emReais, plural } from "@/lib/formato"
 import { EsqueletoLista } from "../esqueletos"
+import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { ItemEntrando } from "../movimento/entrada-admin"
 
@@ -119,6 +120,7 @@ function JanelaMovimento({
           <FieldGroup>{children}</FieldGroup>
           <DialogFooter>
             <BotaoCarregando
+              acao="editar"
               type="submit"
               className="max-md:h-11"
               disabled={!podeEnviar}
@@ -238,7 +240,7 @@ export function JanelaEntrada({ produto, aoFechar }: { produto: Produto; aoFecha
   const [quantidade, setQuantidade] = useState("")
   const [custo, setCusto] = useState<number | undefined>()
   const [observacao, setObservacao] = useState("")
-  const entrada = useEntradaEstoque()
+  const entrada = useEntradaEstoque(produto.filialId)
   const numero = lerNumero(quantidade)
   const erro =
     numero === null
@@ -300,7 +302,7 @@ export function JanelaSaida({ produto, aoFechar }: { produto: Produto; aoFechar:
   const [quantidade, setQuantidade] = useState("")
   const [motivo, setMotivo] = useState("")
   const [observacao, setObservacao] = useState("")
-  const saida = useSaidaEstoque()
+  const saida = useSaidaEstoque(produto.filialId)
   const idMotivo = useId()
   const numero = lerNumero(quantidade)
   const erro =
@@ -361,7 +363,7 @@ export function JanelaSaida({ produto, aoFechar }: { produto: Produto; aoFechar:
 export function JanelaContagem({ produto, aoFechar }: { produto: Produto; aoFechar: () => void }) {
   const [contado, setContado] = useState("")
   const [observacao, setObservacao] = useState("")
-  const contagem = useContagemEstoque()
+  const contagem = useContagemEstoque(produto.filialId)
   const numero = lerNumero(contado)
   const erro =
     numero === null
@@ -420,7 +422,7 @@ export function JanelaConfigurar({
   const [minimo, setMinimo] = useState(String(atual?.minimo ?? 0))
   const [custo, setCusto] = useState<number | undefined>(produto.custo)
   const [esgotar, setEsgotar] = useState(atual?.esgotarAoZerar ?? true)
-  const configurar = useConfigurarEstoque()
+  const configurar = useConfigurarEstoque(produto.filialId)
   const ids = { controlar: useId(), minimo: useId(), esgotar: useId() }
   const numero = lerNumero(minimo)
   const erro =
@@ -458,7 +460,14 @@ export function JanelaConfigurar({
           <FieldLabel htmlFor={ids.controlar}>Controlar o estoque</FieldLabel>
           <FieldDescription>Desligado, o produto vende sem olhar o saldo.</FieldDescription>
         </FieldContent>
-        <Switch id={ids.controlar} checked={controlar} onCheckedChange={setControlar} />
+        <Interruptor
+          id={ids.controlar}
+          marcado={controlar}
+          aoMudar={(proximo) => {
+            setControlar(proximo)
+            return null
+          }}
+        />
       </Field>
       <Field data-invalid={Boolean(erro) || undefined} data-disabled={!controlar || undefined}>
         <FieldLabel htmlFor={ids.minimo}>Estoque mínimo</FieldLabel>
@@ -484,11 +493,14 @@ export function JanelaConfigurar({
             Some do cardápio e do PDV quando o saldo chega a zero.
           </FieldDescription>
         </FieldContent>
-        <Switch
+        <Interruptor
           id={ids.esgotar}
-          checked={esgotar}
+          marcado={esgotar}
           disabled={!controlar}
-          onCheckedChange={setEsgotar}
+          aoMudar={(proximo) => {
+            setEsgotar(proximo)
+            return null
+          }}
         />
       </Field>
     </JanelaMovimento>
@@ -541,7 +553,7 @@ export function HistoricoEstoque({
   produto: Produto
   aoFechar: () => void
 }) {
-  const { data: movimentos } = useMovimentos(produto.id)
+  const { data: movimentos } = useMovimentos(produto.id, produto.filialId)
   return (
     <Sheet open onOpenChange={(aberta) => !aberta && aoFechar()}>
       <SheetContent className="w-full gap-0 sm:max-w-md">
@@ -599,7 +611,7 @@ export function JanelaMinimoEmLote({
 }) {
   const [minimo, setMinimo] = useState("")
   const [aplicando, setAplicando] = useState(false)
-  const configurar = useConfigurarEstoque()
+  const configurar = useConfigurarEstoque(filialDoLote(produtos))
   const id = useId()
   const numero = lerNumero(minimo)
   const erro = numero === null ? null : erroDoMinimoEmLote(numero, produtos)

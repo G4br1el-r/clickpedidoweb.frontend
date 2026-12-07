@@ -13,11 +13,6 @@ type CabecalhoLojaProps = {
   aoBuscar: (termo: string) => void
 }
 
-/**
- * A foto da loja ao fundo, de ponta a ponta, com um véu escuro que garante a leitura:
- * em cima, as ações; embaixo, a marca, o nome e o slogan. Logo abaixo da foto, no fundo
- * da página, a régua do que a pessoa precisa saber antes de pedir e a busca.
- */
 export function CabecalhoLoja({ aoVerDetalhes, termo, aoBuscar }: CabecalhoLojaProps) {
   const loja = useLoja()
 
@@ -25,23 +20,22 @@ export function CabecalhoLoja({ aoVerDetalhes, termo, aoBuscar }: CabecalhoLojaP
     <section aria-labelledby="nome-da-loja" data-testid="cabecalho-loja" className="relative">
       <div
         data-testid="foto-da-loja"
-        className="relative isolate flex min-h-[300px] flex-col overflow-hidden bg-neutral-900 text-white md:min-h-[360px]"
+        className="relative isolate flex min-h-[200px] flex-col overflow-hidden bg-neutral-900 text-white md:min-h-[360px]"
       >
         <div className="absolute inset-0 -z-10" aria-hidden="true">
-          {/* A foto assenta de um leve zoom, uma vez, na primeira pintura. */}
           <div className="entrada-foto size-full">
             <Foto src={loja.banner} alt="" sizes="100vw" className="size-full" preload />
           </div>
-          <div className="absolute inset-0 bg-linear-to-b from-black/55 via-black/25 to-black/80" />
+          <div className="absolute inset-0 bg-linear-to-b from-black/60 via-black/35 to-black/85" />
         </div>
 
         <BarraTopo aoVerDetalhes={aoVerDetalhes} />
 
-        <div className="mx-auto mt-auto w-full max-w-[1120px]">
+        <div className="mx-auto mt-auto w-full max-w-(--coluna-vitrine)">
           <Entrada
             atraso={0.03}
             duracao={0.3}
-            className="flex items-end gap-4 px-4 pt-10 pb-6 md:gap-5 md:px-6 md:pb-10"
+            className="flex items-end gap-4 px-4 pt-4 pb-5 md:gap-5 md:px-6 md:pt-10 md:pb-10"
           >
             <span className="relative size-14 shrink-0 overflow-hidden rounded-2xl bg-white ring-1 ring-white/25 md:size-[72px] md:rounded-[20px]">
               <Image
@@ -59,8 +53,8 @@ export function CabecalhoLoja({ aoVerDetalhes, termo, aoBuscar }: CabecalhoLojaP
               >
                 {loja.nome}
               </h1>
-              <p className="mt-1 text-sm text-white/80 md:text-base">{loja.slogan}</p>
-              {/* O status fecha o bloco, como um fato a mais; o nome abre sem nada em cima. */}
+              <p className="mt-1 text-sm text-white/90 md:text-base">{loja.slogan}</p>
+
               <p className="mt-2 flex items-center gap-2 text-[13px] font-medium text-emerald-300">
                 <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
                 {loja.status.texto}
@@ -70,7 +64,7 @@ export function CabecalhoLoja({ aoVerDetalhes, termo, aoBuscar }: CabecalhoLojaP
         </div>
       </div>
 
-      <div className="mx-auto w-full max-w-[1120px]">
+      <div className="mx-auto w-full max-w-(--coluna-vitrine)">
         <PainelLoja termo={termo} aoBuscar={aoBuscar} />
       </div>
     </section>

@@ -1,5 +1,6 @@
 import { addDays, endOfDay, isSameDay, startOfDay, subDays } from "date-fns"
 import { del, get, set } from "idb-keyval"
+import { VARIACAO_PADRAO, type VariacaoDaFilial } from "@/lib/filiais/variacao"
 import { expediente, horariosLivres, INTERVALO_MIN } from "../regras/agenda"
 import {
   copiarProduto,
@@ -48,7 +49,7 @@ import type {
 } from "./tipos"
 
 /** Sobe quando o formato guardado muda: a base antiga é descartada e gerada de novo. */
-const VERSAO = 4
+const VERSAO = 5
 const DIAS_DE_HISTORICO = 90
 
 type Guardado = { versao: number; geradoEm: string; base: BaseLoja }
@@ -119,6 +120,8 @@ export type LancamentoMesa = {
 
 export type OpcoesServidor = {
   segmento: SegmentoPainelId
+  chave?: string
+  variacao?: VariacaoDaFilial
   carregarCatalogo: () => Promise<CatalogoLoja>
   /** Espera simulada de rede, em ms. */
   espera?: number
@@ -299,8 +302,14 @@ function encerrar(pedido: Pedido, momento: string): Pedido {
  * deste navegador. Na primeira vez gera 90 dias de pedidos; ao reabrir em outro dia,
  * completa os dias que faltam.
  */
-export function criarServidor({ segmento, carregarCatalogo, espera = 250 }: OpcoesServidor) {
-  const chave = `clickpedido-admin-dados:${segmento}`
+export function criarServidor({
+  segmento,
+  chave: nomeDaBase = segmento,
+  variacao = VARIACAO_PADRAO,
+  carregarCatalogo,
+  espera = 250,
+}: OpcoesServidor) {
+  const chave = `clickpedido-admin-dados:${nomeDaBase}`
   let carregando: Promise<BaseLoja> | undefined
 
   async function salvar(base: BaseLoja) {
@@ -316,10 +325,11 @@ export function criarServidor({ segmento, carregarCatalogo, espera = 250 }: Opco
     const pedidos = gerarPedidos({
       catalogo,
       segmento,
+      variacao,
       de: subDays(startOfDay(agora), DIAS_DE_HISTORICO - 1),
       agora,
     })
-    const estoque = semearEstoque({ catalogo, segmento, agora })
+    const estoque = semearEstoque({ catalogo, segmento, agora, variacao })
     const base = abrirMesas({
       ...catalogo,
       produtos: estoque.produtos,
@@ -343,6 +353,7 @@ export function criarServidor({ segmento, carregarCatalogo, espera = 250 }: Opco
     const novos = gerarPedidos({
       catalogo: base,
       segmento,
+      variacao,
       de: addDays(startOfDay(new Date(geradoEm)), 1),
       agora,
       ...(ultimo ? { ultimo } : {}),

@@ -1,4 +1,29 @@
 import { defineConfig } from "@playwright/test"
+import { FILIAIS_DEMO } from "./lib/mock/filiais"
+
+const ORIGEM = "http://localhost:3010"
+const PRIMEIRA_ORDEM = 1
+const VERSAO_DO_REGISTRO = 1
+
+const apenasMatrizes = FILIAIS_DEMO.filter((filial) => filial.ordem === PRIMEIRA_ORDEM)
+
+const umaFilialPorLoja = {
+  cookies: [],
+  origins: [
+    {
+      origin: ORIGEM,
+      localStorage: [
+        {
+          name: "clickpedido-admin-filiais",
+          value: JSON.stringify({
+            state: { filiais: apenasMatrizes },
+            version: VERSAO_DO_REGISTRO,
+          }),
+        },
+      ],
+    },
+  ],
+}
 
 const toque = { hasTouch: true, isMobile: true }
 
@@ -27,8 +52,9 @@ export default defineConfig({
   // O aviso de segurança do Next aparece no modo dev mesmo com `devIndicators: false`.
   expect: { toHaveScreenshot: { stylePath: "./tests/sem-avisos-do-next.css" } },
   use: {
-    baseURL: "http://localhost:3010",
+    baseURL: ORIGEM,
     locale: "pt-BR",
+    storageState: umaFilialPorLoja,
     screenshot: "only-on-failure",
   },
   projects: telas.map(({ name, width, height, ...resto }) => ({

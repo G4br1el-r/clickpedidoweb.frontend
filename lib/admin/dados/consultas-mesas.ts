@@ -1,90 +1,97 @@
 "use client"
 
-import { type QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { useSegmentoAtual } from "../segmento-atual"
-import type { SegmentoPainelId } from "../segmentos-painel"
-import { chaves, servidorDo } from "./consultas"
+import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query"
+import type { FilialId } from "@/lib/filiais/tipos"
+import { chaves } from "./consultas"
+import { useListaEmEscopo, useResolverFilialDeEscrita } from "./escopo"
 import type { LancamentoMesa, PagamentoMesa, Servidor } from "./servidor"
+import { servidorDa } from "./servidores"
 import type { Pedido } from "./tipos"
 
-const chaveMesas = (segmento: SegmentoPainelId) => ["admin", segmento, "mesas"] as const
+const INTERVALO_DAS_MESAS_EM_MS = 10_000
 
-const useSegmento = () => useSegmentoAtual((estado) => estado.segmento)
-
-/** Mesas da loja, conferidas de tempos em tempos: o garçom lança de outro aparelho. */
-export function useMesas(intervalo = 10_000, { ativo = true }: { ativo?: boolean } = {}) {
-  const segmento = useSegmento()
-  return useQuery({
-    queryKey: chaveMesas(segmento),
-    queryFn: () => servidorDo(segmento).mesas.listar(),
-    refetchInterval: intervalo,
-    enabled: ativo,
+export function useMesas(
+  intervalo = INTERVALO_DAS_MESAS_EM_MS,
+  { ativo = true }: { ativo?: boolean } = {},
+) {
+  return useListaEmEscopo({
+    chave: (filialId) => ["admin", filialId, "mesas"],
+    ler: (servidor) => servidor.mesas.listar(),
+    atualizarACada: intervalo,
+    ativo,
   })
 }
 
-/**
- * Mudança em mesa ou comanda. Com previsão, a comanda aberta muda na hora e volta
- * atrás se o servidor recusar; `aoSucesso` guarda a resposta onde a tela lê; no fim,
- * mesas, fila e cozinha conferem com o servidor.
- */
 function useMudancaNasMesas<A, R>(
   acao: (servidor: Servidor, argumentos: A) => Promise<R>,
   {
     previsao,
     aoSucesso,
+    filialId,
   }: {
     previsao?: {
       pedidoId: (argumentos: A) => number
       mudar: (pedido: Pedido, argumentos: A) => Pedido
     }
-    aoSucesso?: (cliente: QueryClient, segmento: SegmentoPainelId, resultado: R) => void
+    aoSucesso?: (cliente: QueryClient, filialId: FilialId, resultado: R) => void
+    filialId?: FilialId
   } = {},
 ) {
-  const segmento = useSegmento()
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (argumentos: A) => acao(servidorDo(segmento), argumentos),
+    mutationFn: (argumentos: A) => acao(servidorDa(resolver(filialId)), argumentos),
     onMutate: async (argumentos) => {
-      if (!previsao) return undefined
-      const chave = chaves.pedido(segmento, previsao.pedidoId(argumentos))
+      const filial = resolver(filialId)
+      if (!previsao) return { filialId: filial.id, chave: undefined, anterior: undefined }
+      const chave = chaves.pedido(filial.id, previsao.pedidoId(argumentos))
       await cliente.cancelQueries({ queryKey: chave })
       const anterior = cliente.getQueryData<Pedido | null>(chave)
       if (anterior) cliente.setQueryData(chave, previsao.mudar(anterior, argumentos))
-      return { chave, anterior }
+      return { filialId: filial.id, chave, anterior }
     },
     onError: (_erro, _argumentos, contexto) => {
-      if (contexto?.anterior) cliente.setQueryData(contexto.chave, contexto.anterior)
+      if (contexto?.chave && contexto.anterior) {
+        cliente.setQueryData(contexto.chave, contexto.anterior)
+      }
     },
-    onSuccess: (resultado) => aoSucesso?.(cliente, segmento, resultado),
-    onSettled: () => cliente.invalidateQueries({ queryKey: chaves.tudo(segmento) }),
+    onSuccess: (resultado, _argumentos, contexto) =>
+      contexto ? aoSucesso?.(cliente, contexto.filialId, resultado) : undefined,
+    onSettled: (_resultado, _erro, _argumentos, contexto) =>
+      contexto
+        ? cliente.invalidateQueries({ queryKey: chaves.tudo(contexto.filialId) })
+        : undefined,
   })
 }
 
-/** A comanda volta inteira: atualiza na hora quem está com ela aberta. */
-const guardarComanda = (cliente: QueryClient, segmento: SegmentoPainelId, comanda: Pedido) =>
-  cliente.setQueryData(chaves.pedido(segmento, comanda.id), comanda)
+const guardarComanda = (cliente: QueryClient, filialId: FilialId, comanda: Pedido) =>
+  cliente.setQueryData(chaves.pedido(filialId, comanda.id), comanda)
+
+const CENTAVOS_POR_REAL = 100
 
 const totalDe = (itens: Pedido["itens"]) =>
-  Math.round(itens.reduce((soma, item) => soma + item.total, 0) * 100) / 100
+  Math.round(itens.reduce((soma, item) => soma + item.total, 0) * CENTAVOS_POR_REAL) /
+  CENTAVOS_POR_REAL
 
-export function useCriarMesa() {
-  return useMudancaNasMesas((servidor, mesa: { numero: number; nome?: string }) =>
-    servidor.mesas.criar(mesa),
+export function useCriarMesa(filialId?: FilialId) {
+  return useMudancaNasMesas(
+    (servidor, mesa: { numero: number; nome?: string }) => servidor.mesas.criar(mesa),
+    { filialId },
   )
 }
 
-export function useExcluirMesa() {
-  return useMudancaNasMesas((servidor, id: string) => servidor.mesas.excluir(id))
+export function useExcluirMesa(filialId?: FilialId) {
+  return useMudancaNasMesas((servidor, id: string) => servidor.mesas.excluir(id), { filialId })
 }
 
-export function useLancarNaMesa() {
+export function useLancarNaMesa(filialId?: FilialId) {
   return useMudancaNasMesas(
     (servidor, lancamento: LancamentoMesa) => servidor.mesas.lancar(lancamento),
-    { aoSucesso: guardarComanda },
+    { aoSucesso: guardarComanda, filialId },
   )
 }
 
-export function useAlterarQuantidade() {
+export function useAlterarQuantidade(filialId?: FilialId) {
   return useMudancaNasMesas(
     (
       servidor,
@@ -99,7 +106,9 @@ export function useAlterarQuantidade() {
               ? {
                   ...item,
                   quantidade,
-                  total: Math.round(item.precoUnitario * quantidade * 100) / 100,
+                  total:
+                    Math.round(item.precoUnitario * quantidade * CENTAVOS_POR_REAL) /
+                    CENTAVOS_POR_REAL,
                 }
               : item,
           )
@@ -107,11 +116,12 @@ export function useAlterarQuantidade() {
         },
       },
       aoSucesso: guardarComanda,
+      filialId,
     },
   )
 }
 
-export function useRemoverItem() {
+export function useRemoverItem(filialId?: FilialId) {
   return useMudancaNasMesas(
     (servidor, { pedidoId, itemId }: { pedidoId: number; itemId: string }) =>
       servidor.mesas.removerItem(pedidoId, itemId),
@@ -124,18 +134,21 @@ export function useRemoverItem() {
         },
       },
       aoSucesso: guardarComanda,
+      filialId,
     },
   )
 }
 
-export function useFecharConta() {
+export function useFecharConta(filialId?: FilialId) {
   return useMudancaNasMesas(
     (servidor, { pedidoId, pagamento }: { pedidoId: number; pagamento: PagamentoMesa }) =>
       servidor.mesas.fecharConta(pedidoId, pagamento),
-    { aoSucesso: guardarComanda },
+    { aoSucesso: guardarComanda, filialId },
   )
 }
 
-export function useLiberarMesa() {
-  return useMudancaNasMesas((servidor, mesaId: string) => servidor.mesas.liberar(mesaId))
+export function useLiberarMesa(filialId?: FilialId) {
+  return useMudancaNasMesas((servidor, mesaId: string) => servidor.mesas.liberar(mesaId), {
+    filialId,
+  })
 }

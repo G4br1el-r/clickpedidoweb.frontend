@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, test, vi } from "vitest"
+import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useLojaAtual } from "@/lib/loja-atual"
 import { cardapioCasaDaPizza } from "@/lib/mock/casa-da-pizza"
@@ -58,7 +59,6 @@ describe("ProdutoSheet na farmácia", () => {
     await userEvent.setup().click(screen.getByTestId("cta-adicionar"))
     expect(useVoos.getState().voos).toHaveLength(1)
     expect(useVoos.getState().voos[0]).toMatchObject({
-      // O Intl separa o símbolo do valor com espaço não separável.
       rotulo: "R$ 27,90",
       de: { x: 340, y: 710 },
     })
@@ -161,7 +161,7 @@ describe("ProdutoSheet com adicionais (várias escolhas)", () => {
 
     await usuario.click(within(grupo).getByRole("checkbox", { name: "Bacon" }))
     await usuario.click(within(grupo).getByRole("checkbox", { name: "Ovo" }))
-    // No limite, o que falta marcar fica desligado.
+
     expect(within(grupo).getByRole("checkbox", { name: "Cheddar" })).toBeDisabled()
     expect(screen.getByTestId("cta-adicionar")).toHaveTextContent("R$ 26,00")
 
@@ -228,7 +228,7 @@ describe("ProdutoSheet na pizzaria", () => {
     .flatMap((categoria) => categoria.produtos)
     .find((item) => item.id === "meio-a-meio") as Produto
 
-  test("quem monta com opções pagas lê na etiqueta o preço de partida", async () => {
+  test("com opções pagas que dá para dispensar, a etiqueta não diz 'a partir de'", async () => {
     useLojaAtual.setState({ id: "casa-da-pizza", hidratada: true })
     render(
       <TooltipProvider>
@@ -237,7 +237,109 @@ describe("ProdutoSheet na pizzaria", () => {
     )
     const etiqueta = await screen.findByTestId("etiqueta-folha")
     expect(within(etiqueta).getByText("8 fatias")).toBeInTheDocument()
-    expect(within(etiqueta).getByText("A partir de")).toBeInTheDocument()
+    expect(within(etiqueta).queryByText("A partir de")).not.toBeInTheDocument()
     expect(within(etiqueta).getByText("R$ 58,00")).toBeInTheDocument()
+  })
+
+  test("nos passos, só o ativo mostra o nome; os outros viram círculo numerado", async () => {
+    useLojaAtual.setState({ id: "casa-da-pizza", hidratada: true })
+    render(
+      <TooltipProvider>
+        <ProdutoSheet produto={meioAMeio} aberto aoMudar={() => {}} />
+      </TooltipProvider>,
+    )
+    const abas = await screen.findAllByRole("tab")
+    const [ativa, ...demais] = abas
+    expect(ativa.querySelector(".sr-only:not(:empty)")?.textContent).not.toBe(ativa.textContent)
+    expect(ativa.querySelector("span.truncate")).not.toBeNull()
+    for (const aba of demais) {
+      expect(aba.querySelector("span.truncate")).toBeNull()
+      expect(aba).toHaveAccessibleName(/\S/)
+    }
+  })
+
+  test("adicionar pela folha avisa com o produto e Ver sacola", async () => {
+    useLojaAtual.setState({ id: "drogaria-bem-estar", hidratada: true })
+    render(
+      <TooltipProvider>
+        <ProdutoSheet produto={produto("amoxicilina-500")} aberto aoMudar={() => {}} />
+        <Toaster />
+      </TooltipProvider>,
+    )
+    await userEvent.click(await screen.findByTestId("cta-adicionar"))
+    expect(await screen.findByText(/adicionado/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Ver sacola" })).toBeInTheDocument()
+  })
+
+  test("até a entrada terminar as opções ignoram o toque; depois respondem", async () => {
+    useLojaAtual.setState({ id: "casa-da-pizza", hidratada: true })
+    let terminada = false
+    let terminar: () => void = () => {}
+    const entrada = {
+      finished: new Promise<void>((resolver) => {
+        terminar = () => {
+          terminada = true
+          resolver()
+        }
+      }),
+    }
+    Object.assign(Element.prototype, { getAnimations: () => (terminada ? [] : [entrada]) })
+    try {
+      const usuario = userEvent.setup()
+      render(
+        <TooltipProvider>
+          <ProdutoSheet produto={meioAMeio} aberto aoMudar={() => {}} />
+        </TooltipProvider>,
+      )
+      const lista = await screen.findByRole("radiogroup", { name: "Escolha o 1º sabor" })
+      const opcao = within(lista).getAllByRole("radio")[0]
+      await expect(usuario.click(opcao)).rejects.toThrow(/pointer-events/)
+      expect(opcao).not.toBeChecked()
+      terminar()
+      await waitFor(async () => {
+        await usuario.click(opcao)
+      })
+      expect(opcao).toBeChecked()
+    } finally {
+      Reflect.deleteProperty(Element.prototype, "getAnimations")
+    }
+  })
+
+  test("a folha com passos abre como a simples: a foto no topo, depois o nome e a etiqueta", async () => {
+    useLojaAtual.setState({ id: "casa-da-pizza", hidratada: true })
+    render(
+      <TooltipProvider>
+        <ProdutoSheet produto={meioAMeio} aberto aoMudar={() => {}} />
+      </TooltipProvider>,
+    )
+    const foto = await screen.findByTestId("foto-folha")
+    const nome = screen.getByRole("heading", { name: meioAMeio.nome })
+    const etiqueta = screen.getByTestId("etiqueta-folha")
+    expect(foto.compareDocumentPosition(nome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(nome.compareDocumentPosition(etiqueta) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(foto).toHaveAttribute("data-recolhida", "false")
+  })
+
+  test("a foto recolhe quando a primeira opção é escolhida e fica recolhida", async () => {
+    useLojaAtual.setState({ id: "casa-da-pizza", hidratada: true })
+    const usuario = userEvent.setup()
+    render(
+      <TooltipProvider>
+        <ProdutoSheet produto={meioAMeio} aberto aoMudar={() => {}} />
+      </TooltipProvider>,
+    )
+    const lista = await screen.findByRole("radiogroup", { name: "Escolha o 1º sabor" })
+    await usuario.click(within(lista).getAllByRole("radio")[0])
+    expect(screen.getByTestId("foto-folha")).toHaveAttribute("data-recolhida", "true")
+  })
+
+  test("a folha simples mostra a mesma foto, sempre inteira", async () => {
+    useLojaAtual.setState({ id: "drogaria-bem-estar", hidratada: true })
+    render(
+      <TooltipProvider>
+        <ProdutoSheet produto={produto("amoxicilina-500")} aberto aoMudar={() => {}} />
+      </TooltipProvider>,
+    )
+    expect(await screen.findByTestId("foto-folha")).toHaveAttribute("data-recolhida", "false")
   })
 })

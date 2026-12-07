@@ -376,4 +376,48 @@ describe("PaginaAgendamentos: ações em lote na lista", () => {
     expect(barra.getByRole("button", { name: "Iniciar 1 atendimento" })).toBeInTheDocument()
     expect(await statusNoServidor(bruna.id)).toBe("recebido")
   })
+
+  test("se a agenda não carrega, mostra a falha e Tentar de novo recarrega", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    const listar = vi.spyOn(api().pedidos, "listar").mockRejectedValueOnce(new Error("Sem conexão"))
+    render(
+      <Provedores endereco="?dia=2026-12-01">
+        <PaginaAgendamentos />
+      </Provedores>,
+    )
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar a agenda",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(
+      await screen.findByRole("region", { name: "Agenda do dia" }, { timeout: 8000 }),
+    ).toBeVisible()
+  })
+
+  test("remarcar avisa com Desfazer, que volta o horário anterior", async () => {
+    const pedido = await marcar("Bruna Alves", terca(10))
+    const usuario = await abrir()
+    await usuario.click(await dia().findByRole("button", { name: /^10:00 · Bruna Alves/ }))
+    const detalhes = within(
+      await screen.findByRole("dialog", { name: new RegExp(`#${pedido.numero}`) }),
+    )
+    await usuario.click(detalhes.getByRole("button", { name: "Remarcar" }))
+    const janela = within(
+      screen.getByRole("dialog", { name: `Remarcar o agendamento #${pedido.numero}` }),
+    )
+    await usuario.click(janela.getByRole("button", { name: /^terça-feira, 1 de dezembro/ }))
+    const horarios = within(await janela.findByRole("radiogroup", { name: "Horário" }))
+    await usuario.click(await horarios.findByRole("radio", { name: "15:00" }))
+    await usuario.click(janela.getByRole("button", { name: "Remarcar" }))
+    await screen.findByText("Marcado para terça-feira, 01/12, às 15:00.")
+    await usuario.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    await waitFor(async () =>
+      expect((await api().pedidos.buscar(pedido.id))?.agendamento?.inicio).toBe(terca(10)),
+    )
+  }, 15_000)
 })

@@ -56,7 +56,7 @@ describe("PassoHorario", () => {
     const dias = within(screen.getByRole("radiogroup", { name: "Dia" })).getAllByRole("radio")
     expect(dias).toHaveLength(7)
     // Sábado e, depois do domingo e da segunda fechados, terça e quarta.
-    expect(dias[0]).toHaveAccessibleName("sáb 14/11")
+    expect(dias[0]).toHaveAccessibleName("amanhã 14/11")
     expect(dias[1]).toHaveAccessibleName("ter 17/11")
     expect(dias[2]).toHaveAccessibleName("qua 18/11")
   })
@@ -64,7 +64,7 @@ describe("PassoHorario", () => {
   test("escolhe o dia e um horário em que tudo cabe antes de fechar", async () => {
     const usuario = userEvent.setup()
     render(<Formulario />)
-    await usuario.click(screen.getByRole("radio", { name: /sáb.*14\/11/ }))
+    await usuario.click(screen.getByRole("radio", { name: /amanhã.*14\/11/ }))
     const horas = within(screen.getByRole("radiogroup", { name: "Horário" }))
     const opcoes = horas.getAllByRole("radio")
     // Duas horas de serviço: o último começo é 17h, para terminar às 19h.

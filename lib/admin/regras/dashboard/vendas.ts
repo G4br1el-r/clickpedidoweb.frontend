@@ -23,7 +23,6 @@ function numeros(validos: Pedido[]): NumerosDeVendas {
   }
 }
 
-/** Um ponto do gráfico: um dia (ou uma semana) e o mesmo trecho do período anterior. */
 export type PontoDeVendas = {
   inicio: Date
   fim: Date
@@ -34,7 +33,6 @@ export type PontoDeVendas = {
 
 const doDia = (validos: Pedido[], dia: Date) => noPeriodo(validos, { de: dia, ate: dia })
 
-/** Cada dia do período, com o dia na mesma posição do período anterior. */
 export function serieComAnterior(pedidos: Pedido[], periodo: Periodo): PontoDeVendas[] {
   const validos = pedidos.filter(ehValido)
   const anterior = periodoAnterior(periodo)
@@ -57,7 +55,6 @@ export function serieComAnterior(pedidos: Pedido[], periodo: Periodo): PontoDeVe
   })
 }
 
-/** A régua da aba Vendas: o período e o anterior, de mesmo tamanho, para comparar. */
 export function reguaDeVendas(pedidos: Pedido[], periodo: Periodo) {
   return {
     atual: numeros(noPeriodo(pedidos, periodo).filter(ehValido)),
@@ -65,13 +62,11 @@ export function reguaDeVendas(pedidos: Pedido[], periodo: Periodo) {
   }
 }
 
-/** A partir de quantos dias no período os gráficos podem agrupar por semana. */
 export const DIAS_PARA_AGRUPAR_POR_SEMANA = 14
 
 export const podeAgruparPorSemana = (periodo: Periodo) =>
   diasNoPeriodo(periodo) >= DIAS_PARA_AGRUPAR_POR_SEMANA
 
-/** Junta os dias de 7 em 7 a partir do início do período; a última semana pode ser menor. */
 export function porSemana(serie: PontoDeVendas[]): PontoDeVendas[] {
   const semanas: PontoDeVendas[] = []
   for (let indice = 0; indice < serie.length; indice += 7) {
@@ -94,16 +89,13 @@ export function porSemana(serie: PontoDeVendas[]): PontoDeVendas[] {
 export type CelulaDoMapa = { hora: number; pedidos: number; faturamento: number; nivel: number }
 export type MapaDeCalor = { horas: number[]; dias: { dia: number; celulas: CelulaDoMapa[] }[] }
 
-/** Tons do mapa além do vazio: o mais forte é a célula mais cheia. */
 const TONS = 4
 
 const nivelDoTom = (pedidos: number, maisCheia: number) =>
   pedidos ? Math.ceil((pedidos / maisCheia) * TONS) : 0
 
-/** Segunda a domingo, como a semana do comércio (`getDay`: 0 é domingo). */
 const ORDEM_DOS_DIAS = [1, 2, 3, 4, 5, 6, 0] as const
 
-/** Pedidos válidos do período por dia da semana e hora, entre a primeira e a última hora com venda. */
 export function mapaDeCalor(pedidos: Pedido[], periodo: Periodo): MapaDeCalor {
   const validos = noPeriodo(pedidos, periodo).filter(ehValido)
   const grupos = new Map<string, Pedido[]>()
@@ -137,7 +129,6 @@ export function mapaDeCalor(pedidos: Pedido[], periodo: Periodo): MapaDeCalor {
   }
 }
 
-/** Quanto a loja vende em média, por dia do período, em cada hora com venda. */
 export function mediaPorHora(pedidos: Pedido[], periodo: Periodo) {
   const mapa = mapaDeCalor(pedidos, periodo)
   const dias = diasNoPeriodo(periodo)
@@ -151,14 +142,20 @@ export function mediaPorHora(pedidos: Pedido[], periodo: Periodo) {
   })
 }
 
-/** Por onde as vendas válidas do período entraram (site, PDV, garçom ou painel). */
+export function horaDePico(horas: ReturnType<typeof mediaPorHora>): number | null {
+  const pico = horas.reduce<(typeof horas)[number] | null>(
+    (maior, hora) => (!maior || hora.faturamento > maior.faturamento ? hora : maior),
+    null,
+  )
+  return pico?.hora ?? null
+}
+
 export function origensDasVendas(pedidos: Pedido[], periodo: Periodo) {
   return fatias(noPeriodo(pedidos, periodo).filter(ehValido), (pedido) => pedido.origem).map(
     ({ valor, ...resto }): { origem: OrigemPedido } & typeof resto => ({ origem: valor, ...resto }),
   )
 }
 
-/** Por qual canal as vendas válidas do período saíram (entrega, retirada, mesa, atendimento). */
 export function canaisDasVendas(pedidos: Pedido[], periodo: Periodo) {
   return fatias(noPeriodo(pedidos, periodo).filter(ehValido), (pedido) => pedido.tipo).map(
     ({ valor, ...resto }): { tipo: TipoPedido } & typeof resto => ({ tipo: valor, ...resto }),

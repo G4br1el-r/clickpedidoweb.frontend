@@ -45,7 +45,6 @@ test.describe("produto", () => {
     const painel = await montarMeioAMeio(page)
     const acao = painel.getByTestId("cta-adicionar")
     await expect(acao).toContainText("Adicionar")
-    // R$ 58 da pizza + R$ 5 do pepperoni + R$ 10 da borda.
     await expect(acao.getByLabel("R$ 73,00")).toBeVisible()
     await expect(painel.getByTestId("opcao-catupiry")).toHaveAttribute("aria-checked", "true")
   })
@@ -85,7 +84,6 @@ test.describe("produto", () => {
     await abrirCardapio(page)
     await page.getByRole("button", { name: "Calzone de Queijo", exact: true }).click()
     const painel = page.getByTestId("painel-produto")
-    // A foto vira o botão de ampliar, com o nome do produto.
     await expect(
       painel.getByRole("button", { name: "Ampliar foto de Calzone de Queijo" }),
     ).toBeVisible()
@@ -106,7 +104,6 @@ test.describe("montagem da pizza", () => {
   }) => {
     await abrirCardapio(page)
     const painel = await abrirMeioAMeio(page)
-    // No 1º passo, vazio: o botão não avança e aponta o que falta nele.
     await painel.getByTestId("cta-adicionar").click()
     await expect(
       page.locator("[data-sonner-toast]").getByText(/Escolha o 1º sabor para continuar/),
@@ -119,7 +116,6 @@ test.describe("montagem da pizza", () => {
     await avancar(painel)
     await expect(painel.getByRole("heading", { name: "Escolha o 2º sabor" })).toBeVisible()
 
-    // No último passo, adicionar faltando o 2º sabor leva até ele e o marca.
     await painel.getByRole("tab", { name: /Borda/ }).click()
     await painel.getByTestId("cta-adicionar").click()
     await expect(
@@ -150,8 +146,9 @@ test.describe("sacola", () => {
     const sacola = await abrirSacola(page)
     await verificarAreasDeToque(sacola)
     await verificarSemRolagemHorizontal(page)
-    await verificarAcessibilidade(page, '[role="dialog"]')
+    await verificarAcessibilidade(page, '[role="dialog"], [data-testid="coluna-sacola"]')
     expect((await caixa(sacola.getByTestId("continuar"))).height).toBe(48)
+    await sacola.getByTestId("continuar").scrollIntoViewIfNeeded()
     await expect(sacola.getByTestId("continuar")).toBeInViewport({ ratio: 1 })
     await expect(sacola.getByText("Pedido mínimo atingido")).toBeVisible()
   })
@@ -163,8 +160,8 @@ test.describe("sacola", () => {
     await botao.click()
     const sacola = await abrirSacola(page)
     await expect(sacola.getByText("Faltam R$ 17,00 para o pedido mínimo").first()).toBeVisible()
-    await sacola.getByTestId("continuar").click()
-    await expect(page.locator("[data-sonner-toast]").getByText("Faltam R$ 17,00")).toBeVisible()
+    await expect(sacola.getByTestId("continuar")).toBeEnabled()
+    await expect(sacola.getByTestId("continuar")).toContainText("Adicionar mais R$ 17,00")
     await expect(page).toHaveURL("/")
   })
 
@@ -176,7 +173,11 @@ test.describe("sacola", () => {
     const sacola = await abrirSacola(page)
     await sacola.getByRole("button", { name: "Remover Refrigerante de cola 2L" }).click()
     await expect(sacola.getByText("Sua sacola está vazia")).toBeVisible()
-    await page.locator("[data-sonner-toast]").getByText("Desfazer").click()
+    const naColuna = await page.getByTestId("coluna-sacola").isVisible()
+    const desfazer = naColuna
+      ? page.locator("[data-sonner-toast]").getByText("Desfazer")
+      : sacola.getByRole("button", { name: /^Desfazer/ })
+    await desfazer.click()
     await expect(sacola.getByText("Refrigerante de cola 2L", { exact: true })).toBeVisible()
     await expect(sacola).toBeVisible()
   })
@@ -212,7 +213,9 @@ test.describe("fluxo completo", () => {
     await expect(
       page.getByRole("list", { name: "Andamento do pedido" }).locator("[aria-current=step]"),
     ).toContainText("Pedido recebido")
-    await expect(page.getByRole("link", { name: "Fazer novo pedido" })).toBeVisible()
+    await expect(page.getByRole("link", { name: "Cardápio" })).toBeVisible()
+    const resumo = page.getByRole("button", { name: /^Seu pedido ·/ })
+    if (await resumo.isVisible()) await resumo.click()
     await expect(page.getByText("Troco para R$ 100,00 (volta R$ 27,00)")).toBeVisible()
     await expect(page.getByText("Sem guardanapo")).toBeVisible()
     await verificarSemRolagemHorizontal(page)
@@ -229,13 +232,15 @@ test.describe("fluxo completo", () => {
     await expect(page.getByText(/Recebemos seu pedido/)).toBeVisible()
     await expect(page.getByText(/Fica pronto em/)).toBeVisible({ timeout: 8000 })
 
-    const novoPedido = page.getByRole("link", { name: "Fazer novo pedido" })
-    await expect(novoPedido).toBeVisible()
+    const acompanhar = page.getByRole("link", { name: "Acompanhar pedido" })
+    await expect(acompanhar).toBeVisible()
     await verificarSemRolagemHorizontal(page)
     await verificarAreasDeToque(page.locator("main"))
     await verificarAcessibilidade(page)
 
-    await novoPedido.click()
+    await acompanhar.click()
+    await expect(page).toHaveURL("/pedido")
+    await page.getByRole("link", { name: "Cardápio" }).click()
     await expect(page).toHaveURL("/")
     await expect(page.getByTestId("resumo-sacola")).toHaveText("Sacola vazia")
   })
@@ -250,7 +255,6 @@ test.describe("fluxo completo", () => {
 test.describe("acompanhamento", () => {
   test("a etapa avança sozinha e a linha do tempo acompanha", async ({ page }) => {
     await page.addInitScript(() => {
-      // Pedido em dinheiro feito há 3 s: o preparo começa aos 6 s.
       const pedido = {
         numero: 4321,
         itens: [],
@@ -280,10 +284,10 @@ test.describe("acompanhamento", () => {
     await expect(etapaAtual).toContainText("Pedido recebido")
     await expect(page.getByText("Previsão", { exact: true })).toBeVisible()
 
-    await expect(page.getByRole("heading", { level: 1, name: "Em preparo" })).toBeVisible({
+    await expect(page.getByRole("heading", { level: 1, name: "No forno" })).toBeVisible({
       timeout: 6000,
     })
-    await expect(etapaAtual).toContainText("Em preparo")
+    await expect(etapaAtual).toContainText("No forno")
     await expect(etapaAtual).toContainText("agora")
     await verificarSemRolagemHorizontal(page)
     await verificarAreasDeToque(page.locator("main"))

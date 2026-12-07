@@ -8,10 +8,14 @@ import { MOSAICO } from "./banners-loja"
 const LINHAS = ["linha-1", "linha-2", "linha-3"]
 const CARTOES = ["cartao-1", "cartao-2", "cartao-3"]
 
-/** Peça do mosaico carregando: só o bloco, na mesma geometria do banner que vai chegar. */
 const PECA = cn(MOSAICO.peca, "animate-pulse bg-muted")
 
-/** Mosaico dos banners carregando: cada peça no lugar exato do banner real. */
+const LINHAS_DESTAQUE = [
+  ["primeiro", "destaque-1"],
+  ["segundo", "destaque-2"],
+  ["largo", "destaque-3"],
+] as const
+
 function BannersSkeleton() {
   return (
     <div className={MOSAICO.secao}>
@@ -19,22 +23,27 @@ function BannersSkeleton() {
         <div className={MOSAICO.celulaGrande}>
           <div data-testid="esqueleto-banner-grande" className={cn(PECA, MOSAICO.grande)} />
         </div>
-        <div>
-          <div data-testid="esqueleto-banner-primeiro" className={cn(PECA, MOSAICO.quadrado)} />
-        </div>
-        <div>
-          <div data-testid="esqueleto-banner-segundo" className={cn(PECA, MOSAICO.quadrado)} />
-        </div>
-        <div className={MOSAICO.celulaLarga}>
-          <div data-testid="esqueleto-banner-largo" className={cn(PECA, MOSAICO.largo)} />
+        <div className={MOSAICO.lista}>
+          {LINHAS_DESTAQUE.map(([peca, chave]) => (
+            <div
+              key={chave}
+              data-testid={`esqueleto-banner-${peca}`}
+              className={cn(MOSAICO.linha, "gap-4")}
+            >
+              <Skeleton className={MOSAICO.miniatura} />
+              <div className="flex flex-1 flex-col gap-2">
+                <Skeleton className="h-4 w-3/5" />
+                <Skeleton className="h-3.5 w-2/5" />
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>
   )
 }
 
-/** Mesmo formato do cardápio, para a tela não pular quando os dados chegam. */
-export function CardapioSkeleton() {
+export function CardapioSkeleton({ neutro = false }: { neutro?: boolean }) {
   const loja = useLoja()
   const { Carregador } = registroSegmentos[loja.segmento]
   const { carregando } = textosDoSegmento(loja.segmento)
@@ -43,14 +52,18 @@ export function CardapioSkeleton() {
     <div
       role="status"
       aria-label="Carregando cardápio"
-      // Os mesmos espaços do cardápio carregado: o primeiro bloco começa no mesmo lugar.
-      className="flex flex-col gap-10 pt-7 md:gap-14 md:pt-10"
+      className={cn("flex flex-col gap-10 md:gap-14", !neutro && "pt-7 md:pt-10")}
     >
-      <div className="flex flex-col px-4 md:px-6">
-        {/* No lugar do título, o carregador do nicho e a frase do ofício, na mesma altura. */}
+      {neutro ? (
+        <div
+          data-testid="esqueleto-capa"
+          className="h-[200px] animate-pulse bg-muted md:h-[360px]"
+        />
+      ) : null}
+      <div className={cn("flex flex-col px-4 md:px-6", neutro && "pt-1")}>
         <p className="flex h-7 items-center gap-2.5 text-[15px] font-medium text-muted-foreground">
-          <Carregador className="size-7" />
-          {carregando}
+          {neutro ? null : <Carregador className="size-7" />}
+          {neutro ? null : carregando}
         </p>
         <div className="mt-1 grid grid-cols-1 md:grid-cols-2 md:gap-x-10">
           {LINHAS.map((chave) => (

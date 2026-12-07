@@ -37,6 +37,7 @@ import {
 } from "@/components/ui/table"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import { useFinalizarVenda, useLoja, useUltimasVendas } from "@/lib/admin/dados/consultas"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Pedido, Produto } from "@/lib/admin/dados/tipos"
 import {
   adicionarItem,
@@ -46,8 +47,8 @@ import {
   troco,
 } from "@/lib/admin/regras/pdv"
 import { rotuloPagamento } from "@/lib/admin/regras/rotulos"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { emReais, formatoMoeda, plural } from "@/lib/formato"
+import { BotaoAcao, useBloqueio } from "../acao-protegida"
 import { BlocoSecao } from "../bloco-secao"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import {
@@ -201,19 +202,20 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
           onValueChange={({ floatValue }) => setValor(floatValue)}
         />
       </Field>
-      <Button type="submit" variant="outline" aria-label="Incluir item avulso">
+      <BotaoAcao acao="criar" type="submit" variant="outline" aria-label="Incluir item avulso">
         <PlusIcon />
-      </Button>
+      </BotaoAcao>
     </form>
   )
 }
 
 /** PDV: vender no balcão com o catálogo de um lado e a caixa do outro. */
 export function PaginaPdv() {
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
+  const { segmento } = useEscopoDoAdmin()
   const telaGrande = useTelaGrande()
   const { data: ultimas = [] } = useUltimasVendas()
   const finalizar = useFinalizarVenda()
+  const semPermissaoParaVender = useBloqueio("criar").bloqueado
   const [caixa, setCaixa] = useState<EstadoCaixa>(CAIXA_VAZIA)
   const [comOpcoes, setComOpcoes] = useState<Produto | null>(null)
   const [ticket, setTicket] = useState<Pedido | null>(null)
@@ -250,7 +252,7 @@ export function PaginaPdv() {
   }
 
   const fechar = () => {
-    if (bloqueioDaVenda(caixa) || finalizar.isPending) return
+    if (semPermissaoParaVender || bloqueioDaVenda(caixa) || finalizar.isPending) return
     finalizar.mutate(
       {
         // Do cardápio vão só as escolhas: o preço é do servidor. O avulso leva o digitado.
@@ -287,6 +289,7 @@ export function PaginaPdv() {
   useHotkeys("f9", fechar, { preventDefault: true, enableOnFormTags: true, useKey: true }, [
     caixa,
     finalizar.isPending,
+    semPermissaoParaVender,
   ])
 
   const totais = totaisDaVenda(caixa.itens, caixa.desconto)
@@ -330,10 +333,16 @@ export function PaginaPdv() {
 
           <Collapsible>
             <CollapsibleTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" className="self-start">
+              <BotaoAcao
+                acao="criar"
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="self-start"
+              >
                 <PlusIcon data-icon="inline-start" />
                 Lançar item avulso
-              </Button>
+              </BotaoAcao>
             </CollapsibleTrigger>
             <CollapsibleContent className="pt-2">
               <ItemAvulso aoAdicionar={incluir} />

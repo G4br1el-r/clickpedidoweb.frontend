@@ -21,10 +21,6 @@ import { ListaDeFatias, Secao } from "../partes"
 
 const porcento = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
 
-/**
- * Clientes: quem compra, quem volta e quem sumiu. Usa sempre os últimos 90 dias, sem ligar
- * para o período escolhido. O cliente é o telefone do pedido.
- */
 export function AbaClientes({
   pedidos,
   agora,
@@ -32,12 +28,10 @@ export function AbaClientes({
   loja,
   linkDaLoja,
 }: {
-  /** Pedidos dos últimos 90 dias. */
   pedidos: Pedido[]
   agora: Date
   segmento: SegmentoPainelId
   loja: { nome: string; telefone: string }
-  /** Endereço da vitrine, que vai na mensagem para o cliente sumido. */
   linkDaLoja: string
 }) {
   const clientes = useMemo(
@@ -53,7 +47,6 @@ export function AbaClientes({
 
   return (
     <div className="flex flex-col gap-10">
-      {/* O "Últimos 90 dias, até hoje" fica no lugar do filtro de período, acima. */}
       <Secao titulo="Clientes">
         <Regua>
           <Indicador rotulo="Clientes" detalhe="pelo telefone do pedido">
@@ -71,7 +64,7 @@ export function AbaClientes({
         </Regua>
       </Secao>
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
         <Secao titulo="Melhores clientes" descricao="Quem mais gastou">
           <ListaDeFatias
             vazio="Nenhum cliente nos últimos 90 dias."

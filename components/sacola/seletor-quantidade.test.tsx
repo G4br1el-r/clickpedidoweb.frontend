@@ -52,4 +52,19 @@ describe("SeletorQuantidade", () => {
 
     expect(screen.getByText("2").closest("[aria-live]")).toHaveAttribute("aria-live", "polite")
   })
+
+  test("no teto de 20, aumentar não muda e avisa o limite", async () => {
+    const { usuario, aoMudar } = abrir({ valor: 20 })
+
+    await usuario.click(screen.getByRole("button", { name: "Aumentar quantidade de Calzone" }))
+
+    expect(aoMudar).not.toHaveBeenCalled()
+    expect(screen.getByRole("status")).toHaveTextContent("Máximo de 20 por item")
+  })
+
+  test("antes do teto, não mostra aviso", () => {
+    abrir({ valor: 19 })
+
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+  })
 })

@@ -1,3 +1,4 @@
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import type { Pedido } from "../../dados/tipos"
 import { SEM_MOTOBOY } from "../filtro-pedidos"
 import type { Periodo } from "../periodo"
@@ -46,9 +47,12 @@ export function porMotoboy(pedidos: Pedido[], periodo: Periodo) {
   const concluidas = entregasValidas(pedidos, periodo).filter(
     (pedido) => pedido.status === "concluido",
   )
-  return agrupar(concluidas, (pedido) => pedido.motoboyId ?? SEM_MOTOBOY)
-    .map(([motoboyId, lista]) => ({
-      motoboyId,
+  return agrupar(concluidas, (pedido) =>
+    chaveDaLinha({ id: pedido.motoboyId ?? SEM_MOTOBOY, filialId: pedido.filialId }),
+  )
+    .map(([, lista]) => ({
+      motoboyId: lista[0].motoboyId ?? SEM_MOTOBOY,
+      filialId: lista[0].filialId,
       entregas: lista.length,
       minutosNaRua: tempo(minutosNaRua(lista)).media,
       taxas: somaDasTaxas(lista),

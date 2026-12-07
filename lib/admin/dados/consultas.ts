@@ -1,98 +1,85 @@
 "use client"
 
 import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import type { FilialId } from "@/lib/filiais/tipos"
 import { proximoStatus } from "../regras/status"
-import { useSegmentoAtual } from "../segmento-atual"
-import type { SegmentoPainelId } from "../segmentos-painel"
-import { carregarCatalogo } from "./catalogos"
-import { criarServidor, type FiltroPedidos, type Servidor, type VendaPdv } from "./servidor"
+import { useFilialDeLeitura, useListaEmEscopo, useResolverFilialDeEscrita } from "./escopo"
+import type { FiltroPedidos, Servidor, VendaPdv } from "./servidor"
+import { servidorDa } from "./servidores"
 import type { ConfigLoja, MotivoCancelamento, Pedido, StatusPedido } from "./tipos"
 
-/** Espera de rede simulada: dá para ver os estados de carregamento; zero nos testes. */
-const ESPERA = process.env.NODE_ENV === "test" ? 0 : 250
+export { reiniciarServidores, servidorDa, servidorDo } from "./servidores"
 
-const servidores = new Map<SegmentoPainelId, Servidor>()
-
-/** Servidor de demonstração do segmento, um só por segmento enquanto a página está aberta. */
-export function servidorDo(segmento: SegmentoPainelId): Servidor {
-  let servidor = servidores.get(segmento)
-  if (!servidor) {
-    servidor = criarServidor({
-      segmento,
-      carregarCatalogo: () => carregarCatalogo(segmento),
-      espera: ESPERA,
-    })
-    servidores.set(segmento, servidor)
-  }
-  return servidor
-}
-
-/** Esquece as bases já abertas; a próxima leitura volta ao IndexedDB. */
-export function reiniciarServidores() {
-  servidores.clear()
-}
+const SEM_FILIAL = "sem-filial"
 
 export const chaves = {
-  tudo: (segmento: SegmentoPainelId) => ["admin", segmento] as const,
-  loja: (segmento: SegmentoPainelId) => ["admin", segmento, "loja"] as const,
-  pedidos: (segmento: SegmentoPainelId, filtro?: FiltroPedidos) =>
+  tudo: (filialId: FilialId) => ["admin", filialId] as const,
+  loja: (filialId: FilialId) => ["admin", filialId, "loja"] as const,
+  pedidos: (filialId: FilialId, filtro?: FiltroPedidos) =>
     filtro
-      ? (["admin", segmento, "pedidos", filtro] as const)
-      : (["admin", segmento, "pedidos"] as const),
-  /** Um pedido só, aberto nos detalhes. Fora de "pedidos", que guarda listas. */
-  pedido: (segmento: SegmentoPainelId, id: number) => ["admin", segmento, "pedido", id] as const,
+      ? (["admin", filialId, "pedidos", filtro] as const)
+      : (["admin", filialId, "pedidos"] as const),
+  pedido: (filialId: FilialId, id: number) => ["admin", filialId, "pedido", id] as const,
 }
 
-const useSegmento = () => useSegmentoAtual((estado) => estado.segmento)
+export function useLoja(filialId?: FilialId) {
+  const filial = useFilialDeLeitura(filialId)
+  return useQuery({
+    queryKey: chaves.loja(filial?.id ?? SEM_FILIAL),
+    queryFn: () => servidorDa(filial as NonNullable<typeof filial>).loja(),
+    enabled: filial !== null,
+  })
+}
 
-export function useLoja() {
-  const segmento = useSegmento()
-  return useQuery({ queryKey: chaves.loja(segmento), queryFn: () => servidorDo(segmento).loja() })
+export function useLojasEmEscopo() {
+  return useListaEmEscopo({
+    chave: (filialId) => [...chaves.loja(filialId), "lista"],
+    ler: async (servidor) => [await servidor.loja()],
+  })
 }
 
 export function usePedidos(
   filtro?: FiltroPedidos,
   { ativo = true, atualizarACada }: { ativo?: boolean; atualizarACada?: number } = {},
 ) {
-  const segmento = useSegmento()
-  return useQuery({
-    queryKey: chaves.pedidos(segmento, filtro),
-    queryFn: () => servidorDo(segmento).pedidos.listar(filtro),
-    enabled: ativo,
-    ...(atualizarACada ? { refetchInterval: atualizarACada, refetchOnWindowFocus: true } : {}),
-    // Trocando o filtro, a lista atual fica até a nova chegar; trocando de loja, não.
-    placeholderData: (anterior, consultaAnterior) =>
-      consultaAnterior?.queryKey[1] === segmento ? anterior : undefined,
+  return useListaEmEscopo({
+    chave: (filialId) => chaves.pedidos(filialId, filtro),
+    ler: (servidor) => servidor.pedidos.listar(filtro),
+    ativo,
+    ...(atualizarACada ? { atualizarACada } : {}),
   })
 }
 
-export function usePedido(id: number | null) {
-  const segmento = useSegmento()
+export function usePedido(id: number | null, filialId?: FilialId) {
+  const filial = useFilialDeLeitura(filialId)
   return useQuery({
-    queryKey: chaves.pedido(segmento, id ?? 0),
-    queryFn: async () => (await servidorDo(segmento).pedidos.buscar(id ?? 0)) ?? null,
-    enabled: id !== null,
+    queryKey: chaves.pedido(filial?.id ?? SEM_FILIAL, id ?? 0),
+    queryFn: async () =>
+      (await servidorDa(filial as NonNullable<typeof filial>).pedidos.buscar(id ?? 0)) ?? null,
+    enabled: id !== null && filial !== null,
   })
 }
 
-/**
- * Mutação de um pedido: aplica a mudança na hora em todas as listas (otimista),
- * desfaz se o servidor recusar e confere com o servidor no fim.
- */
-function useMutacaoDePedido<A extends number | { id: number }>(
+type AlvoDoPedido = number | { id: number; filialId?: FilialId }
+
+const idDoAlvo = (alvo: AlvoDoPedido) => (typeof alvo === "number" ? alvo : alvo.id)
+const filialDoAlvo = (alvo: AlvoDoPedido) => (typeof alvo === "number" ? undefined : alvo.filialId)
+
+function useMutacaoDePedido<A extends AlvoDoPedido>(
   acao: (servidor: Servidor, argumentos: A) => Promise<Pedido>,
   previsao: (pedido: Pedido, argumentos: A) => Pedido,
 ) {
-  const segmento = useSegmento()
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
-  const chave = chaves.pedidos(segmento)
 
   return useMutation({
-    mutationFn: (argumentos: A) => acao(servidorDo(segmento), argumentos),
+    mutationFn: (argumentos: A) => acao(servidorDa(resolver(filialDoAlvo(argumentos))), argumentos),
     onMutate: async (argumentos) => {
-      const id = typeof argumentos === "number" ? argumentos : argumentos.id
+      const filial = resolver(filialDoAlvo(argumentos))
+      const id = idDoAlvo(argumentos)
+      const chave = chaves.pedidos(filial.id)
       await cliente.cancelQueries({ queryKey: chave })
-      const chaveDoPedido = chaves.pedido(segmento, id)
+      const chaveDoPedido = chaves.pedido(filial.id, id)
       await cliente.cancelQueries({ queryKey: chaveDoPedido })
       const anteriores = cliente.getQueriesData<Pedido[] | Pedido | null>({ queryKey: chave })
       const pedidoAnterior = cliente.getQueryData<Pedido | null>(chaveDoPedido)
@@ -100,20 +87,26 @@ function useMutacaoDePedido<A extends number | { id: number }>(
         lista?.map((pedido) => (pedido.id === id ? previsao(pedido, argumentos) : pedido)),
       )
       if (pedidoAnterior) cliente.setQueryData(chaveDoPedido, previsao(pedidoAnterior, argumentos))
-      return { anteriores: [...anteriores, [chaveDoPedido, pedidoAnterior] as const] }
+      return {
+        filialId: filial.id,
+        anteriores: [...anteriores, [chaveDoPedido, pedidoAnterior] as const],
+      }
     },
     onError: (_erro, _argumentos, contexto) => {
       for (const [chaveDaLista, valor] of contexto?.anteriores ?? []) {
         cliente.setQueryData(chaveDaLista as QueryKey, valor)
       }
     },
-    onSuccess: (pedido) => cliente.setQueryData(chaves.pedido(segmento, pedido.id), pedido),
-    onSettled: () => cliente.invalidateQueries({ queryKey: chave }),
+    onSuccess: (pedido, _argumentos, contexto) =>
+      cliente.setQueryData(chaves.pedido(contexto?.filialId ?? SEM_FILIAL, pedido.id), pedido),
+    onSettled: (_pedido, _erro, _argumentos, contexto) =>
+      contexto
+        ? cliente.invalidateQueries({ queryKey: chaves.pedidos(contexto.filialId) })
+        : undefined,
   })
 }
 
-/** `de`: a etapa que a tela mostrava. Se outra aba já mudou o pedido, o servidor recusa. */
-type MudancaDeEtapa = { id: number; de: StatusPedido }
+type MudancaDeEtapa = { id: number; de: StatusPedido; filialId?: FilialId }
 
 export function useAvancarPedido() {
   return useMutacaoDePedido<MudancaDeEtapa>(
@@ -136,28 +129,26 @@ export function useCancelarPedido() {
 }
 
 export function useMarcarPago() {
-  return useMutacaoDePedido<number>(
-    (servidor, id) => servidor.pedidos.marcarPago(id),
+  return useMutacaoDePedido<AlvoDoPedido>(
+    (servidor, alvo) => servidor.pedidos.marcarPago(idDoAlvo(alvo)),
     (pedido) => ({ ...pedido, situacaoPagamento: "pago" }),
   )
 }
 
 export function useAtribuirMotoboy() {
-  return useMutacaoDePedido<{ id: number; motoboyId: string }>(
+  return useMutacaoDePedido<{ id: number; motoboyId: string; filialId?: FilialId }>(
     (servidor, { id, motoboyId }) => servidor.pedidos.atribuirMotoboy(id, motoboyId),
     (pedido, { motoboyId }) => ({ ...pedido, motoboyId }),
   )
 }
 
 export function useMotoboys() {
-  const segmento = useSegmento()
-  return useQuery({
-    queryKey: ["admin", segmento, "motoboys"],
-    queryFn: () => servidorDo(segmento).motoboys.listar(),
+  return useListaEmEscopo({
+    chave: (filialId) => ["admin", filialId, "motoboys"],
+    ler: (servidor) => servidor.motoboys.listar(),
   })
 }
 
-/** Status que ficam na fila: tudo o que ainda não terminou. */
 export const STATUS_DA_FILA: StatusPedido[] = [
   "aguardando-pagamento",
   "recebido",
@@ -166,65 +157,66 @@ export const STATUS_DA_FILA: StatusPedido[] = [
   "saiu-para-entrega",
 ]
 
-/** Fila ao vivo: o que está em aberto, de qualquer dia, conferido a cada 5 s. */
+const INTERVALO_DA_FILA_EM_MS = 5_000
+const INTERVALO_DA_COZINHA_EM_MS = 4_000
+
 export function useFila() {
-  return usePedidos({ status: STATUS_DA_FILA }, { atualizarACada: 5_000 })
+  return usePedidos({ status: STATUS_DA_FILA }, { atualizarACada: INTERVALO_DA_FILA_EM_MS })
 }
 
-/** O que a cozinha acompanha: novos, em preparo e prontos, conferido a cada 4 s. */
-export function useCozinha(intervalo = 4_000) {
+export function useCozinha(intervalo = INTERVALO_DA_COZINHA_EM_MS) {
   return usePedidos({ status: ["recebido", "em-preparo", "pronto"] }, { atualizarACada: intervalo })
 }
 
-function useMudancaNaLoja(acao: (servidor: Servidor, valor: boolean) => Promise<ConfigLoja>) {
-  const segmento = useSegmento()
+function useMudancaNaLoja(
+  acao: (servidor: Servidor, valor: boolean) => Promise<ConfigLoja>,
+  filialId?: FilialId,
+) {
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
-  const chave = chaves.loja(segmento)
   return useMutation({
-    mutationFn: (valor: boolean) => acao(servidorDo(segmento), valor),
-    onSuccess: (loja) => cliente.setQueryData(chave, loja),
+    mutationFn: (valor: boolean) => acao(servidorDa(resolver(filialId)), valor),
+    onSuccess: (loja) => cliente.setQueryData(chaves.loja(resolver(filialId).id), loja),
   })
 }
 
-export function useDefinirAberta() {
-  return useMudancaNaLoja((servidor, aberta) => servidor.definirAberta(aberta))
+export function useDefinirAberta(filialId?: FilialId) {
+  return useMudancaNaLoja((servidor, aberta) => servidor.definirAberta(aberta), filialId)
 }
 
-export function useDefinirEntrega() {
-  return useMudancaNaLoja((servidor, entrega) => servidor.definirEntrega(entrega))
+export function useDefinirEntrega(filialId?: FilialId) {
+  return useMudancaNaLoja((servidor, entrega) => servidor.definirEntrega(entrega), filialId)
 }
 
-/** Demonstração: um pedido novo chega agora. */
-export function useSimularPedido() {
-  const segmento = useSegmento()
+export function useSimularPedido(filialId?: FilialId) {
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: () => servidorDo(segmento).pedidos.simular(),
-    onSuccess: () => cliente.invalidateQueries({ queryKey: chaves.pedidos(segmento) }),
+    mutationFn: () => servidorDa(resolver(filialId)).pedidos.simular(),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: chaves.pedidos(resolver(filialId).id) }),
   })
 }
 
-export function useUltimasVendas() {
-  const segmento = useSegmento()
+export function useUltimasVendas(filialId?: FilialId) {
+  const filial = useFilialDeLeitura(filialId)
   return useQuery({
-    queryKey: ["admin", segmento, "pdv", "ultimas"],
-    queryFn: () => servidorDo(segmento).pdv.ultimasVendas(),
+    queryKey: ["admin", filial?.id ?? SEM_FILIAL, "pdv", "ultimas"],
+    queryFn: () => servidorDa(filial as NonNullable<typeof filial>).pdv.ultimasVendas(),
+    enabled: filial !== null,
   })
 }
 
-/** Fecha a venda do PDV; a fila, os pedidos e as últimas vendas conferem depois. */
-export function useFinalizarVenda() {
-  const segmento = useSegmento()
+export function useFinalizarVenda(filialId?: FilialId) {
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (venda: VendaPdv) => servidorDo(segmento).pdv.finalizar(venda),
-    onSuccess: () => cliente.invalidateQueries({ queryKey: chaves.tudo(segmento) }),
+    mutationFn: (venda: VendaPdv) => servidorDa(resolver(filialId)).pdv.finalizar(venda),
+    onSuccess: () => cliente.invalidateQueries({ queryKey: chaves.tudo(resolver(filialId).id) }),
   })
 }
 
-/** Açougue: o peso da balança refaz os valores; o pedido aberto atualiza com a resposta. */
 export function useRegistrarPesagem() {
-  return useMutacaoDePedido<{ id: number; pesos: Record<string, number> }>(
+  return useMutacaoDePedido<{ id: number; pesos: Record<string, number>; filialId?: FilialId }>(
     (servidor, { id, pesos }) => servidor.pedidos.registrarPesagem(id, pesos),
     (pedido) => pedido,
   )

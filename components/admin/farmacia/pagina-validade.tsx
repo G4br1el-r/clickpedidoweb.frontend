@@ -5,7 +5,6 @@ import { ArrowLeftRightIcon, SnowflakeIcon, Trash2Icon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
 import {
   Table,
   TableBody,
@@ -31,6 +30,7 @@ import type { TomStatus } from "@/lib/admin/regras/status"
 import { plural } from "@/lib/formato"
 import { lotesDemo } from "@/lib/mock/admin/farmacia"
 import { cn } from "@/lib/utils"
+import { BotaoAcao } from "../acao-protegida"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoLista } from "../esqueletos"
 import { BarraEmLote } from "../estoque/barra-em-lote"
@@ -38,6 +38,7 @@ import { FioDeAtualizacao } from "../estoque/fio-de-atualizacao"
 import { LinhaAnimada } from "../estoque/linha-animada"
 import { MarcadorDaLinha } from "../estoque/marcador-de-linha"
 import { FaixaRolavel } from "../faixa-rolavel"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { Traco } from "../traco"
 import { SeloTarja } from "./selos"
 
@@ -79,7 +80,7 @@ function textoValidade(dias: number) {
 /** Farmácia: lotes e validades, do que vence primeiro ao que vence por último. A quantidade geral do produto fica no módulo Estoque. */
 export function PaginaValidade() {
   const agora = useAgora()
-  const { data: produtos, isFetching } = useProdutos()
+  const { data: produtos, isFetching, isError: comFalha, refetch: recarregar } = useProdutos()
   const [filtro, setFiltro] = useState<Filtro>("todos")
   const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(new Set())
   /** O que já foi separado: o lote fica na lista, marcado, até desfazer. Fica salvo neste navegador. */
@@ -91,7 +92,11 @@ export function PaginaValidade() {
     return (
       <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
         <CabecalhoPagina titulo="Lotes e validade" resumo={RESUMO} />
-        <EsqueletoLista linhas={6} rotulo="Carregando os lotes" />
+        {comFalha ? (
+          <FalhaAoCarregar titulo="Não deu para carregar os lotes" aoTentar={() => recarregar()} />
+        ) : (
+          <EsqueletoLista linhas={6} rotulo="Carregando os lotes" />
+        )}
       </div>
     )
   }
@@ -298,7 +303,8 @@ export function PaginaValidade() {
         nota={notaDosLotes(divisao.semDestino.length)}
         aoLimpar={() => setSelecionados(new Set())}
       >
-        <Button
+        <BotaoAcao
+          acao="editar"
           type="button"
           variant="outline"
           size="sm"
@@ -308,8 +314,9 @@ export function PaginaValidade() {
         >
           <ArrowLeftRightIcon data-icon="inline-start" />
           Devolver {plural(divisao.devolver.length, "lote", "lotes")}
-        </Button>
-        <Button
+        </BotaoAcao>
+        <BotaoAcao
+          acao="editar"
           type="button"
           size="sm"
           className="max-md:h-11"
@@ -318,7 +325,7 @@ export function PaginaValidade() {
         >
           <Trash2Icon data-icon="inline-start" />
           Descartar {plural(divisao.descartar.length, "vencido", "vencidos")}
-        </Button>
+        </BotaoAcao>
       </BarraEmLote>
     </div>
   )

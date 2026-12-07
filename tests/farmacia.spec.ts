@@ -43,7 +43,7 @@ async function preencherAteRevisao(page: Page) {
     }),
   )
   await page.getByLabel("CEP").fill("12245-000")
-  await expect(page.getByLabel("Rua")).toHaveValue("Rua das Flores")
+  await expect(page.getByText("Rua das Flores", { exact: false }).first()).toBeVisible()
   await page.getByLabel("Número").fill("10")
   await acaoCheckout(page).click()
   await expect(page.getByRole("heading", { name: "Como você prefere pagar?" })).toBeVisible()
@@ -102,6 +102,8 @@ test("farmácia: trocar de loja, controlado só no balcão e pedido com a foto d
   await acaoCheckout(page).click()
 
   await expect(page).toHaveURL(/\/pedido$/, { timeout: 15_000 })
+  const resumo = page.getByRole("button", { name: /^Seu pedido ·/ })
+  if (await resumo.isVisible()) await resumo.click()
   await expect(page.getByText("Receita enviada")).toBeVisible()
   await expect(page.getByText(/receita\.png · tenha a via original em mãos/)).toBeVisible()
 })

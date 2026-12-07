@@ -19,7 +19,7 @@ export function textoDoLote(quantidade: number) {
 }
 
 /** Marca ou desmarca um pedido, sem mexer no conjunto de origem. */
-export function alternarSelecao(selecionados: ReadonlySet<number>, id: number) {
+export function alternarSelecao<T extends string | number>(selecionados: ReadonlySet<T>, id: T) {
   const novo = new Set(selecionados)
   if (novo.has(id)) novo.delete(id)
   else novo.add(id)

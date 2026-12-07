@@ -11,7 +11,6 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 }
 
-/** Cores neutras do painel: a marca da loja aparece só na prévia. */
 const TEMA_PAINEL = {
   primaria: "#1F1E24",
   acento: "#D9480F",

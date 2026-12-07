@@ -93,10 +93,18 @@ export function horariosLivres({
  * Posição dos blocos na linha do tempo: quem se cruza fica lado a lado. `faixas` é
  * quantas colunas o grupo de atendimentos que se cruzam precisa.
  */
+type Faixa = { faixa: number; faixas: number }
+
+export function faixasDoDia(agendamentos: Pedido[]): Map<number, Faixa>
+export function faixasDoDia<K>(
+  agendamentos: Pedido[],
+  chaveDe: (pedido: Pedido) => K,
+): Map<K, Faixa>
 export function faixasDoDia(
   agendamentos: Pedido[],
-): Map<number, { faixa: number; faixas: number }> {
-  const resultado = new Map<number, { faixa: number; faixas: number }>()
+  chaveDe: (pedido: Pedido) => unknown = (pedido) => pedido.id,
+): Map<unknown, Faixa> {
+  const resultado = new Map<unknown, Faixa>()
   const ordenados = agendamentos.toSorted((a, b) => inicioDe(a) - inicioDe(b) || a.id - b.id)
   let grupo: Pedido[] = []
   let fimDoGrupo = -Infinity
@@ -105,7 +113,7 @@ export function faixasDoDia(
 
   const fecharGrupo = () => {
     for (const item of grupo) {
-      const atual = resultado.get(item.id)
+      const atual = resultado.get(chaveDe(item))
       if (atual) atual.faixas = livreEm.length
     }
     grupo = []
@@ -118,7 +126,7 @@ export function faixasDoDia(
     let faixa = livreEm.findIndex((momento) => momento <= inicioDe(item))
     if (faixa < 0) faixa = livreEm.push(0) - 1
     livreEm[faixa] = fimDe(item)
-    resultado.set(item.id, { faixa, faixas: 0 })
+    resultado.set(chaveDe(item), { faixa, faixas: 0 })
     grupo.push(item)
     fimDoGrupo = Math.max(fimDoGrupo, fimDe(item))
   }

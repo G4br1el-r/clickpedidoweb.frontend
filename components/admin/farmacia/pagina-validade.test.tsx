@@ -7,7 +7,7 @@ import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { reiniciarServidores } from "@/lib/admin/dados/consultas"
+import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import { useFarmacia } from "@/lib/admin/farmacia-estado"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaValidade } from "./pagina-validade"
@@ -169,5 +169,25 @@ describe("PaginaValidade: carregamento e lote", () => {
     await usuario.click(within(barra).getByRole("button", { name: "Devolver 4 lotes" }))
     expect(await screen.findByText("4 lotes separados para devolução.")).toBeInTheDocument()
     expect(lotes().getAllByText("Separado para devolução")).toHaveLength(4)
+  })
+})
+
+describe("PaginaValidade: falha ao carregar", () => {
+  test("mostra a falha e Tentar de novo recarrega", async () => {
+    const usuario = userEvent.setup()
+    const listar = vi
+      .spyOn(servidorDo("farmacia").produtos, "listar")
+      .mockRejectedValueOnce(new Error("Sem conexão"))
+    render(
+      <Provedores>
+        <PaginaValidade />
+      </Provedores>,
+    )
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar os lotes",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(await screen.findByRole("table", { name: "Lotes" }, { timeout: 8000 })).toBeVisible()
   })
 })

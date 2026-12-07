@@ -5,7 +5,6 @@ import { emReais, formatoMoeda } from "@/lib/formato"
 
 export const inteiro = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 })
 
-/** Número animado para quem vê; o valor formatado para leitores de tela e buscas. */
 export function Numero({ valor, moeda = false }: { valor: number; moeda?: boolean }) {
   return (
     <>

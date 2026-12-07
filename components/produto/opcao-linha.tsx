@@ -20,11 +20,6 @@ import { cn } from "@/lib/utils"
 
 const CURVA = [0.23, 1, 0.32, 1] as const
 
-/**
- * Imagem da opção. O segmento desenha a sua (a pizzaria desenha sabores e bordas em SVG);
- * sem desenho, usa a foto. Sem nenhum dos dois, não há imagem: a linha fica só com o texto,
- * em vez de uma inicial que ocupa espaço e não diz nada.
- */
 function Miniatura({
   grupo,
   item,
@@ -62,7 +57,6 @@ function Miniatura({
           strokeWidth="2.5"
           strokeLinecap="round"
           initial={false}
-          // O anel se fecha em volta da escolha; com movimento reduzido, só aparece.
           animate={{
             pathLength: selecionada || reduzido ? 1 : 0,
             opacity: selecionada ? 1 : 0,
@@ -78,21 +72,16 @@ type OpcaoLinhaProps = {
   grupo: GrupoOpcao
   item: ItemOpcao
   selecionada: boolean
-  /** Grupo obrigatório que ficou sem escolha ao tentar adicionar. */
   invalida: boolean
   aoClicar: (evento: MouseEvent<HTMLLabelElement>) => void
 }
 
-/**
- * Linha de escolha, sem cartão: as opções se separam por um fio, como a lista da vitrine.
- * A escolha aparece no rádio e no anel na cor da loja; o toque escurece a linha um instante.
- */
 const CARTAO =
   "w-full has-[>[data-slot=field]]:rounded-none has-[>[data-slot=field]]:border-0 has-[>[data-slot=field]]:border-b has-[>[data-slot=field]]:border-border/70 has-data-checked:bg-transparent dark:has-data-checked:bg-transparent has-[>[data-slot=field]]:has-[:focus-visible]:ring-inset transition-[background-color] duration-150 ease-saida active:bg-muted/70"
 
-/** Cartão de escolha do shadcn (FieldLabel + RadioGroupItem), com a miniatura desenhada. */
 export function OpcaoLinha({ grupo, item, selecionada, invalida, aoClicar }: OpcaoLinhaProps) {
   const id = `opcao-${grupo.id}-${item.id}`
+  const todasGratis = grupo.itens.every(({ extra }) => extra === 0)
 
   return (
     <FieldLabel
@@ -121,7 +110,7 @@ export function OpcaoLinha({ grupo, item, selecionada, invalida, aoClicar }: Opc
             selecionada ? "font-medium text-foreground" : "text-muted-foreground",
           )}
         >
-          {item.extra > 0 ? `+ ${emReais(item.extra)}` : "Incluso"}
+          {item.extra > 0 ? `+ ${emReais(item.extra)}` : todasGratis ? null : "Incluso"}
         </span>
         <RadioGroupItem
           value={item.id}
@@ -140,14 +129,11 @@ type OpcaoCaixaProps = {
   grupo: GrupoOpcao
   item: ItemOpcao
   marcada: boolean
-  /** O grupo chegou ao máximo e esta não está marcada. */
   desligada: boolean
-  /** Fica grátis se for marcada agora (ainda dentro do "grátis até"). */
   gratis: boolean
   aoAlternar: () => void
 }
 
-/** Opção de grupo com várias escolhas (adicionais, gelos do combo): caixa de marcar. */
 export function OpcaoCaixa({
   grupo,
   item,
@@ -157,6 +143,7 @@ export function OpcaoCaixa({
   aoAlternar,
 }: OpcaoCaixaProps) {
   const id = `opcao-${grupo.id}-${item.id}`
+  const todasGratis = grupo.itens.every(({ extra }) => extra === 0)
   return (
     <FieldLabel
       htmlFor={id}
@@ -187,7 +174,7 @@ export function OpcaoCaixa({
             marcada ? "font-medium text-foreground" : "text-muted-foreground",
           )}
         >
-          {item.extra > 0 && !gratis ? `+ ${emReais(item.extra)}` : "Grátis"}
+          {item.extra > 0 && !gratis ? `+ ${emReais(item.extra)}` : todasGratis ? null : "Grátis"}
         </span>
         <Checkbox
           id={id}

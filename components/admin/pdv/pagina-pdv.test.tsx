@@ -277,6 +277,14 @@ describe("PaginaPdv", () => {
     expect(await screen.findByRole("row", { name: new RegExp(`${numero}`) })).toBeInTheDocument()
   })
 
+  test("a venda concluída usa o interruptor do painel", async () => {
+    await abrir()
+    expect(caixa().getByRole("switch", { name: "Venda concluída no balcão" })).toHaveAttribute(
+      "data-slot",
+      "interruptor",
+    )
+  })
+
   test("venda não concluída vai para a fila", async () => {
     const usuario = await abrir()
     const { simples } = await produtos()

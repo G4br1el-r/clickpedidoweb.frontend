@@ -34,7 +34,6 @@ const pesado = (id: number, totalEstimado: number, diferenca: number, pesoReal: 
 const PEDIDOS = [
   pesado(1, 100, 4, 1040),
   pesado(2, 100, -2, 980),
-  // Esperando a balança para fechar o valor.
   pedidoDeTeste(3, DIA, 75, {
     status: "recebido",
     pagamento: "pagar-apos-pesagem",

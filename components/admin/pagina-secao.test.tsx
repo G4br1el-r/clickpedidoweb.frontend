@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import { useEquipe } from "@/lib/acesso/equipe"
 import { useConfig } from "@/lib/admin/config"
+import { useUsuarioAtual } from "@/lib/admin/usuario-atual"
 import { PaginaSecao, VisaoGeral } from "./pagina-secao"
 import { usePrevia } from "./previa/estado"
 
@@ -21,6 +23,41 @@ function renderizar(conteudo: React.ReactNode) {
 beforeEach(() => {
   useConfig.setState({ ...useConfig.getInitialState(), hidratada: true }, true)
   usePrevia.setState(usePrevia.getInitialState(), true)
+  useEquipe.setState(useEquipe.getInitialState(), true)
+  useUsuarioAtual.setState(useUsuarioAtual.getInitialState(), true)
+})
+
+describe("Configurações com permissões", () => {
+  beforeEach(() => {
+    useUsuarioAtual.setState({ funcionarioId: "pizzaria-caixa" })
+  })
+
+  test("a seção sem permissão mostra o aviso de sem acesso", () => {
+    renderizar(<PaginaSecao id="identidade" />)
+
+    expect(screen.getByText("Sem acesso a Identidade")).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Nome da loja" })).not.toBeInTheDocument()
+  })
+
+  test("a lista de todas as opções só traz as seções liberadas", () => {
+    const equipe = useEquipe.getState()
+    useEquipe.setState({
+      roles: equipe.roles.map((role) =>
+        role.id === "caixa" ? { ...role, permissoes: { "config:cores": ["ver"] } } : role,
+      ),
+    })
+    renderizar(<VisaoGeral />)
+
+    expect(screen.getByRole("link", { name: /Cores e botões/ })).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: /Identidade/ })).not.toBeInTheDocument()
+  })
+
+  test("o Dono vê todas", () => {
+    useUsuarioAtual.setState({ funcionarioId: null })
+    renderizar(<VisaoGeral />)
+
+    expect(screen.getByRole("link", { name: /Identidade/ })).toBeInTheDocument()
+  })
 })
 
 describe("VisaoGeral (Todas as opções)", () => {

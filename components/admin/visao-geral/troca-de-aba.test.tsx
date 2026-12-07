@@ -39,7 +39,6 @@ describe("TrocaDeAba", () => {
 
 describe("TrocaDeAba com etapas", () => {
   test("as seções da aba nova sobem em sequência depois da troca", () => {
-    // A entrada é do CSS: as seções já estão no documento e levam a classe que as faz subir.
     const aba = (nome: string) => (
       <TrocaDeAba chave={nome}>
         <Etapa como="section">Seção A de {nome}</Etapa>
@@ -57,7 +56,6 @@ describe("TrocaDeAba sem esperar a saída", () => {
   test("a aba nova está na tela no mesmo instante e a antiga já saiu", () => {
     const { rerender } = render(conteudo("resumo"))
     rerender(conteudo("vendas"))
-    // Esperar a saída da antiga prendia a aba nova quando o relógio da página estava parado.
     expect(screen.getByText("Conteúdo de vendas")).toBeInTheDocument()
     expect(screen.queryByText("Conteúdo de resumo")).not.toBeInTheDocument()
   })

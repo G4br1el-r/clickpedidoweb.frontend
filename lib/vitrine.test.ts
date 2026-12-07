@@ -167,3 +167,13 @@ describe("vitrineDoCatalogo", () => {
     })
   })
 })
+
+describe("vitrine do açougue", () => {
+  test("as categorias escritas em caixa alta no painel aparecem em título", async () => {
+    const { vitrineAcougue } = await import("./mock/vitrines")
+    const nomes = vitrineAcougue.categorias.map(({ nome }) => nome)
+    expect(nomes).toContain("Bovinos")
+    expect(nomes).toContain("Suínos & Linguiças")
+    expect(nomes.some((nome) => nome === nome.toUpperCase())).toBe(false)
+  })
+})

@@ -1,77 +1,75 @@
 "use client"
 
-import {
-  type QueryClient,
-  type QueryKey,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query"
-import { useSegmentoAtual } from "../segmento-atual"
-import type { SegmentoPainelId } from "../segmentos-painel"
-import { chaves, servidorDo } from "./consultas"
+import { type QueryClient, type QueryKey, useMutation, useQueryClient } from "@tanstack/react-query"
+import type { FilialId } from "@/lib/filiais/tipos"
+import { chaves } from "./consultas"
+import { useListaEmEscopo, useResolverFilialDeEscrita } from "./escopo"
 import type { Servidor } from "./servidor"
+import { servidorDa } from "./servidores"
 import type { Bairro, ConfigLoja, Motoboy } from "./tipos"
 
-const useSegmento = () => useSegmentoAtual((estado) => estado.segmento)
-
 export function useBairros() {
-  const segmento = useSegmento()
-  return useQuery({
-    queryKey: [...chaves.tudo(segmento), "bairros"],
-    queryFn: () => servidorDo(segmento).bairros.listar(),
+  return useListaEmEscopo({
+    chave: (filialId) => [...chaves.tudo(filialId), "bairros"],
+    ler: (servidor) => servidor.bairros.listar(),
   })
 }
 
-/**
- * Mudança no cadastro: com previsão, a lista muda na hora e volta se o servidor recusar;
- * `aoSucesso` guarda a resposta onde a tela lê; no fim, tudo do segmento confere com o
- * servidor.
- */
 function useCadastro<A, R, T = unknown>(
   acao: (servidor: Servidor, argumentos: A) => Promise<R>,
   {
     previsao,
     aoSucesso,
+    filialId,
   }: {
     previsao?: {
-      lista: (segmento: SegmentoPainelId) => QueryKey
+      lista: (filialId: FilialId) => QueryKey
       mudar: (lista: T[], argumentos: A) => T[]
     }
-    aoSucesso?: (cliente: QueryClient, segmento: SegmentoPainelId, resultado: R) => void
+    aoSucesso?: (cliente: QueryClient, filialId: FilialId, resultado: R) => void
+    filialId?: FilialId
   } = {},
 ) {
-  const segmento = useSegmento()
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
   return useMutation({
-    mutationFn: (argumentos: A) => acao(servidorDo(segmento), argumentos),
+    mutationFn: (argumentos: A) => acao(servidorDa(resolver(filialId)), argumentos),
     onMutate: async (argumentos) => {
-      if (!previsao) return undefined
-      const chave = previsao.lista(segmento)
+      const filial = resolver(filialId)
+      if (!previsao) return { filialId: filial.id, chave: undefined, anterior: undefined }
+      const chave = previsao.lista(filial.id)
       await cliente.cancelQueries({ queryKey: chave })
       const anterior = cliente.getQueryData<T[]>(chave)
       if (anterior) cliente.setQueryData(chave, previsao.mudar(anterior, argumentos))
-      return { chave, anterior }
+      return { filialId: filial.id, chave, anterior }
     },
     onError: (_erro, _argumentos, contexto) => {
-      if (contexto?.anterior) cliente.setQueryData(contexto.chave, contexto.anterior)
+      if (contexto?.chave && contexto.anterior) {
+        cliente.setQueryData(contexto.chave, contexto.anterior)
+      }
     },
-    onSuccess: (resultado) => aoSucesso?.(cliente, segmento, resultado),
-    onSettled: () => cliente.invalidateQueries({ queryKey: chaves.tudo(segmento) }),
+    onSuccess: (resultado, _argumentos, contexto) =>
+      contexto ? aoSucesso?.(cliente, contexto.filialId, resultado) : undefined,
+    onSettled: (_resultado, _erro, _argumentos, contexto) =>
+      contexto
+        ? cliente.invalidateQueries({ queryKey: chaves.tudo(contexto.filialId) })
+        : undefined,
   })
 }
 
-/** A configuração volta inteira: atualiza na hora quem lê a loja. */
-const guardarLoja = (cliente: QueryClient, segmento: SegmentoPainelId, loja: ConfigLoja) =>
-  cliente.setQueryData(chaves.loja(segmento), loja)
+const guardarLoja = (cliente: QueryClient, filialId: FilialId, loja: ConfigLoja) =>
+  cliente.setQueryData(chaves.loja(filialId), loja)
 
-const listaDeMotoboys = (segmento: SegmentoPainelId) => ["admin", segmento, "motoboys"] as const
+const listaDeMotoboys = (filialId: FilialId) => ["admin", filialId, "motoboys"] as const
 
-export const useSalvarMotoboy = () =>
-  useCadastro((servidor, motoboy: Omit<Motoboy, "id"> & { id?: string }) =>
-    servidor.motoboys.salvar(motoboy),
+export const useSalvarMotoboy = (filialId?: FilialId) =>
+  useCadastro(
+    (servidor, motoboy: Omit<Motoboy, "id"> & { id?: string }) => servidor.motoboys.salvar(motoboy),
+    {
+      filialId,
+    },
   )
-export const useAlternarMotoboy = () =>
+export const useAlternarMotoboy = (filialId?: FilialId) =>
   useCadastro<string, Motoboy, Motoboy>((servidor, id) => servidor.motoboys.alternar(id), {
     previsao: {
       lista: listaDeMotoboys,
@@ -80,29 +78,36 @@ export const useAlternarMotoboy = () =>
           motoboy.id === id ? { ...motoboy, ativo: !motoboy.ativo } : motoboy,
         ),
     },
+    filialId,
   })
-export const useExcluirMotoboy = () =>
-  useCadastro((servidor, id: string) => servidor.motoboys.excluir(id))
+export const useExcluirMotoboy = (filialId?: FilialId) =>
+  useCadastro((servidor, id: string) => servidor.motoboys.excluir(id), { filialId })
 
-export const useSalvarBairro = () =>
-  useCadastro((servidor, bairro: Omit<Bairro, "id"> & { id?: string }) =>
-    servidor.bairros.salvar(bairro),
+export const useSalvarBairro = (filialId?: FilialId) =>
+  useCadastro(
+    (servidor, bairro: Omit<Bairro, "id"> & { id?: string }) => servidor.bairros.salvar(bairro),
+    {
+      filialId,
+    },
   )
-export const useMudarBairros = () =>
+export const useMudarBairros = (filialId?: FilialId) =>
   useCadastro(
     (servidor, { ids, mudanca }: { ids: string[]; mudanca: { taxa?: number; ativo?: boolean } }) =>
       servidor.bairros.mudarVarios(ids, mudanca),
+    { filialId },
   )
-export const useExcluirBairro = () =>
-  useCadastro((servidor, id: string) => servidor.bairros.excluir(id))
+export const useExcluirBairro = (filialId?: FilialId) =>
+  useCadastro((servidor, id: string) => servidor.bairros.excluir(id), { filialId })
 
-export const useSalvarLoja = () =>
+export const useSalvarLoja = (filialId?: FilialId) =>
   useCadastro((servidor, loja: ConfigLoja) => servidor.salvarLoja(loja), {
     aoSucesso: guardarLoja,
+    filialId,
   })
-export const useConectarPagamento = () =>
+export const useConectarPagamento = (filialId?: FilialId) =>
   useCadastro((servidor, conectado: boolean) => servidor.conectarPagamentoOnline(conectado), {
     aoSucesso: guardarLoja,
+    filialId,
   })
-export const useMarcarImpresso = () =>
-  useCadastro((servidor, id: number) => servidor.pedidos.marcarImpresso(id))
+export const useMarcarImpresso = (filialId?: FilialId) =>
+  useCadastro((servidor, id: number) => servidor.pedidos.marcarImpresso(id), { filialId })

@@ -6,8 +6,9 @@ import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 
 import Image from "next/image"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { type FieldErrors, FormProvider, useForm, useWatch } from "react-hook-form"
+import { toast } from "sonner"
 import { AlternarTema } from "@/components/alternar-tema"
 import { Dica } from "@/components/dica"
 import { registroSegmentos } from "@/components/segmentos/registro"
@@ -15,16 +16,27 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { duracaoDaSacola } from "@/lib/agendar"
 import {
+  aplicarRascunho,
   CAMPOS_DO_PASSO,
+  contarCamposComErro,
+  contarErrosDoPasso,
   type DadosCheckout,
   dadosDoPedido,
   dadosParaLembrar,
+  entregaPendente,
   esquemaCheckout,
+  lerRascunho,
+  limparRascunho,
+  parametroDoPasso,
+  passoDoParametro,
+  primeiroPassoComErro,
+  salvarRascunho,
   taxaDaEntrega,
+  totalEhEstimado,
   valoresIniciais,
 } from "@/lib/checkout"
 import { receitaDaSacola } from "@/lib/farmacia"
-import { emReais } from "@/lib/formato"
+import { emReais, plural } from "@/lib/formato"
 import { vibrar } from "@/lib/haptico"
 import { useLoja } from "@/lib/loja-atual"
 import { calcularSubtotal, type DadosLembrados, faltaParaMinimo, useSacola } from "@/lib/sacola"
@@ -41,11 +53,16 @@ import { PassoRevisao } from "./passo-revisao"
 import { PASSOS, type PassoId, Passos } from "./passos"
 import { ResumoCompacto, ResumoLateral } from "./resumo-pedido"
 
+const ID_TOAST_CORRIJA = "corrija"
+const PARAMETRO_DO_PASSO = "passo"
+const ATRASO_FOCO_TITULO_MS = 260
+const ULTIMO_PASSO = PASSOS.length - 1
+
 function Cabecalho() {
   const lojaEscolhida = useLoja()
   return (
     <header className="sticky top-0 z-30 border-b border-border/70 bg-background">
-      <div className="mx-auto flex h-16 w-full max-w-[1120px] items-center gap-2 px-2 md:px-6">
+      <div className="mx-auto flex h-16 w-full max-w-(--coluna-vitrine) items-center gap-2 px-2 md:px-6">
         <Dica texto="Voltar ao cardápio">
           <Button asChild variant="ghost" size="toque" className="rounded-full">
             <Link href="/" aria-label="Voltar ao cardápio">
@@ -57,10 +74,13 @@ function Cabecalho() {
           <h1 className="truncate text-[17px] leading-tight font-semibold tracking-[-0.015em] md:text-lg">
             Finalizar pedido
           </h1>
-          <p className="truncate text-[13px] text-muted-foreground">{lojaEscolhida.nome}</p>
+          <p className="truncate text-[13px] text-muted-foreground">
+            {lojaEscolhida.nome}
+            {!lojaEscolhida.status.aberta && " · Fechada agora"}
+          </p>
         </div>
         <AlternarTema />
-        <span className="relative mr-2 size-9 shrink-0 overflow-hidden rounded-full bg-white ring-1 ring-border/70">
+        <span className="relative mr-2 size-9 shrink-0 overflow-hidden rounded-full bg-muted ring-1 ring-border/70">
           <Image src={lojaEscolhida.logo} alt="" fill sizes="36px" />
         </span>
       </div>
@@ -68,7 +88,21 @@ function Cabecalho() {
   )
 }
 
-/** Enquanto a sacola é lida do aparelho: o carregador do nicho e a frase do ofício. */
+function AvisoLojaFechada() {
+  const { status } = useLoja()
+  if (status.aberta) return null
+  return (
+    <p
+      role="status"
+      aria-label="Loja fechada"
+      className="rounded-xl bg-destructive/10 px-3.5 py-3 text-sm text-destructive"
+    >
+      A loja está fechada agora. Você pode preencher o pedido, mas só dá para enviar quando
+      abrirmos.
+    </p>
+  )
+}
+
 function Esperando() {
   const { segmento } = useLoja()
   const { Carregador } = registroSegmentos[segmento]
@@ -118,19 +152,21 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
   const [alcancado, setAlcancado] = useState(0)
   const [direcao, setDirecao] = useState(1)
   const [enviando, setEnviando] = useState(false)
-  // Os itens são guardados no envio: a sacola esvazia ao final, mas a arte do envio não muda.
   const [itensEnviados, setItensEnviados] = useState<typeof itens>([])
-  // Farmácia: a foto da receita, quando a sacola tem remédio de tarja vermelha.
   const exigida = receitaDaSacola(itens)
   const [receita, setReceita] = useState<ReceitaAnexada | null>(null)
   const [semReceita, setSemReceita] = useState(false)
+  const passoAtual = useRef(0)
+  const alcancadoAtual = useRef(0)
+  const pilha = useRef<number[]>([0])
+  const [voltouParaRevisar, setVoltouParaRevisar] = useState(false)
 
   const formulario = useForm<DadosCheckout>({
     resolver: zodResolver(esquemaCheckout),
-    defaultValues: valoresIniciais(lembrados),
+    defaultValues: aplicarRascunho(valoresIniciais(lembrados), lerRascunho(lojaEscolhida.id)),
     mode: "onTouched",
   })
-  const { control, trigger, setValue, handleSubmit } = formulario
+  const { control, trigger, setValue, handleSubmit, getValues, watch } = formulario
   const tipo = useWatch({ control, name: "tipo" })
   const bairro = useWatch({ control, name: "bairro" })
 
@@ -138,63 +174,144 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
   const retirada = tipo === "retirada"
   const taxa = taxaDaEntrega(tipo, bairro)
   const total = subtotal + (taxa ?? 0)
-  const ultimo = passo === PASSOS.length - 1
+  const ultimo = passo === ULTIMO_PASSO
+  const fechada = !lojaEscolhida.status.aberta
+  const semTaxa = entregaPendente(tipo, taxa)
+  const estimado = totalEhEstimado(itens)
+  const voltandoParaRevisar = voltouParaRevisar && alcancado === ULTIMO_PASSO && !ultimo
 
-  // O troco é conferido contra o total do momento.
   useEffect(() => {
     setValue("total", total)
   }, [total, setValue])
 
-  // A cada troca de passo, o título recebe o foco e a tela volta para o começo do passo.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: o efeito existe para rodar a cada troca de passo.
   useEffect(() => {
+    const assinatura = watch((valores) => salvarRascunho(lojaEscolhida.id, valores))
+    return () => assinatura.unsubscribe()
+  }, [watch, lojaEscolhida.id])
+
+  useEffect(() => {
+    passoAtual.current = passo
     const titulo = refConteudo.current?.querySelector<HTMLElement>("[data-titulo-passo]")
     if (!titulo) return
-    const espera = setTimeout(() => titulo.focus({ preventScroll: true }), 260)
-    const reduzido = window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    if (window.scrollY > 0) window.scrollTo({ top: 0, behavior: reduzido ? "auto" : "smooth" })
+    const espera = setTimeout(() => titulo.focus({ preventScroll: true }), ATRASO_FOCO_TITULO_MS)
+    const reduzidoNoSistema = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    if (window.scrollY > 0) {
+      window.scrollTo({ top: 0, behavior: reduzidoNoSistema ? "auto" : "smooth" })
+    }
     return () => clearTimeout(espera)
   }, [passo])
 
-  function irPara(indice: number) {
-    if (indice === passo || indice > alcancado) return
-    setDirecao(indice > passo ? 1 : -1)
+  useEffect(() => {
+    alcancadoAtual.current = alcancado
+  }, [alcancado])
+
+  useEffect(() => {
+    if (ultimo) setVoltouParaRevisar(false)
+  }, [ultimo])
+
+  const aoVoltarDoNavegador = useCallback(() => {
+    const parametro = new URLSearchParams(window.location.search).get(PARAMETRO_DO_PASSO)
+    const destino = passoDoParametro(parametro, alcancadoAtual.current)
+    const posicao = pilha.current.lastIndexOf(destino)
+    pilha.current = posicao >= 0 ? pilha.current.slice(0, posicao + 1) : [destino]
+    setDirecao(destino > passoAtual.current ? 1 : -1)
+    setPasso(destino)
+  }, [])
+
+  useEffect(() => {
+    const url = new URL(window.location.href)
+    if (url.searchParams.has(PARAMETRO_DO_PASSO)) {
+      url.searchParams.delete(PARAMETRO_DO_PASSO)
+      window.history.replaceState(null, "", `${url.pathname}${url.search}`)
+    }
+    window.addEventListener("popstate", aoVoltarDoNavegador)
+    return () => window.removeEventListener("popstate", aoVoltarDoNavegador)
+  }, [aoVoltarDoNavegador])
+
+  function mudarPasso(indice: number) {
+    if (indice === passoAtual.current) return
+    setDirecao(indice > passoAtual.current ? 1 : -1)
+    const posicao = pilha.current.lastIndexOf(indice)
+    if (posicao >= 0 && posicao < pilha.current.length - 1) {
+      window.history.go(posicao - (pilha.current.length - 1))
+      return
+    }
+    pilha.current = [...pilha.current, indice]
+    window.history.pushState(null, "", `?${PARAMETRO_DO_PASSO}=${parametroDoPasso(indice)}`)
     setPasso(indice)
   }
 
-  function irParaId(id: PassoId) {
-    irPara(PASSOS.findIndex((item) => item.id === id))
+  function irPara(indice: number) {
+    if (indice === passo || indice > alcancado) return
+    mudarPasso(indice)
   }
 
-  function avisarErro() {
+  function irParaId(id: PassoId) {
+    const indice = PASSOS.findIndex((item) => item.id === id)
+    setVoltouParaRevisar(true)
+    irPara(indice)
+  }
+
+  function avisarErro(quantidade?: number) {
     vibrar(20)
     void tremor.start(retornoDeErro(reduzido))
+    if (quantidade)
+      toast.error(`Corrija ${plural(quantidade, "campo", "campos")}`, { id: ID_TOAST_CORRIJA })
   }
 
   async function avancar() {
     const campos = CAMPOS_DO_PASSO[PASSOS[passo].id]
     const valido = await trigger(campos, { shouldFocus: true })
     if (!valido) {
-      avisarErro()
+      avisarErro(contarErrosDoPasso(getValues(), PASSOS[passo].id))
       return
     }
+    toast.dismiss(ID_TOAST_CORRIJA)
     vibrar()
-    const proximo = passo + 1
-    setDirecao(1)
-    setPasso(proximo)
+    const proximo = voltandoParaRevisar ? ULTIMO_PASSO : passo + 1
     setAlcancado((atual) => Math.max(atual, proximo))
+    alcancadoAtual.current = Math.max(alcancadoAtual.current, proximo)
+    mudarPasso(proximo)
+  }
+
+  async function usarMeusDados() {
+    const faltando = primeiroPassoComErro(getValues())
+    if (faltando === null) {
+      setAlcancado(ULTIMO_PASSO)
+      alcancadoAtual.current = ULTIMO_PASSO
+      mudarPasso(ULTIMO_PASSO)
+      toast.success("Dados do último pedido conferidos", { id: "dados-lembrados" })
+      return
+    }
+    const indice = PASSOS.findIndex(({ id }) => id === faltando)
+    setAlcancado((atual) => Math.max(atual, indice))
+    alcancadoAtual.current = Math.max(alcancadoAtual.current, indice)
+    mudarPasso(indice)
+    await trigger(CAMPOS_DO_PASSO[faltando])
+    toast.info("Falta confirmar este passo", { id: "dados-lembrados" })
+  }
+
+  function mudarReceita(nova: ReceitaAnexada | null) {
+    setReceita(nova)
+    if (nova) {
+      setSemReceita(false)
+      toast.success("Receita anexada", { id: "receita" })
+    } else {
+      toast("Receita removida", { id: "receita" })
+    }
   }
 
   function enviar(dados: DadosCheckout) {
-    // Um toque a mais durante o envio não manda o pedido duas vezes.
     if (enviando) return
-    if (!lojaEscolhida.status.aberta) {
+    if (fechada) {
       avisarErro()
+      toast.error("A loja está fechada agora", { id: "loja-fechada" })
       return
     }
     if (exigida && !receita) {
       setSemReceita(true)
       avisarErro()
+      toast.error("Anexe a foto da receita para enviar", { id: "receita" })
       return
     }
     vibrar()
@@ -214,26 +331,24 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
         },
         dadosParaLembrar(dados),
       )
+      limparRascunho(lojaEscolhida.id)
+      toast.success("Pedido enviado", { id: "pedido-enviado", duration: AVISO_PEDIDO_ENVIADO_MS })
       router.push("/pedido")
     }, DURACAO_ENVIO_MS)
   }
 
-  /** Algum erro em outro passo: volta direto para ele. */
   function aoFalhar(erros: FieldErrors<DadosCheckout>) {
     const indice = PASSOS.findIndex(({ id }) => CAMPOS_DO_PASSO[id].some((campo) => campo in erros))
-    if (indice >= 0 && indice !== passo) {
-      setDirecao(-1)
-      setPasso(indice)
-    }
-    avisarErro()
+    if (indice >= 0 && indice !== passo) mudarPasso(indice)
+    avisarErro(contarCamposComErro(erros))
   }
 
-  const valores = { itens, subtotal, taxa, total, retirada }
+  const valores = { itens, subtotal, taxa, total, retirada, estimado }
   const variantes = variantesDoPasso(reduzido)
 
   return (
     <FormProvider {...formulario}>
-      <div className="mx-auto w-full max-w-[1120px] px-4 pt-5 pb-36 md:px-6 md:pt-10 md:pb-16 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
+      <div className="mx-auto w-full max-w-(--coluna-vitrine) px-4 pt-5 pb-36 md:px-6 md:pt-10 md:pb-16 lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-16">
         <div className="flex min-w-0 flex-col gap-5 md:gap-8">
           <Passos
             atual={passo}
@@ -241,6 +356,7 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
             aoIr={irPara}
             rotulos={lojaEscolhida.segmento === "salao" ? { entrega: "Horário" } : undefined}
           />
+          <AvisoLojaFechada />
           <ResumoCompacto {...valores} />
 
           <form
@@ -253,8 +369,6 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
             }}
             className="relative"
           >
-            {/* `overflow-x-clip` corta o deslize entre passos sem impedir as ações de grudarem embaixo;
-                a margem negativa deixa o anel de foco dos campos inteiro. */}
             <div ref={refConteudo} className="relative -mx-2 overflow-x-clip px-2 pb-2">
               <AnimatePresence mode="wait" initial={false} custom={direcao}>
                 <motion.div
@@ -265,28 +379,43 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
                   animate="parado"
                   exit="sair"
                 >
-                  {PASSOS[passo].id === "dados" && <PassoDados lembrado={Boolean(lembrados)} />}
+                  {PASSOS[passo].id === "dados" && (
+                    <div className="flex flex-col gap-7">
+                      <PassoDados lembrado={Boolean(lembrados)} aoUsarMeusDados={usarMeusDados} />
+                      {exigida && (
+                        <AnexarReceita
+                          exigida={exigida}
+                          receita={receita}
+                          aoMudar={mudarReceita}
+                          invalida={semReceita}
+                          tipo={tipo}
+                        />
+                      )}
+                    </div>
+                  )}
                   {PASSOS[passo].id === "entrega" &&
                     (lojaEscolhida.segmento === "salao" ? <PassoHorario /> : <PassoEntrega />)}
-                  {PASSOS[passo].id === "pagamento" && <PassoPagamento total={total} />}
+                  {PASSOS[passo].id === "pagamento" && (
+                    <PassoPagamento total={total} estimado={estimado} />
+                  )}
                   {PASSOS[passo].id === "revisao" && (
                     <div className="flex flex-col gap-7">
                       {exigida && (
                         <AnexarReceita
                           exigida={exigida}
                           receita={receita}
-                          aoMudar={setReceita}
+                          aoMudar={mudarReceita}
                           invalida={semReceita}
+                          tipo={tipo}
                         />
                       )}
-                      <PassoRevisao total={total} aoIr={irParaId} />
+                      <PassoRevisao total={total} estimado={estimado} aoIr={irParaId} />
                     </div>
                   )}
                 </motion.div>
               </AnimatePresence>
             </div>
 
-            {/* No tablet e no computador, as ações ficam no fim do passo, grudadas embaixo. */}
             <div className="sticky bottom-0 z-10 mt-8 hidden items-center justify-between gap-3 border-t border-border/70 bg-background py-4 md:flex">
               {passo > 0 ? (
                 <Button
@@ -307,6 +436,10 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
                   enviando={enviando}
                   total={total}
                   mostrarTotal
+                  fechada={fechada}
+                  entregaPendente={semTaxa}
+                  estimado={estimado}
+                  voltarARevisao={voltandoParaRevisar}
                   testId="acao-checkout"
                   className="min-w-64"
                 />
@@ -318,7 +451,6 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
         <ResumoLateral {...valores} />
       </div>
 
-      {/* No celular, a ação fica na área do polegar, sempre com o total. */}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border/70 bg-background px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
         <div className="mx-auto flex max-w-[640px] items-center gap-2.5">
           <AnimatePresence initial={false}>
@@ -352,6 +484,10 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
               enviando={enviando}
               total={total}
               mostrarTotal
+              fechada={fechada}
+              entregaPendente={semTaxa}
+              estimado={estimado}
+              voltarARevisao={voltandoParaRevisar}
               form="formulario-checkout"
               testId="acao-checkout-celular"
               className="w-full"
@@ -360,7 +496,6 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
         </div>
       </div>
 
-      {/* Envio temático de 5 segundos: cada nicho tem a sua arte, em quatro etapas. */}
       <AnimatePresence>
         {enviando && <CarregamentoEnvio key="envio" itens={itensEnviados} />}
       </AnimatePresence>
@@ -368,7 +503,8 @@ function FormularioCheckout({ lembrados }: { lembrados: DadosLembrados | null })
   )
 }
 
-/** Checkout em quatro passos curtos, com o pedido sempre à vista. */
+const AVISO_PEDIDO_ENVIADO_MS = 2500
+
 export function Finalizar() {
   const lojaEscolhida = useLoja()
   const hidratada = useSacola((estado) => estado.hidratada)
@@ -376,7 +512,6 @@ export function Finalizar() {
   const lembrados = useSacola((estado) => estado.dadosLembrados)
   const falta = faltaParaMinimo(subtotal, lojaEscolhida.pedidoMinimo)
   const pode = subtotal > 0 && falta === 0
-  // Depois de enviar, a sacola esvazia; a tela de envio não pode virar "sacola vazia".
   const [jaPodia, setJaPodia] = useState(false)
 
   useEffect(() => {

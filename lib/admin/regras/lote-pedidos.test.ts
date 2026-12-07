@@ -55,4 +55,13 @@ describe("alternarSelecao", () => {
     alternarSelecao(origem, 2)
     expect([...origem]).toEqual([1])
   })
+
+  it("serve também para chaves de texto das linhas consolidadas", () => {
+    const marcado = alternarSelecao(new Set<string>(), "pizzaria-centro:7")
+    expect([...alternarSelecao(marcado, "pizzaria-zona-sul:7")]).toEqual([
+      "pizzaria-centro:7",
+      "pizzaria-zona-sul:7",
+    ])
+    expect([...alternarSelecao(marcado, "pizzaria-centro:7")]).toEqual([])
+  })
 })

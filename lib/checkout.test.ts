@@ -1,22 +1,35 @@
 import { afterEach, describe, expect, test, vi } from "vitest"
 import {
   acharBairro,
+  aplicarRascunho,
+  avisoDaReceita,
   buscarCep,
+  contarCamposComErro,
+  contarErrosDoPasso,
   type DadosCheckout,
   dadosDoPedido,
   dadosParaLembrar,
+  entregaPendente,
   esquemaCheckout,
   formasDePagamento,
+  gravarObservacaoNoRascunho,
+  lerRascunho,
+  limparRascunho,
   montarEndereco,
+  parametroDoPasso,
+  passoDoParametro,
+  primeiroPassoComErro,
+  rotuloDaRetirada,
+  salvarRascunho,
   somenteDigitos,
   sugestoesDeTroco,
   taxaDaEntrega,
   taxaDoBairro,
+  textoDoTotal,
+  totalEhEstimado,
   valoresIniciais,
 } from "./checkout"
 import { useLojaAtual } from "./loja-atual"
-
-// Os bairros e taxas vêm do cliente atual (mock da Casa da Pizza).
 
 const CPF_VALIDO = "529.982.247-25"
 
@@ -43,7 +56,6 @@ function pedido(mudancas: Partial<DadosCheckout> = {}): DadosCheckout {
   }
 }
 
-/** Erros do esquema como { campo: mensagem }. */
 function errosDe(dados: DadosCheckout): Record<string, string> {
   const resultado = esquemaCheckout.safeParse(dados)
   if (resultado.success) return {}
@@ -448,5 +460,167 @@ describe("no salão", () => {
 
   test("nas outras lojas, o horário não é pedido", () => {
     expect(esquemaCheckout.safeParse({ ...dados(""), tipo: "retirada" }).success).toBe(true)
+  })
+})
+
+describe("totalEhEstimado", () => {
+  test("com item vendido por peso, o total é estimado", () => {
+    expect(totalEhEstimado([{ pesoGramas: 500 }, {}])).toBe(true)
+  })
+
+  test("sem item por peso, o total é exato", () => {
+    expect(totalEhEstimado([{}, { pesoGramas: undefined }])).toBe(false)
+  })
+})
+
+describe("textoDoTotal", () => {
+  test("estimado leva o rótulo e a frase da pesagem", () => {
+    expect(textoDoTotal(true)).toEqual({
+      rotulo: "Total estimado",
+      nota: "O valor final sai na pesagem.",
+    })
+  })
+
+  test("exato é só Total, sem nota", () => {
+    expect(textoDoTotal(false)).toEqual({ rotulo: "Total", nota: null })
+  })
+})
+
+describe("avisoDaReceita", () => {
+  test("entrega: o entregador recolhe a via", () => {
+    expect(avisoDaReceita("entrega")).toBe(
+      "Tenha a via original em mãos: o entregador recolhe na entrega.",
+    )
+  })
+
+  test("retirada: leve a via ao balcão", () => {
+    expect(avisoDaReceita("retirada")).toBe("Leve a via original da receita ao balcão.")
+  })
+})
+
+describe("rotuloDaRetirada", () => {
+  test("usa o nome da loja sem artigo", () => {
+    expect(rotuloDaRetirada("Sabor da Carne")).toBe("Retirar em Sabor da Carne")
+  })
+})
+
+describe("entregaPendente", () => {
+  test("entrega sem bairro escolhido ainda não tem taxa", () => {
+    expect(entregaPendente("entrega", null)).toBe(true)
+  })
+
+  test("retirada ou taxa conhecida não está pendente", () => {
+    expect(entregaPendente("retirada", 0)).toBe(false)
+    expect(entregaPendente("entrega", 8)).toBe(false)
+  })
+})
+
+describe("contarCamposComErro", () => {
+  test("conta os campos com erro", () => {
+    expect(contarCamposComErro({ nome: {}, cep: {} })).toBe(2)
+    expect(contarCamposComErro({})).toBe(0)
+  })
+})
+
+describe("rascunho do formulário", () => {
+  afterEach(() => sessionStorage.clear())
+
+  test("salva por loja e devolve o que foi salvo", () => {
+    salvarRascunho("casa-da-pizza", { nome: "Ana", whatsapp: "(12) 99876-5432" })
+    expect(lerRascunho("casa-da-pizza")).toEqual({ nome: "Ana", whatsapp: "(12) 99876-5432" })
+    expect(lerRascunho("adega-da-vila")).toBeNull()
+  })
+
+  test("gravar a observação da sacola preserva o que já estava no rascunho", () => {
+    salvarRascunho("casa-da-pizza", { nome: "Ana" })
+    gravarObservacaoNoRascunho("casa-da-pizza", "Tocar a campainha")
+    expect(lerRascunho("casa-da-pizza")).toEqual({ nome: "Ana", observacao: "Tocar a campainha" })
+  })
+
+  test("gravar a observação sem rascunho cria um só com ela", () => {
+    gravarObservacaoNoRascunho("casa-da-pizza", "Sem cebola")
+    expect(lerRascunho("casa-da-pizza")).toEqual({ observacao: "Sem cebola" })
+  })
+
+  test("limpar apaga o rascunho", () => {
+    salvarRascunho("casa-da-pizza", { nome: "Ana" })
+    limparRascunho("casa-da-pizza")
+    expect(lerRascunho("casa-da-pizza")).toBeNull()
+  })
+
+  test("não guarda o CPF", () => {
+    salvarRascunho("casa-da-pizza", { nome: "Ana", cpf: "529.982.247-25" })
+    expect(lerRascunho("casa-da-pizza")).toEqual({ nome: "Ana" })
+  })
+
+  test("ignora campos desconhecidos e valores que não são texto", () => {
+    sessionStorage.setItem(
+      "checkout-rascunho:casa-da-pizza",
+      JSON.stringify({ nome: "Ana", total: 99, intruso: "x", numero: 7 }),
+    )
+    expect(lerRascunho("casa-da-pizza")).toEqual({ nome: "Ana" })
+  })
+
+  test("conteúdo corrompido vira nulo", () => {
+    sessionStorage.setItem("checkout-rascunho:casa-da-pizza", "{quebrado")
+    expect(lerRascunho("casa-da-pizza")).toBeNull()
+  })
+})
+
+describe("passo na URL", () => {
+  test("lê o índice do parâmetro, limitado ao que a pessoa alcançou", () => {
+    expect(passoDoParametro("3", 3)).toBe(2)
+    expect(passoDoParametro("4", 1)).toBe(1)
+    expect(passoDoParametro(null, 3)).toBe(0)
+    expect(passoDoParametro("abc", 3)).toBe(0)
+  })
+
+  test("o parâmetro é o número do passo começando em 1", () => {
+    expect(parametroDoPasso(0)).toBe("1")
+    expect(parametroDoPasso(3)).toBe("4")
+  })
+})
+
+describe("primeiroPassoComErro", () => {
+  test("pedido completo não tem passo com erro", () => {
+    expect(primeiroPassoComErro(pedido())).toBeNull()
+  })
+
+  test("devolve o primeiro passo, na ordem, com campo inválido", () => {
+    expect(primeiroPassoComErro(pedido({ cpf: "" }))).toBe("pagamento")
+    expect(primeiroPassoComErro(pedido({ cpf: "", rua: "" }))).toBe("entrega")
+    expect(primeiroPassoComErro(pedido({ nome: "", cpf: "" }))).toBe("dados")
+  })
+})
+
+describe("aplicarRascunho", () => {
+  test("o rascunho vale sobre os valores iniciais", () => {
+    const base = valoresIniciais(null)
+    expect(aplicarRascunho(base, { nome: "Ana", tipo: "retirada" })).toMatchObject({
+      nome: "Ana",
+      tipo: "retirada",
+      cpf: "",
+    })
+  })
+
+  test("sem rascunho, devolve os valores iniciais", () => {
+    const base = valoresIniciais(null)
+    expect(aplicarRascunho(base, null)).toEqual(base)
+  })
+
+  test("tipo e pagamento fora da lista são ignorados", () => {
+    const base = valoresIniciais(null)
+    const resultado = aplicarRascunho(base, { tipo: "voando", pagamento: "fiado" })
+    expect(resultado.tipo).toBe("entrega")
+    expect(resultado.pagamento).toBe("pix")
+  })
+})
+
+describe("contarErrosDoPasso", () => {
+  test("conta só os campos inválidos do passo pedido", () => {
+    const dados = pedido({ nome: "", whatsapp: "", cpf: "" })
+    expect(contarErrosDoPasso(dados, "dados")).toBe(2)
+    expect(contarErrosDoPasso(dados, "pagamento")).toBe(1)
+    expect(contarErrosDoPasso(dados, "entrega")).toBe(0)
   })
 })

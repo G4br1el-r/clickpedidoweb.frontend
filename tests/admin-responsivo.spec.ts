@@ -24,6 +24,8 @@ const TELAS: Tela[] = [
   { rota: "/admin/motoboys", segmento: "pizzaria", titulo: "Motoboys" },
   { rota: "/admin/bairros", segmento: "pizzaria", titulo: "Bairros" },
   { rota: "/admin/loja", segmento: "pizzaria", titulo: "Loja" },
+  { rota: "/admin/filiais", segmento: "pizzaria", titulo: "Filiais" },
+  { rota: "/admin/equipe", segmento: "pizzaria", titulo: "Equipe e acessos" },
   { rota: "/admin/agendamentos", segmento: "salao", titulo: "Agendamentos" },
   { rota: "/admin/receitas", segmento: "farmacia", titulo: "Receitas" },
   { rota: "/admin/controlados", segmento: "farmacia", titulo: "Controlados" },

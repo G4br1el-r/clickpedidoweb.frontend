@@ -131,6 +131,21 @@ describe("faixasDoDia", () => {
   })
 })
 
+describe("faixasDoDia com chave própria", () => {
+  test("agendamentos de filiais diferentes com o mesmo id não se misturam", () => {
+    const doCentro = { ...marcado(1, no(14, 9), 60), filialId: "salao-centro" }
+    const doShopping = { ...marcado(1, no(14, 9), 60), filialId: "salao-shopping" }
+    const faixas = faixasDoDia(
+      [doCentro, doShopping],
+      (pedido) => `${pedido.filialId}:${pedido.id}`,
+    )
+    expect(Object.fromEntries(faixas)).toEqual({
+      "salao-centro:1": { faixa: 0, faixas: 2 },
+      "salao-shopping:1": { faixa: 1, faixas: 2 },
+    })
+  })
+})
+
 describe("resumoDaAgenda", () => {
   test("hoje, amanhã e os próximos 7 dias, pelo dia do atendimento e sem cancelados", () => {
     const comTotal = (pedido: Pedido, total: number) => ({ ...pedido, total })

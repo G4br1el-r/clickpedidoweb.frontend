@@ -3,7 +3,13 @@ import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { BaixarCsv, ProvedorDaAba } from "./exportar"
 
-afterEach(() => vi.restoreAllMocks())
+const aviso = vi.hoisted(() => ({ success: vi.fn() }))
+vi.mock("sonner", () => ({ toast: aviso }))
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  aviso.success.mockClear()
+})
 
 describe("BaixarCsv", () => {
   test("baixa a tabela em CSV com o nome da loja, da aba e do período", async () => {
@@ -44,7 +50,6 @@ describe("BaixarCsv", () => {
     expect(link.download).toBe("casa-da-pizza-entrega-2026-11-07-a-2026-11-13.csv")
     expect(link.href).toBe("blob:csv")
     expect(arquivo?.type).toBe("text/csv;charset=utf-8")
-    // O `text()` do Blob descarta o BOM: lê os bytes como estão.
     const bytes = await (arquivo as Blob).arrayBuffer()
     expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes)).toBe(
       "﻿Bairro;Faturamento\r\nCentro;727,00\r\n",
@@ -113,6 +118,35 @@ describe("BaixarCsv: confirmação", () => {
     expect(botao).toHaveTextContent("CSV")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  test("avisa com o nome do arquivo baixado e o botão tem largura fixa para não mexer", () => {
+    vi.stubGlobal("URL", { ...URL, createObjectURL: () => "blob:csv", revokeObjectURL: vi.fn() })
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {})
+    render(
+      <ProvedorDaAba
+        loja="Casa da Pizza"
+        aba="Vendas"
+        periodo={{ de: new Date(2026, 10, 7), ate: new Date(2026, 10, 13) }}
+      >
+        <BaixarCsv
+          tabela="Por dia"
+          colunas={[{ titulo: "Dia", valor: (linha: { dia: string }) => linha.dia }]}
+          linhas={[{ dia: "13/11" }]}
+        />
+      </ProvedorDaAba>,
+    )
+    const botao = screen.getByRole("button", { name: "Baixar CSV: Por dia" })
+    expect(botao).toHaveClass("min-w-24")
+
+    fireEvent.click(botao)
+
+    expect(aviso.success).toHaveBeenCalledWith(
+      "CSV baixado · casa-da-pizza-vendas-2026-11-07-a-2026-11-13.csv",
+    )
     vi.unstubAllGlobals()
   })
 })

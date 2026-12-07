@@ -4,6 +4,7 @@ import {
   buscarSegmento,
   ehSegmentoPainel,
   menuDo,
+  temAlgumModulo,
   temModulo,
   temRecurso,
   tituloDoModulo,
@@ -18,7 +19,7 @@ describe("menuDo", () => {
     expect(menu).toEqual([
       { grupo: "Operação", itens: ["Visão geral", "Agendamentos", "Fila de pedidos", "PDV"] },
       { grupo: "Gestão", itens: ["Pedidos", "Cardápio", "Categorias", "Estoque"] },
-      { grupo: "Loja", itens: ["Configurações da loja"] },
+      { grupo: "Loja", itens: ["Filiais", "Equipe e acessos", "Configurações da loja"] },
     ])
   })
 
@@ -118,7 +119,7 @@ describe("farmácia", () => {
       },
       { grupo: "Gestão", itens: ["Pedidos", "Produtos", "Categorias", "Estoque"] },
       { grupo: "Entrega", itens: ["Motoboys", "Bairros e taxas"] },
-      { grupo: "Loja", itens: ["Configurações da loja"] },
+      { grupo: "Loja", itens: ["Filiais", "Equipe e acessos", "Configurações da loja"] },
     ])
   })
 
@@ -146,5 +147,70 @@ describe("farmácia", () => {
     expect(temRecurso("farmacia", "medicamentos")).toBe(true)
     expect(temRecurso("farmacia", "precoBalcao")).toBe(true)
     expect(temRecurso("pizzaria", "medicamentos")).toBe(false)
+  })
+})
+
+describe("módulo Equipe e acessos", () => {
+  test("todo segmento tem o módulo, no grupo Loja, depois de Filiais", () => {
+    const todos = ["adega", "acougue", "pizzaria", "salao", "lanchonete", "farmacia"] as const
+    for (const segmento of todos) expect(temModulo(segmento, "equipe")).toBe(true)
+    expect(buscarModulo("equipe")).toMatchObject({
+      titulo: "Equipe e acessos",
+      href: "/admin/equipe",
+      grupo: "Loja",
+    })
+  })
+})
+
+describe("módulo Filiais", () => {
+  test("todo segmento tem o módulo Filiais, no grupo Loja", () => {
+    const todos = ["adega", "acougue", "pizzaria", "salao", "lanchonete", "farmacia"] as const
+    for (const segmento of todos) expect(temModulo(segmento, "filiais")).toBe(true)
+    expect(buscarModulo("filiais")).toMatchObject({
+      titulo: "Filiais",
+      href: "/admin/filiais",
+      grupo: "Loja",
+    })
+  })
+})
+
+describe("temAlgumModulo", () => {
+  test("vale se algum dos segmentos tem o módulo", () => {
+    expect(temAlgumModulo(["salao", "pizzaria"], "mesas")).toBe(true)
+    expect(temAlgumModulo(["salao", "lanchonete"], "pdv")).toBe(true)
+  })
+
+  test("não vale se nenhum tem", () => {
+    expect(temAlgumModulo(["salao", "lanchonete"], "controlados")).toBe(false)
+  })
+
+  test("sem segmentos, nenhum módulo", () => {
+    expect(temAlgumModulo([], "estoque")).toBe(false)
+  })
+})
+
+describe("menuDo com vários segmentos", () => {
+  const titulos = (segmentos: Parameters<typeof menuDo>[0]) =>
+    menuDo(segmentos).flatMap(({ itens }) => itens.map((item) => item.titulo))
+
+  test("junta os módulos dos segmentos, sem repetir", () => {
+    const juntos = titulos(["salao", "lanchonete"])
+
+    expect(juntos).toContain("Agendamentos")
+    expect(juntos).toContain("Mesas")
+    expect(juntos).toContain("PDV")
+    expect(juntos.filter((titulo) => titulo === "Visão geral")).toHaveLength(1)
+  })
+
+  test("um segmento só dá o mesmo menu de passar o segmento sozinho", () => {
+    expect(menuDo(["pizzaria"])).toEqual(menuDo("pizzaria"))
+  })
+
+  test("os nomes seguem o primeiro segmento da lista", () => {
+    const produtos = titulos(["farmacia", "pizzaria"])
+    const cardapio = titulos(["pizzaria", "farmacia"])
+
+    expect(produtos).toContain("Produtos")
+    expect(cardapio).toContain("Cardápio")
   })
 })

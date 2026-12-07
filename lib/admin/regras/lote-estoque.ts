@@ -1,3 +1,4 @@
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { plural } from "../../formato"
 import type { Produto } from "../dados/tipos"
 
@@ -63,4 +64,33 @@ export function textoDoPlanoDoMinimo({ alterar, iguais, semControle }: PlanoDoMi
   if (deFora.length === 0) return principal
   const fica = iguais.length + semControle.length === 1 ? "fica como está" : "ficam como estão"
   return `${principal} ${deFora.join(" e ")}: ${fica}.`
+}
+
+type ComFilialOpcional = { filialId?: string }
+
+export function filialDoLote(marcados: ComFilialOpcional[]): string | undefined {
+  return marcados[0]?.filialId
+}
+
+export function podeMarcarNoLote(produto: ComFilialOpcional, filialDoLote: string | undefined) {
+  return filialDoLote === undefined || produto.filialId === filialDoLote
+}
+
+export function linhasParaSelecionarTodas<T extends ComFilialOpcional>(
+  linhas: T[],
+  filialDoLote: string | undefined,
+): T[] {
+  const alvo = filialDoLote ?? linhas[0]?.filialId
+  return linhas.filter((linha) => linha.filialId === alvo)
+}
+
+export function selecaoDaFilial(
+  selecionados: ReadonlySet<string>,
+  produtos: Produto[],
+  filialId: string | undefined,
+): Set<string> {
+  const daFilial = new Set(
+    produtos.filter((produto) => produto.filialId === filialId).map(chaveDaLinha),
+  )
+  return new Set([...selecionados].filter((chave) => daFilial.has(chave)))
 }

@@ -21,6 +21,7 @@ import {
   type FormaPagamento,
   formasDePagamento,
   sugestoesDeTroco,
+  textoDoTotal,
 } from "@/lib/checkout"
 import { emReais } from "@/lib/formato"
 import { vibrar } from "@/lib/haptico"
@@ -29,7 +30,8 @@ import { cn } from "@/lib/utils"
 import { CabecalhoPasso } from "./cabecalho-passo"
 import { Campo, ESTILO_CAMPO } from "./campo"
 import { CartaoOpcao } from "./cartao-opcao"
-import { CURVA_SAIDA, CURVA_TELA } from "./movimento"
+import { CURVA_SAIDA } from "./movimento"
+import { Revelar } from "./revelar"
 
 const ICONES: Record<FormaPagamento, ReactNode> = {
   pix: <QrCodeIcon />,
@@ -48,7 +50,6 @@ function Aviso({ children }: { children: ReactNode }) {
   )
 }
 
-/** Chip de troco no ToggleGroup do shadcn: contorno em repouso, cor da marca quando escolhido. */
 const ESTILO_CHIP =
   "h-11 rounded-full border-border px-4 text-[15px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-saida active:scale-[0.97] data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
 
@@ -103,45 +104,35 @@ function BlocoTroco({ total }: { total: number }) {
         </ToggleGroupItem>
       </ToggleGroup>
 
-      <AnimatePresence initial={false}>
-        {outro && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0, transition: { duration: 0.16, ease: CURVA_TELA } }}
-            transition={{ duration: 0.26, ease: CURVA_TELA }}
-            className="-mx-1 overflow-hidden px-1 pt-1"
-          >
-            <Campo id="troco" rotulo="Troco para quanto?" erro={errors.troco?.message}>
-              <Controller
-                control={control}
-                name="troco"
-                render={({ field: { ref, onChange, value, ...campo } }) => (
-                  <NumericFormat
-                    {...campo}
-                    value={value ?? ""}
-                    getInputRef={ref}
-                    onValueChange={({ floatValue }) => onChange(floatValue ?? null)}
-                    customInput={Input}
-                    id="troco"
-                    inputMode="decimal"
-                    prefix="R$ "
-                    thousandSeparator="."
-                    decimalSeparator=","
-                    decimalScale={2}
-                    allowNegative={false}
-                    placeholder="R$ 0,00"
-                    autoFocus
-                    aria-invalid={Boolean(errors.troco)}
-                    aria-describedby={errors.troco ? "troco-erro" : undefined}
-                    className={cn(ESTILO_CAMPO, "max-w-60")}
-                  />
-                )}
+      <Revelar aberto={outro} className="-mx-1 px-1 pt-1">
+        <Campo id="troco" rotulo="Troco para quanto?" erro={errors.troco?.message}>
+          <Controller
+            control={control}
+            name="troco"
+            render={({ field: { ref, onChange, value, ...campo } }) => (
+              <NumericFormat
+                {...campo}
+                value={value ?? ""}
+                getInputRef={ref}
+                onValueChange={({ floatValue }) => onChange(floatValue ?? null)}
+                customInput={Input}
+                id="troco"
+                inputMode="decimal"
+                prefix="R$ "
+                thousandSeparator="."
+                decimalSeparator=","
+                decimalScale={2}
+                allowNegative={false}
+                placeholder="R$ 0,00"
+                autoFocus
+                aria-invalid={Boolean(errors.troco)}
+                aria-describedby={errors.troco ? "troco-erro" : undefined}
+                className={cn(ESTILO_CAMPO, "max-w-60")}
               />
-            </Campo>
-          </motion.div>
-        )}
-      </AnimatePresence>
+            )}
+          />
+        </Campo>
+      </Revelar>
 
       {!outro && errors.troco?.message && (
         <p className="text-sm text-destructive">{errors.troco.message}</p>
@@ -229,7 +220,8 @@ function Detalhe({
   )
 }
 
-export function PassoPagamento({ total }: { total: number }) {
+export function PassoPagamento({ total, estimado = false }: { total: number; estimado?: boolean }) {
+  const textoTotal = textoDoTotal(estimado)
   const { control } = useFormContext<DadosCheckout>()
   const tipo = useWatch({ control, name: "tipo" })
   const retirada = tipo === "retirada"
@@ -246,8 +238,9 @@ export function PassoPagamento({ total }: { total: number }) {
         titulo="Como você prefere pagar?"
         descricao={
           <>
-            Total do pedido:{" "}
+            {textoTotal.rotulo}:{" "}
             <strong className="font-semibold text-foreground tabular-nums">{emReais(total)}</strong>
+            {textoTotal.nota && <span className="block">{textoTotal.nota}</span>}
           </>
         }
       />
@@ -274,25 +267,11 @@ export function PassoPagamento({ total }: { total: number }) {
                       titulo={FORMAS_PAGAMENTO[forma].titulo}
                       detalhe={FORMAS_PAGAMENTO[forma].detalhe}
                     />
-                    <AnimatePresence initial={false}>
-                      {field.value === forma && (
-                        <motion.div
-                          initial={{ height: 0, opacity: 0 }}
-                          animate={{ height: "auto", opacity: 1 }}
-                          exit={{
-                            height: 0,
-                            opacity: 0,
-                            transition: { duration: 0.18, ease: CURVA_TELA },
-                          }}
-                          transition={{ duration: 0.28, ease: CURVA_TELA }}
-                          className="-mx-1 overflow-hidden px-1"
-                        >
-                          <div className="pt-4 pb-2 pl-1">
-                            <Detalhe forma={forma} total={total} retirada={retirada} />
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
+                    <Revelar aberto={field.value === forma} className="-mx-1 px-1">
+                      <div className="pt-4 pb-2 pl-1">
+                        <Detalhe forma={forma} total={total} retirada={retirada} />
+                      </div>
+                    </Revelar>
                   </div>
                 ))}
               </div>

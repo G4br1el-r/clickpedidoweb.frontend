@@ -36,7 +36,9 @@ import { Spinner } from "@/components/ui/spinner"
 import { OPCOES_PRO, PRECO_PRO_COMPLETO, useConfig, useSacolaAdmin } from "@/lib/admin/config"
 import { emReais } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { Cadeado, ComMotivoDeBloqueio } from "./acao-protegida"
 import { CURVA_SAIDA } from "./barra-acoes"
+import { useBloqueioDeConfig } from "./bloqueio-de-config"
 import { CLASSE_OPCAO, SeloPro } from "./campos"
 import { Traco } from "./traco"
 
@@ -105,6 +107,7 @@ export function SacolaAdmin() {
   const [etapa, setEtapa] = useState<Etapa>("sacola")
   const total = plano === "completo" ? PRECO_PRO_COMPLETO : subtotal
   const reduzir = useReducedMotion()
+  const { bloqueado, motivo } = useBloqueioDeConfig()
 
   // Sugere o Pro completo quando a sacola já passa de boa parte do preço dele.
   useEffect(() => {
@@ -249,18 +252,20 @@ export function SacolaAdmin() {
                           >
                             {porMes(item.preco)}
                           </span>
-                          <Dica texto="Tirar da sacola">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-sm"
-                              aria-label={`Tirar ${item.nome} da sacola`}
-                              onClick={() => removerDaSacola(item.chave)}
-                              disabled={etapa === "pagando"}
-                            >
-                              <Trash2Icon />
-                            </Button>
-                          </Dica>
+                          <ComMotivoDeBloqueio motivo={motivo}>
+                            <Dica texto="Tirar da sacola">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label={`Tirar ${item.nome} da sacola`}
+                                onClick={() => removerDaSacola(item.chave)}
+                                disabled={etapa === "pagando" || bloqueado}
+                              >
+                                {bloqueado ? <Cadeado /> : <Trash2Icon />}
+                              </Button>
+                            </Dica>
+                          </ComMotivoDeBloqueio>
                         </div>
                       </motion.li>
                     ))}
@@ -341,32 +346,40 @@ export function SacolaAdmin() {
                     </span>
                   </span>
                 </div>
-                <Button
-                  type="button"
-                  size="lg"
-                  onClick={pagar}
-                  disabled={etapa === "pagando"}
-                  data-testid="contratar"
-                  className="h-11 active:scale-[0.97]"
-                >
-                  {etapa === "pagando" ? (
-                    <>
-                      <Spinner data-icon="inline-start" />
-                      Processando pagamento
-                    </>
-                  ) : (
-                    "Contratar e aplicar no site"
-                  )}
-                </Button>
-                {paraAplicar && (
+                <ComMotivoDeBloqueio motivo={motivo}>
                   <Button
                     type="button"
-                    variant="ghost"
-                    onClick={aplicarSemPro}
-                    disabled={etapa === "pagando"}
+                    size="lg"
+                    onClick={pagar}
+                    disabled={etapa === "pagando" || bloqueado}
+                    data-testid="contratar"
+                    className="h-11 active:scale-[0.97]"
                   >
-                    Aplicar sem os recursos Pro
+                    {etapa === "pagando" ? (
+                      <>
+                        <Spinner data-icon="inline-start" />
+                        Processando pagamento
+                      </>
+                    ) : (
+                      <>
+                        {bloqueado && <Cadeado />}
+                        Contratar e aplicar no site
+                      </>
+                    )}
                   </Button>
+                </ComMotivoDeBloqueio>
+                {paraAplicar && (
+                  <ComMotivoDeBloqueio motivo={motivo}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      onClick={aplicarSemPro}
+                      disabled={etapa === "pagando" || bloqueado}
+                    >
+                      {bloqueado && <Cadeado />}
+                      Aplicar sem os recursos Pro
+                    </Button>
+                  </ComMotivoDeBloqueio>
                 )}
               </SheetFooter>
             </motion.div>

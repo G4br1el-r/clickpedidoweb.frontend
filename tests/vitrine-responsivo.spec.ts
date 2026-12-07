@@ -76,7 +76,13 @@ test.describe("vitrine: o cardápio de cada loja cabe e não corta botões", () 
 test.describe("vitrine: janelas e passos do pedido", () => {
   test("detalhes da loja", async ({ page }) => {
     await abrirCardapio(page)
-    await page.getByRole("button", { name: "A loja" }).first().click()
+    const botaoDaLoja = page.getByRole("button", { name: "A loja" })
+    if (await botaoDaLoja.first().isVisible()) {
+      await botaoDaLoja.first().click()
+    } else {
+      await page.getByRole("button", { name: "Mais opções" }).first().click()
+      await page.getByRole("menuitem", { name: "A loja" }).click()
+    }
     await expect(page.getByRole("dialog")).toBeVisible()
     await conferir(page)
   })

@@ -13,7 +13,7 @@ import { clientesDemo } from "@/lib/mock/admin/clientes"
 /** [nome, preço adicional, ordem, produto do cardápio (combos)] */
 type ItemSeed = readonly [nome: string, precoAdicional: number, ordem: number, produtoId?: string]
 
-type GrupoSeed = {
+export type GrupoSeed = {
   nome: string
   minimo: number
   maximo: number
@@ -23,7 +23,7 @@ type GrupoSeed = {
 }
 
 /** Monta os grupos do produto com ids estáveis: `grp-<produto>-<n>` e `opc-<produto>-<n>-<m>`. */
-function grupos(produto: string, ...seeds: GrupoSeed[]): GrupoOpcao[] {
+export function grupos(produto: string, ...seeds: GrupoSeed[]): GrupoOpcao[] {
   return seeds.map((g, i) => ({
     id: `grp-${produto}-${i + 1}`,
     nome: g.nome,
@@ -43,7 +43,7 @@ function grupos(produto: string, ...seeds: GrupoSeed[]): GrupoOpcao[] {
   }))
 }
 
-const pontoDaCarne: GrupoSeed = {
+export const pontoDaCarne: GrupoSeed = {
   nome: "Ponto da carne",
   minimo: 1,
   maximo: 1,
@@ -56,7 +56,7 @@ const pontoDaCarne: GrupoSeed = {
   ],
 }
 
-const adicionaisLanche: GrupoSeed = {
+export const adicionaisLanche: GrupoSeed = {
   nome: "Adicionais",
   minimo: 0,
   maximo: 5,
@@ -73,7 +73,7 @@ const adicionaisLanche: GrupoSeed = {
   ],
 }
 
-const molhosLanche: GrupoSeed = {
+export const molhosLanche: GrupoSeed = {
   nome: "Molhos",
   minimo: 0,
   maximo: 2,

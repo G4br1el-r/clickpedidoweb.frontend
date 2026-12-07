@@ -1,138 +1,153 @@
 "use client"
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
+import { useMutation, useQueryClient } from "@tanstack/react-query"
+import type { FilialId } from "@/lib/filiais/tipos"
 import { reordenar } from "../regras/cardapio"
-import { useSegmentoAtual } from "../segmento-atual"
-import type { SegmentoPainelId } from "../segmentos-painel"
-import { servidorDo } from "./consultas"
+import { useListaEmEscopo, useResolverFilialDeEscrita } from "./escopo"
+import type { Servidor } from "./servidor"
+import { servidorDa } from "./servidores"
 import type { Categoria, Produto } from "./tipos"
 
 const chaves = {
-  produtos: (segmento: SegmentoPainelId) => ["admin", segmento, "produtos"] as const,
-  categorias: (segmento: SegmentoPainelId) => ["admin", segmento, "categorias"] as const,
+  produtos: (filialId: FilialId) => ["admin", filialId, "produtos"] as const,
+  categorias: (filialId: FilialId) => ["admin", filialId, "categorias"] as const,
 }
 
-const useSegmento = () => useSegmentoAtual((estado) => estado.segmento)
-
 export function useProdutos() {
-  const segmento = useSegmento()
-  return useQuery({
-    queryKey: chaves.produtos(segmento),
-    queryFn: () => servidorDo(segmento).produtos.listar(),
+  return useListaEmEscopo({
+    chave: chaves.produtos,
+    ler: (servidor) => servidor.produtos.listar(),
   })
 }
 
 export function useCategorias() {
-  const segmento = useSegmento()
-  return useQuery({
-    queryKey: chaves.categorias(segmento),
-    queryFn: () => servidorDo(segmento).categorias.listar(),
+  return useListaEmEscopo({
+    chave: chaves.categorias,
+    ler: (servidor) => servidor.categorias.listar(),
   })
 }
 
-/**
- * Mutação numa lista (produtos ou categorias): a mudança aparece na hora,
- * volta atrás se o servidor recusar e confere com o servidor no fim.
- */
 function useMutacaoNaLista<A, R, T>(
   qual: "produtos" | "categorias",
-  acao: (segmento: SegmentoPainelId, argumentos: A) => Promise<R>,
-  previsao?: (lista: T[], argumentos: A) => T[],
+  acao: (servidor: Servidor, argumentos: A) => Promise<R>,
+  previsao: ((lista: T[], argumentos: A) => T[]) | undefined,
+  filialId?: FilialId,
 ) {
-  const segmento = useSegmento()
+  const resolver = useResolverFilialDeEscrita()
   const cliente = useQueryClient()
-  const chave = chaves[qual](segmento)
   return useMutation({
-    mutationFn: (argumentos: A) => acao(segmento, argumentos),
+    mutationFn: (argumentos: A) => acao(servidorDa(resolver(filialId)), argumentos),
     onMutate: async (argumentos) => {
-      if (!previsao) return { anterior: undefined }
+      const filial = resolver(filialId)
+      const chave = chaves[qual](filial.id)
+      if (!previsao) return { filialId: filial.id, chave, anterior: undefined }
       await cliente.cancelQueries({ queryKey: chave })
       const anterior = cliente.getQueryData<T[]>(chave)
       if (anterior) cliente.setQueryData(chave, previsao(anterior, argumentos))
-      return { anterior }
+      return { filialId: filial.id, chave, anterior }
     },
     onError: (_erro, _argumentos, contexto) => {
-      if (contexto?.anterior) cliente.setQueryData(chave, contexto.anterior)
+      if (contexto?.anterior) cliente.setQueryData(contexto.chave, contexto.anterior)
     },
-    // Categorias mudam a ordem e a contagem dos produtos: as duas listas conferem.
-    onSettled: () => cliente.invalidateQueries({ queryKey: ["admin", segmento] }),
+    onSettled: (_resultado, _erro, _argumentos, contexto) =>
+      contexto ? cliente.invalidateQueries({ queryKey: ["admin", contexto.filialId] }) : undefined,
   })
 }
 
 const trocar = (lista: Produto[], id: string, mudar: (produto: Produto) => Produto) =>
   lista.map((produto) => (produto.id === id ? mudar(produto) : produto))
 
-export function useAlternarProduto() {
+export function useAlternarProduto(filialId?: FilialId) {
   return useMutacaoNaLista<
     { id: string; campo: "disponivel" | "ativo" | "destaque" },
     Produto,
     Produto
   >(
     "produtos",
-    (segmento, { id, campo }) => servidorDo(segmento).produtos.alternar(id, campo),
+    (servidor, { id, campo }) => servidor.produtos.alternar(id, campo),
     (lista, { id, campo }) =>
       trocar(lista, id, (produto) => ({ ...produto, [campo]: !produto[campo] })),
+    filialId,
   )
 }
 
-export function useDefinirPreco() {
+export function useDefinirPreco(filialId?: FilialId) {
   return useMutacaoNaLista<{ id: string; preco: number }, Produto, Produto>(
     "produtos",
-    (segmento, { id, preco }) => servidorDo(segmento).produtos.definirPreco(id, preco),
+    (servidor, { id, preco }) => servidor.produtos.definirPreco(id, preco),
     (lista, { id, preco }) => trocar(lista, id, (produto) => ({ ...produto, preco })),
+    filialId,
   )
 }
 
-export function useSalvarProduto() {
-  return useMutacaoNaLista<Produto, Produto, Produto>("produtos", (segmento, produto) =>
-    servidorDo(segmento).produtos.salvar(produto),
+export function useSalvarProduto(filialId?: FilialId) {
+  return useMutacaoNaLista<Produto, Produto, Produto>(
+    "produtos",
+    (servidor, produto) => servidor.produtos.salvar(produto),
+    undefined,
+    filialId,
   )
 }
 
-export function useCopiarProduto() {
-  return useMutacaoNaLista<string, Produto, Produto>("produtos", (segmento, id) =>
-    servidorDo(segmento).produtos.copiar(id),
+export function useCopiarProduto(filialId?: FilialId) {
+  return useMutacaoNaLista<string, Produto, Produto>(
+    "produtos",
+    (servidor, id) => servidor.produtos.copiar(id),
+    undefined,
+    filialId,
   )
 }
 
-export function useExcluirProduto() {
+export function useExcluirProduto(filialId?: FilialId) {
   return useMutacaoNaLista<string, void, Produto>(
     "produtos",
-    (segmento, id) => servidorDo(segmento).produtos.excluir(id),
+    (servidor, id) => servidor.produtos.excluir(id),
     (lista, id) => lista.filter((produto) => produto.id !== id),
+    filialId,
   )
 }
 
-export function useReplicarOpcoes() {
-  return useMutacaoNaLista<string, number, Produto>("produtos", (segmento, id) =>
-    servidorDo(segmento).produtos.replicarOpcoes(id),
+export function useReplicarOpcoes(filialId?: FilialId) {
+  return useMutacaoNaLista<string, number, Produto>(
+    "produtos",
+    (servidor, id) => servidor.produtos.replicarOpcoes(id),
+    undefined,
+    filialId,
   )
 }
 
-export function useCriarCategoria() {
-  return useMutacaoNaLista<string, Categoria, Categoria>("categorias", (segmento, nome) =>
-    servidorDo(segmento).categorias.criar(nome),
+export function useCriarCategoria(filialId?: FilialId) {
+  return useMutacaoNaLista<string, Categoria, Categoria>(
+    "categorias",
+    (servidor, nome) => servidor.categorias.criar(nome),
+    undefined,
+    filialId,
   )
 }
 
-export function useSalvarCategoria() {
+export function useSalvarCategoria(filialId?: FilialId) {
   return useMutacaoNaLista<Categoria, Categoria, Categoria>(
     "categorias",
-    (segmento, categoria) => servidorDo(segmento).categorias.salvar(categoria),
+    (servidor, categoria) => servidor.categorias.salvar(categoria),
     (lista, categoria) => lista.map((item) => (item.id === categoria.id ? categoria : item)),
+    filialId,
   )
 }
 
-export function useReordenarCategorias() {
+export function useReordenarCategorias(filialId?: FilialId) {
   return useMutacaoNaLista<{ de: string; para: string }, Categoria[], Categoria>(
     "categorias",
-    (segmento, { de, para }) => servidorDo(segmento).categorias.reordenar(de, para),
+    (servidor, { de, para }) => servidor.categorias.reordenar(de, para),
     (lista, { de, para }) => reordenar(lista, de, para),
+    filialId,
   )
 }
 
-export function useExcluirCategoria() {
-  return useMutacaoNaLista<string, void, Categoria>("categorias", (segmento, id) =>
-    servidorDo(segmento).categorias.excluir(id),
+export function useExcluirCategoria(filialId?: FilialId) {
+  return useMutacaoNaLista<string, void, Categoria>(
+    "categorias",
+    (servidor, id) => servidor.categorias.excluir(id),
+    undefined,
+    filialId,
   )
 }

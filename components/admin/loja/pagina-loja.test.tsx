@@ -35,6 +35,7 @@ async function abrir() {
   const usuario = userEvent.setup()
   render(
     <Provedores>
+      <a href="/admin/pedidos">Ir para pedidos</a>
       <PaginaLoja />
     </Provedores>,
   )
@@ -86,6 +87,51 @@ describe("PaginaLoja", () => {
         screen.queryByRole("region", { name: "Alterações não salvas" }),
       ).not.toBeInTheDocument(),
     )
+  })
+
+  test("descartar oferece desfazer e devolve o que estava sendo escrito", async () => {
+    const usuario = await abrir()
+    const nome = screen.getByRole("textbox", { name: "Nome da loja" })
+    await usuario.clear(nome)
+    await usuario.type(nome, "Pizzaria Nova")
+    const barra = within(await screen.findByRole("region", { name: "Alterações não salvas" }))
+    await usuario.click(barra.getByRole("button", { name: "Descartar" }))
+    expect(nome).toHaveValue("Casa da Pizza")
+
+    await usuario.click(await screen.findByRole("button", { name: "Desfazer" }))
+
+    expect(nome).toHaveValue("Pizzaria Nova")
+    expect(await screen.findByRole("region", { name: "Alterações não salvas" })).toBeInTheDocument()
+  })
+
+  test("salvar oferece desfazer e regrava o que estava salvo", async () => {
+    const usuario = await abrir()
+    const nome = screen.getByRole("textbox", { name: "Nome da loja" })
+    await usuario.clear(nome)
+    await usuario.type(nome, "Pizzaria Nova")
+    await usuario.click(
+      within(await screen.findByRole("region", { name: "Alterações não salvas" })).getByRole(
+        "button",
+        { name: "Salvar alterações" },
+      ),
+    )
+    await screen.findByText("Configurações salvas.")
+    expect((await api().loja()).nome).toBe("Pizzaria Nova")
+
+    await usuario.click(await screen.findByRole("button", { name: "Desfazer" }))
+
+    await waitFor(async () => expect((await api().loja()).nome).toBe("Casa da Pizza"))
+  })
+
+  test("sair da página com alteração não salva pede confirmação", async () => {
+    const usuario = await abrir()
+    await usuario.click(screen.getByRole("link", { name: "Ir para pedidos" }))
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    await usuario.type(screen.getByRole("textbox", { name: "Nome da loja" }), " Nova")
+    await usuario.click(screen.getByRole("link", { name: "Ir para pedidos" }))
+
+    expect(await screen.findByRole("alertdialog", { name: "Sair sem salvar?" })).toBeInTheDocument()
   })
 
   test("a barra de salvar diz em que seções há alteração", async () => {
@@ -179,6 +225,7 @@ describe("PaginaLoja", () => {
 
     await usuario.click(secao("Impressão").getByRole("button", { name: "Imprimir cupom de teste" }))
     expect(imprimir).toHaveBeenCalled()
+    expect(await screen.findByText("Cupom de teste enviado para impressão")).toBeInTheDocument()
 
     await usuario.click(secao("Alerta sonoro").getByRole("combobox", { name: "Som da loja" }))
     await usuario.click(await screen.findByRole("option", { name: "Suave" }))

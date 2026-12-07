@@ -28,4 +28,15 @@ describe("useMetas", () => {
 
     expect(useMetas.getState().metas).toEqual({ salao: { faturamento: 12_000, pedidos: 150 } })
   })
+
+  test("a meta de uma filial usa a chave dela e não mexe na da matriz", () => {
+    const { definir } = useMetas.getState()
+    definir("pizzaria", { faturamento: 30_000, pedidos: null })
+    definir("pizzaria-zona-sul", { faturamento: 9_000, pedidos: null })
+
+    expect(useMetas.getState().metas).toEqual({
+      pizzaria: { faturamento: 30_000, pedidos: null },
+      "pizzaria-zona-sul": { faturamento: 9_000, pedidos: null },
+    })
+  })
 })

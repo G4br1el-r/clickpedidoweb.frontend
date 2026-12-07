@@ -14,7 +14,6 @@ const LOJA = { nome: "Casa da Pizza", telefone: "1239998888" }
 const pedido = (id: number, dia: Date, total: number, nome: string, telefone: string) =>
   pedidoDeTeste(id, dia, total, { cliente: { nome, telefone } })
 
-/** Ana voltou há pouco; Bia sumiu (2 pedidos, o último em 10/09); Caio é novo. */
 const PEDIDOS: Pedido[] = [
   pedido(1, new Date(2026, 8, 1, 20), 50, "Ana Souza", "12991234567"),
   pedido(2, new Date(2026, 10, 10, 20), 30, "Ana Souza", "12991234567"),

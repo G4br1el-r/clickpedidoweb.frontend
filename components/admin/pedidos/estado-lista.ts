@@ -5,7 +5,6 @@ import {
   parseAsInteger,
   parseAsString,
   parseAsStringLiteral,
-  useQueryState,
   useQueryStates,
 } from "nuqs"
 import type {
@@ -16,6 +15,7 @@ import type {
 } from "@/lib/admin/dados/tipos"
 import type { MotivoDoFiltro } from "@/lib/admin/regras/filtro-pedidos"
 import { MOTIVOS_CANCELAMENTO } from "@/lib/admin/regras/rotulos"
+import type { FilialId } from "@/lib/filiais/tipos"
 
 const STATUS: readonly StatusPedido[] = [
   "aguardando-pagamento",
@@ -64,7 +64,22 @@ export function useEstadoLista() {
   return useQueryStates(PARAMETROS_LISTA)
 }
 
-/** Pedido aberto nos detalhes (`?pedido=123`). Entra no histórico: o voltar fecha. */
+export type PedidoAberto = { id: number; filialId?: FilialId }
+
+const PARAMETROS_PEDIDO_ABERTO = {
+  pedido: parseAsInteger,
+  filial: parseAsString,
+}
+
 export function usePedidoAberto() {
-  return useQueryState("pedido", parseAsInteger.withOptions({ history: "push" }))
+  const [estado, setEstado] = useQueryStates(PARAMETROS_PEDIDO_ABERTO, {
+    history: "push",
+  })
+  const aberto: PedidoAberto | null =
+    estado.pedido === null
+      ? null
+      : { id: estado.pedido, ...(estado.filial ? { filialId: estado.filial } : {}) }
+  const abrir = (alvo: PedidoAberto | null) =>
+    setEstado({ pedido: alvo?.id ?? null, filial: alvo?.filialId ?? null })
+  return [aberto, abrir] as const
 }

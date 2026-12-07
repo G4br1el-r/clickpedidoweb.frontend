@@ -2,29 +2,29 @@
 
 import { motion, useAnimationControls, useReducedMotion } from "motion/react"
 import { useEffect, useRef } from "react"
+import { MOLDURA_DA_FOTO } from "@/components/produto/foto-ampliavel"
 import type { Selecoes } from "@/lib/produto"
 import type { GrupoOpcao, ItemOpcao, Produto } from "@/lib/tipos"
 import { PizzaSvg } from "./pizza-svg"
 
 const CURVA = [0.23, 1, 0.32, 1] as const
+const ESCALA_RECOLHIDA = 0.4
+const DURACAO_DO_RECOLHE_S = 0.24
 
 function escolhido(grupo: GrupoOpcao | undefined, selecoes: Selecoes) {
   return grupo?.itens.find((item) => item.id === selecoes[grupo.id])
 }
 
-/**
- * A pizza vai sendo montada conforme a pessoa escolhe sabores e borda.
- * A metade da vez se afasta um pouco, como uma fatia sendo servida; as abas logo abaixo
- * dizem em que passo a pessoa está. Pronta, ela solta vapor.
- */
 export function PreviewPizza({
   produto,
   selecoes,
   grupoAtivo,
+  recolhida = false,
 }: {
   produto: Produto
   selecoes: Selecoes
   grupoAtivo?: GrupoOpcao
+  recolhida?: boolean
 }) {
   const grupos = produto.grupos ?? []
   const metades = grupos.filter((grupo) => grupo.metade)
@@ -47,8 +47,6 @@ export function PreviewPizza({
       ? [escolhido(esquerda, selecoes)?.nome ?? null, escolhido(direita, selecoes)?.nome ?? null]
       : [produto.nome]
 
-  // Um assentar curto a cada escolha: a pizza "pula" de leve no prato e gira um pouco,
-  // como quem ajeita a pizza na pá. Com movimento reduzido, ela só muda o recheio.
   const reduzido = useReducedMotion()
   const pulo = useAnimationControls()
   const chave = JSON.stringify(selecoes)
@@ -66,12 +64,18 @@ export function PreviewPizza({
   }, [chave, pulo, reduzido])
 
   return (
-    <div className="flex w-full flex-col items-center" data-testid="preview-produto">
+    <motion.div
+      data-testid="preview-produto"
+      data-recolhida={recolhida}
+      initial={false}
+      animate={{ scale: recolhida ? ESCALA_RECOLHIDA : 1 }}
+      transition={{ duration: reduzido ? 0 : DURACAO_DO_RECOLHE_S, ease: CURVA }}
+      className={`${MOLDURA_DA_FOTO} flex shrink-0 items-center justify-center`}
+    >
       <motion.div
         animate={pulo}
         className="relative size-32 sm:size-40 md:size-44 [@media(max-height:700px)]:size-28 [@media(max-height:500px)]:size-16"
       >
-        {/* Sombra de prato, para a pizza não flutuar. */}
         <div
           aria-hidden="true"
           className="absolute inset-x-4 -bottom-2 h-5 rounded-[50%] bg-black/20 blur-md dark:bg-black/50"
@@ -84,11 +88,10 @@ export function PreviewPizza({
           className="relative size-full drop-shadow-lg"
         />
       </motion.div>
-    </div>
+    </motion.div>
   )
 }
 
-/** Miniatura de cada opção da lista: o sabor desenhado, ou a borda em volta de uma pizza simples. */
 export function MiniaturaPizza({ grupo, item }: { grupo: GrupoOpcao; item: ItemOpcao }) {
   return grupo.tipo === "borda" ? (
     <PizzaSvg

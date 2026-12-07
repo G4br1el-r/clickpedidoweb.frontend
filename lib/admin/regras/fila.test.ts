@@ -115,8 +115,16 @@ describe("textoCobranca", () => {
 })
 
 describe("novosPedidos", () => {
-  test("pedidos novos que ainda não estavam na fila", () => {
-    expect(novosPedidos(new Set([10]), FILA)).toEqual([11])
+  test("pedidos novos que ainda não estavam na fila, pela chave da linha", () => {
+    expect(novosPedidos(new Set([":10"]), FILA)).toEqual([":11"])
+  })
+
+  test("o mesmo id em outra filial conta como pedido novo", () => {
+    const daZonaSul = { ...FILA[0], filialId: "pizzaria-zona-sul" }
+    const doCentro = { ...FILA[0], filialId: "pizzaria-centro" }
+    expect(novosPedidos(new Set(["pizzaria-centro:10"]), [doCentro, daZonaSul])).toEqual([
+      "pizzaria-zona-sul:10",
+    ])
   })
 })
 

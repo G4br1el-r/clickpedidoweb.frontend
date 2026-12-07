@@ -2,10 +2,11 @@
 
 import { BanknoteIcon, CreditCardIcon, QrCodeIcon, WalletCardsIcon } from "lucide-react"
 import { Field, FieldContent, FieldDescription, FieldLabel } from "@/components/ui/field"
-import { Switch } from "@/components/ui/switch"
 import { type MetodoPagamento, useConfig } from "@/lib/admin/config"
+import { ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
 import { BlocoConfig, CampoEscolha, CampoSegmentado, CampoSwitch, CampoTexto } from "../campos"
 import { EsquemaCabecalho, EsquemaCard, EsquemaDisposicao, EsquemaTela } from "../esquemas"
+import { Interruptor } from "../interruptor"
 import { Wireframe } from "../wireframe"
 
 /* ------------------------------------------------------------------ */
@@ -299,6 +300,7 @@ function Pagamentos() {
   const pagamentos = useConfig((estado) => estado.config.finalizar.pagamentos)
   const atualizar = useConfig((estado) => estado.atualizar)
   const ligados = Object.values(pagamentos).filter(Boolean).length
+  const { bloqueado, motivo } = useBloqueio("editar")
 
   return (
     <>
@@ -314,15 +316,18 @@ function Pagamentos() {
             <FieldLabel htmlFor={`pagamento-${id}`}>{nome}</FieldLabel>
             <FieldDescription>{descricao}</FieldDescription>
           </FieldContent>
-          <Switch
-            id={`pagamento-${id}`}
-            checked={pagamentos[id]}
-            // A loja precisa aceitar pelo menos uma forma de pagamento.
-            disabled={pagamentos[id] && ligados === 1}
-            onCheckedChange={(marcado) =>
-              atualizar("finalizar", { pagamentos: { ...pagamentos, [id]: marcado } })
-            }
-          />
+          <ComMotivoDeBloqueio motivo={motivo}>
+            <Interruptor
+              id={`pagamento-${id}`}
+              marcado={pagamentos[id]}
+              // A loja precisa aceitar pelo menos uma forma de pagamento.
+              disabled={bloqueado || (pagamentos[id] && ligados === 1)}
+              aoMudar={(marcado) => {
+                atualizar("finalizar", { pagamentos: { ...pagamentos, [id]: marcado } })
+                return null
+              }}
+            />
+          </ComMotivoDeBloqueio>
         </Field>
       ))}
       <FieldDescription>Pelo menos uma forma de pagamento fica sempre ligada.</FieldDescription>

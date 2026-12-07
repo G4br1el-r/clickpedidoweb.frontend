@@ -3,8 +3,8 @@
 import { PlusIcon, SearchIcon, SearchXIcon, TagsIcon } from "lucide-react"
 import { AnimatePresence, useIsPresent } from "motion/react"
 import Link from "next/link"
-import { parseAsString, parseAsStringLiteral, useQueryState, useQueryStates } from "nuqs"
-import { useMemo } from "react"
+import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
+import { useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -26,14 +26,18 @@ import {
 } from "@/components/ui/select"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCategorias, useProdutos } from "@/lib/admin/dados/consultas-cardapio"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Categoria, Produto } from "@/lib/admin/dados/tipos"
 import { contarSituacoes, filtrarProdutos, type Situacao } from "@/lib/admin/regras/cardapio"
-import { estadoDaMarcaGeral, marcadosVisiveis } from "@/lib/admin/regras/lote-cardapio"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { temRecurso, tituloDoModulo } from "@/lib/admin/segmentos-painel"
+import { agruparPorFilial } from "@/lib/filiais/agrupar-por-filial"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
+import type { FilialId } from "@/lib/filiais/tipos"
 import { plural } from "@/lib/formato"
+import { BotaoAcao } from "../acao-protegida"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { FaixaRolavel } from "../faixa-rolavel"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { AtualizandoLista } from "./atualizando-lista"
 import { BarraDeLoteCardapio } from "./barra-de-lote-cardapio"
@@ -57,9 +61,22 @@ const PARAMETROS = {
   situacao: parseAsStringLiteral(SITUACOES.map((situacao) => situacao.id)).withDefault("todos"),
 }
 
+const PARAMETROS_DO_PRODUTO = {
+  produto: parseAsString,
+  filial: parseAsString,
+}
+
 /** Produto aberto no formulário: `?produto=novo` ou o id. */
 export function useProdutoAberto() {
-  return useQueryState("produto", parseAsString.withOptions({ history: "push" }))
+  const [{ produto, filial }, definir] = useQueryStates(PARAMETROS_DO_PRODUTO, {
+    history: "push",
+  })
+  const abrir = useCallback(
+    (id: string, filialId?: FilialId) => definir({ produto: id, filial: filialId ?? null }),
+    [definir],
+  )
+  const fechar = useCallback(() => definir({ produto: null, filial: null }), [definir])
+  return { produto, filial, abrir, fechar }
 }
 
 /**
@@ -71,6 +88,8 @@ function SecaoDaCategoria({
   produtos,
   mostrarBalcao,
   marcados,
+  bloqueado,
+  nivelDoTitulo,
   aoMarcar,
   aoEditar,
 }: {
@@ -78,9 +97,12 @@ function SecaoDaCategoria({
   produtos: Produto[]
   mostrarBalcao: boolean
   marcados: ReadonlySet<string>
-  aoMarcar: (id: string) => void
-  aoEditar: (id: string) => void
+  bloqueado: (produto: Produto) => boolean
+  nivelDoTitulo: "h2" | "h3"
+  aoMarcar: (produto: Produto) => void
+  aoEditar: (produto: Produto) => void
 }) {
+  const Titulo = nivelDoTitulo
   const presente = useIsPresent()
   return (
     // Listas longas (a adega tem 255 produtos): o navegador só desenha o que aparece.
@@ -91,7 +113,7 @@ function SecaoDaCategoria({
       className="flex flex-col [contain-intrinsic-size:auto_480px] [content-visibility:auto]"
     >
       <div className="flex items-baseline gap-2.5 border-b border-border/70 pb-2.5">
-        <h2 className="text-[15px] font-semibold tracking-[-0.01em]">{categoria.nome}</h2>
+        <Titulo className="text-[15px] font-semibold tracking-[-0.01em]">{categoria.nome}</Titulo>
         <span className="text-[13px] text-muted-foreground tabular-nums">{produtos.length}</span>
         {!categoria.ativa && (
           <span className="text-[13px] text-muted-foreground">· Categoria oculta no cardápio</span>
@@ -102,13 +124,14 @@ function SecaoDaCategoria({
         <AnimatePresence>
           {produtos.map((produto, indice) => (
             <LinhaProduto
-              key={produto.id}
+              key={chaveDaLinha(produto)}
               produto={produto}
               indice={indice}
               mostrarBalcao={mostrarBalcao}
-              marcado={marcados.has(produto.id)}
-              aoMarcar={() => aoMarcar(produto.id)}
-              aoEditar={() => aoEditar(produto.id)}
+              marcado={marcados.has(chaveDaLinha(produto))}
+              bloqueado={bloqueado(produto)}
+              aoMarcar={() => aoMarcar(produto)}
+              aoEditar={() => aoEditar(produto)}
             />
           ))}
         </AnimatePresence>
@@ -117,13 +140,72 @@ function SecaoDaCategoria({
   )
 }
 
+function SecoesDasCategorias({
+  categorias,
+  produtos,
+  mostrarBalcao,
+  lote,
+  nivelDoTitulo,
+  aoEditar,
+}: {
+  categorias: Categoria[]
+  produtos: Produto[]
+  mostrarBalcao: boolean
+  lote: ReturnType<typeof useLoteCardapio>
+  nivelDoTitulo: "h2" | "h3"
+  aoEditar: (produto: Produto) => void
+}) {
+  return (
+    <AnimatePresence>
+      {categorias.map((categoria) => {
+        const daCategoria = produtos.filter(
+          (produto) =>
+            produto.categoriaId === categoria.id && produto.filialId === categoria.filialId,
+        )
+        if (daCategoria.length === 0) return null
+        return (
+          <SecaoDaCategoria
+            key={chaveDaLinha(categoria)}
+            categoria={categoria}
+            produtos={daCategoria}
+            mostrarBalcao={mostrarBalcao}
+            marcados={lote.marcados}
+            bloqueado={lote.bloqueado}
+            nivelDoTitulo={nivelDoTitulo}
+            aoMarcar={lote.marcar}
+            aoEditar={aoEditar}
+          />
+        )
+      })}
+    </AnimatePresence>
+  )
+}
+
+function categoriasUnicas(categorias: Categoria[]) {
+  const vistas = new Set<string>()
+  return categorias.filter((categoria) => {
+    if (vistas.has(categoria.id)) return false
+    vistas.add(categoria.id)
+    return true
+  })
+}
+
 /** Cardápio da loja: produtos por categoria, com busca, filtros e ações na própria linha. */
 export function PaginaCardapio() {
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
-  const { data: produtos, isFetching } = useProdutos()
-  const { data: categorias } = useCategorias()
+  const { segmento, escopo, filiais } = useEscopoDoAdmin()
+  const {
+    data: produtos,
+    isFetching,
+    isError: produtosFalhou,
+    refetch: recarregarProdutos,
+  } = useProdutos()
+  const {
+    data: categorias,
+    isError: categoriasFalhou,
+    refetch: recarregarCategorias,
+  } = useCategorias()
   const [filtros, setFiltros] = useQueryStates(PARAMETROS)
-  const [, abrirProduto] = useProdutoAberto()
+  const { abrir: abrirProduto } = useProdutoAberto()
   const mostrarBalcao = temRecurso(segmento, "precoBalcao")
 
   const filtrados = useMemo(
@@ -139,12 +221,10 @@ export function PaginaCardapio() {
   )
   const contagem = useMemo(() => contarSituacoes(produtos ?? []), [produtos])
   const limpar = () => setFiltros({ busca: null, categoria: null, situacao: null })
-  const lote = useLoteCardapio()
-  const marcadosNaLista = useMemo(
-    () => marcadosVisiveis(lote.marcados, filtrados),
-    [lote.marcados, filtrados],
-  )
-  const idsVisiveis = useMemo(() => filtrados.map((produto) => produto.id), [filtrados])
+  const lote = useLoteCardapio(filtrados)
+  const grupos = useMemo(() => agruparPorFilial(filtrados, filiais), [filtrados, filiais])
+  const editar = (produto: Produto) =>
+    abrirProduto(produto.id, escopo.consolidado ? produto.filialId : undefined)
 
   return (
     <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
@@ -159,7 +239,8 @@ export function PaginaCardapio() {
                 Categorias
               </Link>
             </Button>
-            <Button
+            <BotaoAcao
+              acao="criar"
               type="button"
               size="sm"
               className="active:scale-[0.97] max-md:h-11"
@@ -167,7 +248,7 @@ export function PaginaCardapio() {
             >
               <PlusIcon data-icon="inline-start" />
               Novo produto
-            </Button>
+            </BotaoAcao>
           </>
         }
       />
@@ -196,7 +277,7 @@ export function PaginaCardapio() {
             <SelectContent>
               <SelectGroup>
                 <SelectItem value="todas">Todas as categorias</SelectItem>
-                {categorias?.map((categoria) => (
+                {categoriasUnicas(categorias ?? []).map((categoria) => (
                   <SelectItem key={categoria.id} value={categoria.id}>
                     {categoria.nome}
                   </SelectItem>
@@ -230,7 +311,17 @@ export function PaginaCardapio() {
       </div>
 
       {!produtos || !categorias ? (
-        <EsqueletoCardapio />
+        produtosFalhou || categoriasFalhou ? (
+          <FalhaAoCarregar
+            titulo="Não foi possível carregar o cardápio"
+            aoTentar={() => {
+              recarregarProdutos()
+              recarregarCategorias()
+            }}
+          />
+        ) : (
+          <EsqueletoCardapio />
+        )
       ) : filtrados.length === 0 ? (
         <BlocoEntrando>
           <Empty className="border-t border-border/70">
@@ -261,8 +352,8 @@ export function PaginaCardapio() {
               <Checkbox
                 id="marcar-todos-cardapio"
                 aria-label="Marcar todos os visíveis"
-                checked={estadoDaMarcaGeral(lote.marcados, idsVisiveis)}
-                onCheckedChange={(marcar) => lote.marcarTodos(idsVisiveis, marcar === true)}
+                checked={lote.estadoGeral}
+                onCheckedChange={(marcar) => lote.marcarTodos(marcar === true)}
                 className="max-md:size-5"
               />
               Marcar todos os visíveis
@@ -272,31 +363,49 @@ export function PaginaCardapio() {
             </span>
           </div>
           <div className="flex flex-col gap-8">
-            <AnimatePresence>
-              {categorias.map((categoria) => {
-                const daCategoria = filtrados.filter(
-                  (produto) => produto.categoriaId === categoria.id,
-                )
-                if (daCategoria.length === 0) return null
-                return (
-                  <SecaoDaCategoria
-                    key={categoria.id}
-                    categoria={categoria}
-                    produtos={daCategoria}
-                    mostrarBalcao={mostrarBalcao}
-                    marcados={lote.marcados}
-                    aoMarcar={lote.marcar}
-                    aoEditar={abrirProduto}
-                  />
-                )
-              })}
-            </AnimatePresence>
+            {escopo.consolidado ? (
+              grupos.map(({ filial, itens }) => (
+                <section
+                  key={filial.id}
+                  aria-label={`Filial ${filial.nome}`}
+                  className="flex flex-col gap-5"
+                >
+                  <div className="flex items-baseline gap-2.5">
+                    <h2 className="text-lg font-semibold tracking-[-0.01em]">{filial.nome}</h2>
+                    <span className="text-[13px] text-muted-foreground tabular-nums">
+                      {plural(itens.length, "produto", "produtos")}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-8">
+                    <SecoesDasCategorias
+                      categorias={categorias.filter(
+                        (categoria) => categoria.filialId === filial.id,
+                      )}
+                      produtos={itens}
+                      mostrarBalcao={mostrarBalcao}
+                      lote={lote}
+                      nivelDoTitulo="h3"
+                      aoEditar={editar}
+                    />
+                  </div>
+                </section>
+              ))
+            ) : (
+              <SecoesDasCategorias
+                categorias={categorias}
+                produtos={filtrados}
+                mostrarBalcao={mostrarBalcao}
+                lote={lote}
+                nivelDoTitulo="h2"
+                aoEditar={editar}
+              />
+            )}
           </div>
         </div>
       )}
 
       <BarraDeLoteCardapio
-        selecionados={marcadosNaLista}
+        selecionados={lote.selecionados}
         aoAplicar={lote.aplicar}
         aoLimpar={lote.limpar}
         aplicando={lote.aplicando}

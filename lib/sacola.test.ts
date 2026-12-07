@@ -1,14 +1,22 @@
 import type { StaticImageData } from "next/image"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
+import { useRegistroDeFiliais } from "./filiais/registro"
+import { useFilialDaVitrine } from "./filial-da-vitrine"
+import { FILIAIS_DEMO } from "./mock/filiais"
 import {
+  atingiuLimiteDoItem,
   calcularSubtotal,
+  chavesRealcadas,
   contarItens,
   type DadosFinalizacao,
   type DadosLembrados,
+  descricaoDaQuantidade,
   faltaParaMinimo,
   type ItemSacola,
+  intercalarRemovidos,
   type Pedido,
   pedidosDoCelular,
+  rotuloDoBotaoDaSacola,
   totalDoItem,
   useSacola,
 } from "./sacola"
@@ -48,6 +56,7 @@ const sacola = () => useSacola.getState()
 
 beforeEach(() => {
   useSacola.setState(useSacola.getInitialState(), true)
+  useFilialDaVitrine.setState(useFilialDaVitrine.getInitialState(), true)
 })
 
 afterEach(() => {
@@ -70,7 +79,6 @@ describe("calcularSubtotal", () => {
 
 describe("totalDoItem", () => {
   test("multiplica o preço da unidade pela quantidade", () => {
-    // O dinheiro é guardado em ponto flutuante; o emReais arredonda só na hora de mostrar.
     expect(totalDoItem({ ...item({ precoUnitario: 39.9, quantidade: 3 }), chave: "a" })).toBe(
       119.69999999999999,
     )
@@ -136,7 +144,6 @@ describe("alterarQuantidade", () => {
     expect(sacola().itens[0].quantidade).toBe(4)
   })
 
-  // Remover é com `remover`, que a interface oferece com desfazer; aqui o mínimo é 1.
   test("quantidade zero é recusada e o item fica como estava", () => {
     sacola().adicionar(item({ quantidade: 2 }))
     sacola().alterarQuantidade("calabresa|", 0)
@@ -266,10 +273,36 @@ describe("repetirPedido", () => {
     expect(sacola().repetirPedido(9999)).toBe(0)
     expect(sacola().itens).toEqual([])
   })
+
+  describe("com filiais", () => {
+    beforeEach(() => {
+      useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+      useFilialDaVitrine.getState().escolher("pizzaria", "pizzaria-zona-sul")
+    })
+
+    test("repete o pedido feito na filial em que a pessoa está", () => {
+      useSacola.setState({
+        pedidos: [{ ...pedidoComItens(), filialId: "pizzaria-zona-sul", filialNome: "Zona Sul" }],
+      })
+      expect(sacola().repetirPedido(2100)).toBe(2)
+    })
+
+    test("recusa o pedido feito em outra filial e deixa a sacola como está", () => {
+      useSacola.setState({
+        pedidos: [{ ...pedidoComItens(), filialId: "pizzaria-centro", filialNome: "Centro" }],
+      })
+      expect(sacola().repetirPedido(2100)).toBe(0)
+      expect(sacola().itens).toEqual([])
+    })
+
+    test("pedido de antes das filiais, sem filial gravada, ainda pode ser repetido", () => {
+      useSacola.setState({ pedidos: [pedidoComItens()] })
+      expect(sacola().repetirPedido(2100)).toBe(2)
+    })
+  })
 })
 
 describe("finalizar", () => {
-  // 1794182400000 é múltiplo de 9000; com 1234 ms a mais, o número do pedido fica 2234.
   const AGORA = new Date("2026-11-08T21:00:01.234-03:00")
 
   beforeEach(() => {
@@ -302,6 +335,23 @@ describe("finalizar", () => {
     expect(pedido.itens).toHaveLength(1)
   })
 
+  test("grava a filial em que o pedido foi feito", () => {
+    useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+    useFilialDaVitrine.getState().escolher("pizzaria", "pizzaria-zona-sul")
+    sacola().adicionar(item())
+    const pedido = sacola().finalizar(dados(), LEMBRAR)
+    expect(pedido).toMatchObject({ filialId: "pizzaria-zona-sul", filialNome: "Zona Sul" })
+    expect(sacola().pedidos[0]).toMatchObject({ filialId: "pizzaria-zona-sul" })
+  })
+
+  test("sem filial escolhida, o pedido não leva os campos de filial", () => {
+    useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
+    sacola().adicionar(item())
+    const pedido = sacola().finalizar(dados(), LEMBRAR)
+    expect(pedido).not.toHaveProperty("filialId")
+    expect(pedido).not.toHaveProperty("filialNome")
+  })
+
   test("esvazia a sacola, mostra o pedido no acompanhamento e lembra os dados", () => {
     sacola().adicionar(item())
     const pedido = sacola().finalizar(dados(), LEMBRAR)
@@ -320,7 +370,6 @@ describe("finalizar", () => {
     }
 
     expect(sacola().pedidos.map(({ numero }) => numero)).toEqual([
-      // A cada 9 s o relógio repete o número; os repetidos andam para o próximo livre.
       4235, 3235, 2235, 1234, 9234, 8234, 7234, 6234, 5234, 4234,
     ])
   })
@@ -468,5 +517,110 @@ describe("esvaziar", () => {
 
     expect(sacola().itens).toEqual([])
     expect(sacola().pedidos).toHaveLength(1)
+  })
+})
+
+describe("limite por item", () => {
+  test("adicionar nunca passa de 20 unidades do mesmo item", () => {
+    sacola().adicionar(item({ quantidade: 18 }))
+    sacola().adicionar(item({ quantidade: 5 }))
+
+    expect(sacola().itens[0].quantidade).toBe(20)
+  })
+
+  test("um item novo já nasce limitado a 20", () => {
+    sacola().adicionar(item({ quantidade: 35 }))
+
+    expect(sacola().itens[0].quantidade).toBe(20)
+  })
+
+  test("alterar a quantidade respeita o teto de 20", () => {
+    sacola().adicionar(item())
+    sacola().alterarQuantidade(sacola().itens[0].chave, 21)
+
+    expect(sacola().itens[0].quantidade).toBe(20)
+  })
+
+  test("atingiuLimiteDoItem avisa só no teto", () => {
+    expect(atingiuLimiteDoItem(19)).toBe(false)
+    expect(atingiuLimiteDoItem(20)).toBe(true)
+  })
+})
+
+describe("chavesRealcadas", () => {
+  const cola = { chave: "cola", quantidade: 1 }
+  const guarana = { chave: "guarana", quantidade: 1 }
+
+  test("devolve o item que entrou", () => {
+    expect(chavesRealcadas([cola], [cola, guarana])).toEqual(["guarana"])
+  })
+
+  test("devolve o item cuja quantidade subiu", () => {
+    expect(chavesRealcadas([cola, guarana], [{ ...cola, quantidade: 2 }, guarana])).toEqual([
+      "cola",
+    ])
+  })
+
+  test("não devolve nada quando só diminui, remove ou nada muda", () => {
+    expect(chavesRealcadas([{ ...cola, quantidade: 3 }, guarana], [cola])).toEqual([])
+    expect(chavesRealcadas([cola], [cola])).toEqual([])
+  })
+})
+
+describe("intercalarRemovidos", () => {
+  const a = item({ produtoId: "a", nome: "A" })
+  const b = item({ produtoId: "b", nome: "B" })
+  const itemA = { ...a, chave: "a" }
+  const itemB = { ...b, chave: "b" }
+  const removido = { id: "x", item: { ...a, chave: "r" }, posicao: 1 }
+
+  test("sem removidos, só os itens", () => {
+    expect(intercalarRemovidos([itemA, itemB], [])).toEqual([
+      { tipo: "item", item: itemA },
+      { tipo: "item", item: itemB },
+    ])
+  })
+
+  test("o removido volta ao lugar de onde saiu", () => {
+    const linhas = intercalarRemovidos([itemA, itemB], [removido])
+
+    expect(linhas.map((linha) => linha.tipo)).toEqual(["item", "removido", "item"])
+  })
+
+  test("posição além do fim vai para o fim", () => {
+    const linhas = intercalarRemovidos([itemA], [{ ...removido, posicao: 5 }])
+
+    expect(linhas.map((linha) => linha.tipo)).toEqual(["item", "removido"])
+  })
+
+  test("com a sacola vazia, só o removido", () => {
+    expect(intercalarRemovidos([], [removido]).map((linha) => linha.tipo)).toEqual(["removido"])
+  })
+})
+
+describe("descricaoDaQuantidade", () => {
+  const base = { ...item({ precoUnitario: 15 }), chave: "x" }
+
+  test("uma unidade não precisa de descrição", () => {
+    expect(descricaoDaQuantidade(base)).toBeNull()
+  })
+
+  test("várias unidades mostram a conta com o preço de cada uma", () => {
+    expect(descricaoDaQuantidade({ ...base, quantidade: 2 })).toBe("2 × R$\u00a015,00")
+  })
+
+  test("item por peso mostra o peso somado, sem o ×", () => {
+    expect(descricaoDaQuantidade({ ...base, pesoGramas: 500, quantidade: 3 })).toBe("1,5 kg")
+    expect(descricaoDaQuantidade({ ...base, pesoGramas: 500, quantidade: 1 })).toBe("500 g")
+  })
+})
+
+describe("rotuloDoBotaoDaSacola", () => {
+  test("com o mínimo em falta, convida a adicionar o que falta", () => {
+    expect(rotuloDoBotaoDaSacola(17)).toBe("Adicionar mais R$\u00a017,00")
+  })
+
+  test("com o mínimo atingido, é continuar", () => {
+    expect(rotuloDoBotaoDaSacola(0)).toBe("Continuar")
   })
 })

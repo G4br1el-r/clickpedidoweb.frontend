@@ -2,7 +2,6 @@
 
 import {
   type ColumnDef,
-  FlexRender,
   type RowSelectionState,
   rowSelectionFeature,
   tableFeatures,
@@ -19,7 +18,7 @@ import {
   Trash2Icon,
 } from "lucide-react"
 import { AnimatePresence } from "motion/react"
-import { useDeferredValue, useMemo, useState } from "react"
+import { type ReactNode, useDeferredValue, useMemo, useState } from "react"
 import { NumericFormat } from "react-number-format"
 import { toast } from "sonner"
 import {
@@ -67,7 +66,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
 import {
   Table,
   TableBody,
@@ -84,18 +82,36 @@ import {
 } from "@/lib/admin/dados/consultas-entrega"
 import type { Bairro } from "@/lib/admin/dados/tipos"
 import { normalizar } from "@/lib/admin/regras/filtro-pedidos"
-import { efeitoDoLoteBairros, idsDoLote } from "@/lib/admin/regras/lote-bairros"
+import { efeitoDoLoteBairros } from "@/lib/admin/regras/lote-bairros"
+import { estadoDaMarcaGeral, marcarVarios } from "@/lib/admin/regras/lote-cardapio"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
+import {
+  linhaBloqueadaPeloLote,
+  linhasDoLote,
+  selecionadosDoLote,
+} from "@/lib/filiais/selecao-de-uma-filial"
+import { semFilial } from "@/lib/filiais/sem-filial"
+import type { FilialId } from "@/lib/filiais/tipos"
 import { plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { BotaoAcao, Cadeado, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
+import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoLista } from "../esqueletos"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
+import {
+  EtiquetaDeFilial,
+  SeletorDeFilialDoCadastro,
+  useFilialDoCadastro,
+} from "../filial-do-cadastro"
+import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
 import { BarraAtualizando } from "./atualizando"
 import { AvisoSemEntrega } from "./aviso-sem-entrega"
 import { BarraDeLoteBairros } from "./barra-de-lote-bairros"
-import { ALVO_DA_CAIXA, ALVO_DA_CHAVE, ALVO_DE_TOQUE, LinhaAnimada } from "./linha-animada"
+import { ALVO_DA_CAIXA, ALVO_DE_TOQUE, LinhaAnimada } from "./linha-animada"
 
 const recursos = tableFeatures({ rowSelectionFeature })
 
@@ -111,69 +127,124 @@ const dinheiro = {
 
 const aoErrar = (erro: Error) => toast.error(erro.message)
 
+function conteudo<Contexto>(
+  definicao: ReactNode | ((contexto: Contexto) => ReactNode) | undefined,
+  contexto: Contexto,
+) {
+  return typeof definicao === "function" ? definicao(contexto) : definicao
+}
+
 /**
  * Taxa editada na linha: parece texto até o ponteiro ou o foco chegar, e salva ao apertar
  * Enter ou sair do campo, se mudou.
  */
 function TaxaNaLinha({ bairro }: { bairro: Bairro }) {
-  const salvar = useSalvarBairro()
+  const salvar = useSalvarBairro(bairro.filialId)
+  const { bloqueado, motivo } = useBloqueio("editar")
   const [valor, setValor] = useState<number | undefined>(bairro.taxa)
   const confirmar = () => {
     if (valor === undefined || valor === bairro.taxa) return setValor(bairro.taxa)
     salvar.mutate(
-      { ...bairro, taxa: valor },
-      { onSuccess: (salvo) => toast.success(`Taxa de ${salvo.nome} salva.`), onError: aoErrar },
+      { ...semFilial(bairro), taxa: valor },
+      {
+        onSuccess: (salvo) =>
+          avisarComDesfazer(`Taxa de ${salvo.nome} salva.`, () =>
+            salvar.mutate({ ...semFilial(bairro), taxa: bairro.taxa }, { onError: aoErrar }),
+          ),
+        onError: aoErrar,
+      },
     )
   }
   return (
-    <NumericFormat
-      {...dinheiro}
-      aria-label={`Taxa de ${bairro.nome}`}
-      className={cn(
-        "ml-auto h-8 w-[5.5rem] border-transparent max-sm:h-11 bg-transparent text-right font-medium tabular-nums shadow-none sm:w-24 dark:bg-transparent",
-        "hover:border-border focus-visible:border-ring",
-        !bairro.ativo && "text-muted-foreground",
-      )}
-      value={valor ?? ""}
-      onValueChange={({ floatValue }) => setValor(floatValue)}
-      onBlur={confirmar}
-      onKeyDown={(evento) => {
-        if (evento.key === "Enter") {
-          evento.preventDefault()
-          confirmar()
-        }
-      }}
-    />
+    <ComMotivoDeBloqueio motivo={motivo}>
+      <NumericFormat
+        {...dinheiro}
+        aria-label={`Taxa de ${bairro.nome}`}
+        disabled={bloqueado}
+        className={cn(
+          "ml-auto h-8 w-[5.5rem] border-transparent max-sm:h-11 bg-transparent text-right font-medium tabular-nums shadow-none sm:w-24 dark:bg-transparent",
+          "hover:border-border focus-visible:border-ring",
+          !bairro.ativo && "text-muted-foreground",
+        )}
+        value={valor ?? ""}
+        onValueChange={({ floatValue }) => setValor(floatValue)}
+        onBlur={confirmar}
+        onKeyDown={(evento) => {
+          if (evento.key === "Enter") {
+            evento.preventDefault()
+            confirmar()
+          }
+        }}
+      />
+    </ComMotivoDeBloqueio>
+  )
+}
+
+function AtivoNaLinha({ bairro }: { bairro: Bairro }) {
+  const mudar = useMudarBairros(bairro.filialId)
+  const { bloqueado, motivo } = useBloqueio("editar")
+  return (
+    <ComMotivoDeBloqueio motivo={motivo}>
+      <Interruptor
+        aria-label={`${bairro.nome} ativo`}
+        marcado={bairro.ativo}
+        disabled={bloqueado}
+        aoMudar={(ativo) => {
+          mudar.mutate(
+            { ids: [bairro.id], mudanca: { ativo } },
+            {
+              onSuccess: () =>
+                avisarComDesfazer(`${bairro.nome} ${ativo ? "ativado" : "desativado"}.`, () =>
+                  mudar.mutate(
+                    { ids: [bairro.id], mudanca: { ativo: !ativo } },
+                    { onError: aoErrar },
+                  ),
+                ),
+              onError: aoErrar,
+            },
+          )
+          return null
+        }}
+      />
+    </ComMotivoDeBloqueio>
   )
 }
 
 function AcoesDaLinha({ bairro, aoEditar }: { bairro: Bairro; aoEditar: () => void }) {
-  const excluir = useExcluirBairro()
-  const salvar = useSalvarBairro()
+  const excluir = useExcluirBairro(bairro.filialId)
+  const salvar = useSalvarBairro(bairro.filialId)
   const [confirmando, setConfirmando] = useState(false)
+  const edicao = useBloqueio("editar")
+  const exclusao = useBloqueio("excluir")
   return (
     <div className="flex justify-end gap-1">
       {/* Do tablet em diante cabem os dois botões; no celular, um menu só. */}
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="max-sm:hidden"
-        aria-label={`Editar ${bairro.nome}`}
-        onClick={aoEditar}
-      >
-        <PencilIcon />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="max-sm:hidden"
-        aria-label={`Excluir ${bairro.nome}`}
-        onClick={() => setConfirmando(true)}
-      >
-        <Trash2Icon />
-      </Button>
+      <ComMotivoDeBloqueio motivo={edicao.motivo}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="max-sm:hidden"
+          aria-label={`Editar ${bairro.nome}`}
+          disabled={edicao.bloqueado}
+          onClick={aoEditar}
+        >
+          {edicao.bloqueado ? <Cadeado /> : <PencilIcon />}
+        </Button>
+      </ComMotivoDeBloqueio>
+      <ComMotivoDeBloqueio motivo={exclusao.motivo}>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="max-sm:hidden"
+          aria-label={`Excluir ${bairro.nome}`}
+          disabled={exclusao.bloqueado}
+          onClick={() => setConfirmando(true)}
+        >
+          {exclusao.bloqueado ? <Cadeado /> : <Trash2Icon />}
+        </Button>
+      </ComMotivoDeBloqueio>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
@@ -187,14 +258,22 @@ function AcoesDaLinha({ bairro, aoEditar }: { bairro: Bairro; aoEditar: () => vo
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={aoEditar}>
-            <PencilIcon />
-            Editar
-          </DropdownMenuItem>
-          <DropdownMenuItem variant="destructive" onSelect={() => setConfirmando(true)}>
-            <Trash2Icon />
-            Excluir
-          </DropdownMenuItem>
+          <ComMotivoDeBloqueio motivo={edicao.motivo}>
+            <DropdownMenuItem disabled={edicao.bloqueado} onSelect={aoEditar}>
+              {edicao.bloqueado ? <Cadeado /> : <PencilIcon />}
+              Editar
+            </DropdownMenuItem>
+          </ComMotivoDeBloqueio>
+          <ComMotivoDeBloqueio motivo={exclusao.motivo}>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={exclusao.bloqueado}
+              onSelect={() => setConfirmando(true)}
+            >
+              {exclusao.bloqueado ? <Cadeado /> : <Trash2Icon />}
+              Excluir
+            </DropdownMenuItem>
+          </ComMotivoDeBloqueio>
         </DropdownMenuContent>
       </DropdownMenu>
       <AlertDialog open={confirmando} onOpenChange={setConfirmando}>
@@ -213,17 +292,12 @@ function AcoesDaLinha({ bairro, aoEditar }: { bairro: Bairro; aoEditar: () => vo
               onClick={() =>
                 excluir.mutate(bairro.id, {
                   onSuccess: () =>
-                    toast.success(`${bairro.nome} excluído.`, {
-                      // O mesmo cadastro volta, com o mesmo id e a mesma taxa.
-                      action: {
-                        label: "Desfazer",
-                        onClick: () =>
-                          salvar.mutate(bairro, {
-                            onSuccess: () => toast.success(`${bairro.nome} voltou para a lista.`),
-                            onError: aoErrar,
-                          }),
-                      },
-                    }),
+                    avisarComDesfazer(`${bairro.nome} excluído.`, () =>
+                      salvar.mutate(semFilial(bairro), {
+                        onSuccess: () => toast.success(`${bairro.nome} voltou para a lista.`),
+                        onError: aoErrar,
+                      }),
+                    ),
                   onError: aoErrar,
                 })
               }
@@ -238,7 +312,8 @@ function AcoesDaLinha({ bairro, aoEditar }: { bairro: Bairro; aoEditar: () => vo
 }
 
 function JanelaBairro({ bairro, aoFechar }: { bairro: Bairro | null; aoFechar: () => void }) {
-  const salvar = useSalvarBairro()
+  const cadastro = useFilialDoCadastro(bairro?.filialId)
+  const salvar = useSalvarBairro(cadastro.filialId)
   const [cidade, setCidade] = useState(bairro?.cidade ?? "")
   const [nome, setNome] = useState(bairro?.nome ?? "")
   const [taxa, setTaxa] = useState<number | undefined>(bairro?.taxa)
@@ -249,8 +324,9 @@ function JanelaBairro({ bairro, aoFechar }: { bairro: Bairro | null; aoFechar: (
           className="flex flex-col gap-5"
           onSubmit={(evento) => {
             evento.preventDefault()
+            if (!cadastro.pronto) return
             salvar.mutate(
-              { ...(bairro ?? { ativo: true }), cidade, nome, taxa: taxa ?? 0 },
+              { ...(bairro ? semFilial(bairro) : { ativo: true }), cidade, nome, taxa: taxa ?? 0 },
               {
                 onSuccess: (salvo) => {
                   toast.success(`${salvo.nome} salvo.`)
@@ -266,6 +342,9 @@ function JanelaBairro({ bairro, aoFechar }: { bairro: Bairro | null; aoFechar: (
             <DialogDescription>A taxa entra no pedido de quem mora no bairro.</DialogDescription>
           </DialogHeader>
           <FieldGroup className="gap-4">
+            {!bairro && (
+              <SeletorDeFilialDoCadastro valor={cadastro.filialId} aoMudar={cadastro.escolher} />
+            )}
             <Field>
               <FieldLabel htmlFor="bairro-cidade">Cidade</FieldLabel>
               <Input
@@ -307,6 +386,7 @@ function JanelaBairro({ bairro, aoFechar }: { bairro: Bairro | null; aoFechar: (
             <BotaoCarregando
               type="submit"
               carregando={salvar.isPending}
+              disabled={!cadastro.pronto}
               rotuloCarregando="Salvando o bairro"
             >
               Salvar
@@ -318,8 +398,16 @@ function JanelaBairro({ bairro, aoFechar }: { bairro: Bairro | null; aoFechar: (
   )
 }
 
-function MudarTaxa({ ids, aoFechar }: { ids: string[]; aoFechar: (aplicou: boolean) => void }) {
-  const mudar = useMudarBairros()
+function MudarTaxa({
+  ids,
+  filialId,
+  aoFechar,
+}: {
+  ids: string[]
+  filialId?: FilialId
+  aoFechar: (aplicou: boolean) => void
+}) {
+  const mudar = useMudarBairros(filialId)
   const [taxa, setTaxa] = useState<number | undefined>()
   return (
     <Dialog open onOpenChange={(aberta) => !aberta && aoFechar(false)}>
@@ -375,14 +463,22 @@ function MudarTaxa({ ids, aoFechar }: { ids: string[]; aoFechar: (aplicou: boole
 
 /** Bairros e taxas: busca, cidade, taxa na linha e mudanças em lote. */
 export function PaginaBairros() {
-  const { data: bairros, isFetching } = useBairros()
-  const mudar = useMudarBairros()
+  const { data: bairros, isFetching, isError: comFalha, refetch: recarregar } = useBairros()
   const [busca, setBusca] = useState("")
   const [cidade, setCidade] = useState("todas")
   const [selecao, setSelecao] = useState<RowSelectionState>({})
   const [editando, setEditando] = useState<Bairro | null | "novo">(null)
   const [mudandoTaxa, setMudandoTaxa] = useState(false)
   const buscaAdiada = useDeferredValue(busca)
+  const marcados = useMemo(
+    () =>
+      new Set(
+        Object.entries(selecao)
+          .filter(([, marcado]) => marcado)
+          .map(([chave]) => chave),
+      ),
+    [selecao],
+  )
 
   const cidades = useMemo(
     () => [...new Set((bairros ?? []).map((bairro) => bairro.cidade))],
@@ -397,22 +493,30 @@ export function PaginaBairros() {
     )
   }, [bairros, cidade, buscaAdiada])
 
+  const chavesMarcaveis = useMemo(
+    () => linhasDoLote(visiveis, marcados).map(chaveDaLinha),
+    [visiveis, marcados],
+  )
+
   const colunas = useMemo<ColumnDef<typeof recursos, Bairro>[]>(
     () => [
       {
         id: "selecionar",
-        header: ({ table }) => (
+        header: () => (
           <Checkbox
             aria-label="Selecionar todos"
             className={ALVO_DA_CAIXA}
-            checked={
-              table.getIsAllRowsSelected()
-                ? true
-                : table.getIsSomeRowsSelected()
-                  ? "indeterminate"
-                  : false
+            checked={estadoDaMarcaGeral(marcados, chavesMarcaveis)}
+            onCheckedChange={(marcado) =>
+              setSelecao(
+                Object.fromEntries(
+                  [...marcarVarios(marcados, chavesMarcaveis, marcado === true)].map((chave) => [
+                    chave,
+                    true,
+                  ]),
+                ),
+              )
             }
-            onCheckedChange={(marcado) => table.toggleAllRowsSelected(marcado === true)}
           />
         ),
         cell: ({ row }) => (
@@ -420,6 +524,7 @@ export function PaginaBairros() {
             aria-label={`Selecionar ${row.original.nome}, ${row.original.cidade}`}
             className={ALVO_DA_CAIXA}
             checked={row.getIsSelected()}
+            disabled={linhaBloqueadaPeloLote(visiveis, marcados, row.original)}
             onCheckedChange={(marcado) => row.toggleSelected(marcado === true)}
           />
         ),
@@ -431,14 +536,17 @@ export function PaginaBairros() {
           <div className="flex min-w-0 items-center gap-3">
             <Traco tom="fim" className={cn("h-8 md:h-4", row.original.ativo && "invisible")} />
             <div className="flex min-w-0 flex-col gap-0.5">
-              <span
-                className={cn(
-                  "block max-w-[7.5rem] truncate font-medium transition-colors duration-200 sm:max-w-none",
-                  !row.original.ativo && "text-muted-foreground",
-                )}
-              >
-                {row.original.nome}
-              </span>
+              <div className="flex min-w-0 items-center gap-2">
+                <span
+                  className={cn(
+                    "block max-w-[7.5rem] truncate font-medium transition-colors duration-200 sm:max-w-none",
+                    !row.original.ativo && "text-muted-foreground",
+                  )}
+                >
+                  {row.original.nome}
+                </span>
+                <EtiquetaDeFilial filialId={row.original.filialId} />
+              </div>
               {/* No celular a cidade vem embaixo do bairro, no lugar da coluna. */}
               <span className="block max-w-[7.5rem] truncate text-[13px] text-muted-foreground md:hidden">
                 {row.original.cidade}
@@ -460,16 +568,7 @@ export function PaginaBairros() {
       {
         id: "ativo",
         header: "Ativo",
-        cell: ({ row }) => (
-          <Switch
-            aria-label={`${row.original.nome} ativo`}
-            className={ALVO_DA_CHAVE}
-            checked={row.original.ativo}
-            onCheckedChange={(ativo) =>
-              mudar.mutate({ ids: [row.original.id], mudanca: { ativo } }, { onError: aoErrar })
-            }
-          />
-        ),
+        cell: ({ row }) => <AtivoNaLinha bairro={row.original} />,
       },
       {
         id: "acoes",
@@ -479,21 +578,27 @@ export function PaginaBairros() {
         ),
       },
     ],
-    [mudar.mutate],
+    [marcados, chavesMarcaveis, visiveis],
   )
 
   const tabela = useTable({
     features: recursos,
     data: visiveis,
     columns: colunas,
-    getRowId: (bairro) => bairro.id,
+    getRowId: chaveDaLinha,
     state: { rowSelection: selecao },
     onRowSelectionChange: (atualizar: Updater<RowSelectionState>) =>
       setSelecao((atual) => (typeof atualizar === "function" ? atualizar(atual) : atualizar)),
   })
   // Só vale o que está na lista visível: o filtro esconde, e o lote não mexe no escondido.
-  const selecionados = idsDoLote(selecao, visiveis)
-  const efeito = efeitoDoLoteBairros(bairros ?? [], selecionados)
+  const doLote = selecionadosDoLote(visiveis, marcados)
+  const selecionados = doLote.map((bairro) => bairro.id)
+  const filialDoLote = doLote[0]?.filialId
+  const mudar = useMudarBairros(filialDoLote)
+  const efeito = efeitoDoLoteBairros(
+    (bairros ?? []).filter((bairro) => bairro.filialId === filialDoLote),
+    selecionados,
+  )
   const ocupada =
     mudar.isPending && mudar.variables?.mudanca.ativo !== undefined
       ? mudar.variables.mudanca.ativo
@@ -506,8 +611,9 @@ export function PaginaBairros() {
       { ids, mudanca: { ativo } },
       {
         onSuccess: () => {
-          toast.success(
+          avisarComDesfazer(
             `${plural(ids.length, ativo ? "bairro ativado" : "bairro desativado", ativo ? "bairros ativados" : "bairros desativados")}.`,
+            () => mudar.mutate({ ids, mudanca: { ativo: !ativo } }, { onError: aoErrar }),
           )
           setSelecao({})
         },
@@ -540,16 +646,18 @@ export function PaginaBairros() {
             : "Sem bairro cadastrado, vale a taxa padrão das configurações da loja."
         }
         acoes={
-          <Button type="button" onClick={() => setEditando("novo")}>
+          <BotaoAcao acao="criar" type="button" onClick={() => setEditando("novo")}>
             <PlusIcon data-icon="inline-start" />
             Novo bairro
-          </Button>
+          </BotaoAcao>
         }
       />
 
       <AvisoSemEntrega />
 
-      {!bairros ? (
+      {comFalha && !bairros ? (
+        <FalhaAoCarregar titulo="Não deu para carregar os bairros" aoTentar={() => recarregar()} />
+      ) : !bairros ? (
         <EsqueletoLista rotulo="Carregando os bairros" linhas={8} />
       ) : bairros.length === 0 ? (
         <Empty className="border border-border/70">
@@ -564,10 +672,10 @@ export function PaginaBairros() {
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button type="button" onClick={() => setEditando("novo")}>
+            <BotaoAcao acao="criar" type="button" onClick={() => setEditando("novo")}>
               <PlusIcon data-icon="inline-start" />
               Cadastrar o primeiro bairro
-            </Button>
+            </BotaoAcao>
           </EmptyContent>
         </Empty>
       ) : (
@@ -619,7 +727,7 @@ export function PaginaBairros() {
                   <TableRow key={grupo.id} className="hover:bg-transparent">
                     {grupo.headers.map((cabecalho) => (
                       <TableHead key={cabecalho.id} className={classeDaColuna(cabecalho.column.id)}>
-                        <FlexRender header={cabecalho} />
+                        {conteudo(cabecalho.column.columnDef.header, cabecalho.getContext())}
                       </TableHead>
                     ))}
                   </TableRow>
@@ -641,7 +749,7 @@ export function PaginaBairros() {
                             celula.column.id === "nome" && "py-2.5",
                           )}
                         >
-                          <FlexRender cell={celula} />
+                          {conteudo(celula.column.columnDef.cell, celula.getContext())}
                         </TableCell>
                       ))}
                     </LinhaAnimada>
@@ -703,6 +811,7 @@ export function PaginaBairros() {
       {mudandoTaxa && (
         <MudarTaxa
           ids={selecionados}
+          filialId={filialDoLote}
           aoFechar={(aplicou) => {
             setMudandoTaxa(false)
             if (aplicou) setSelecao({})

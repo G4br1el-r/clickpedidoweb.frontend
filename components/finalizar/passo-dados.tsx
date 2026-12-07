@@ -3,12 +3,19 @@
 import { SparklesIcon } from "lucide-react"
 import { Controller, useFormContext } from "react-hook-form"
 import { PatternFormat } from "react-number-format"
+import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import type { DadosCheckout } from "@/lib/checkout"
 import { CabecalhoPasso } from "./cabecalho-passo"
 import { Campo, ESTILO_CAMPO } from "./campo"
 
-export function PassoDados({ lembrado }: { lembrado: boolean }) {
+export function PassoDados({
+  lembrado,
+  aoUsarMeusDados,
+}: {
+  lembrado: boolean
+  aoUsarMeusDados?: () => void
+}) {
   const {
     register,
     control,
@@ -22,10 +29,22 @@ export function PassoDados({ lembrado }: { lembrado: boolean }) {
         descricao="Usamos seu WhatsApp só para avisar o andamento do pedido."
       />
       {lembrado && (
-        <p className="-mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-          <SparklesIcon className="size-4 shrink-0" aria-hidden="true" />
-          Preenchemos com os dados do seu último pedido.
-        </p>
+        <div className="-mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+          <p className="flex items-center gap-2">
+            <SparklesIcon className="size-4 shrink-0" aria-hidden="true" />
+            Preenchemos com os dados do seu último pedido.
+          </p>
+          {aoUsarMeusDados && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 rounded-full px-3 text-sm font-medium text-marca-texto hover:bg-muted"
+              onClick={aoUsarMeusDados}
+            >
+              Usar meus dados
+            </Button>
+          )}
+        </div>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
         <Campo id="nome" rotulo="Nome" erro={errors.nome?.message}>

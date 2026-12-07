@@ -39,11 +39,10 @@ test.describe("botão de adicionar", () => {
     await abrirCardapio(page)
     const mais = page.getByTestId("adicionar-refrigerante-cola")
     await mais.scrollIntoViewIfNeeded()
-    // 22 unidades: os quatro controles à vista e um número de dois dígitos.
-    for (let vez = 0; vez < 22; vez += 1) await mais.click()
+    for (let vez = 0; vez < 20; vez += 1) await mais.click()
     await expect(page.getByTestId("quantidade-refrigerante-cola")).toHaveAttribute(
       "aria-label",
-      "22 na sacola",
+      "20 na sacola",
     )
     await page.waitForTimeout(700)
     const cartao = await caixa(page.getByTestId("produto-refrigerante-cola"))

@@ -39,11 +39,6 @@ type PainelLojaProps = {
   aoBuscar: (termo: string) => void
 }
 
-/**
- * Régua do que a pessoa precisa saber antes de pedir, entre dois fios, e a busca.
- * No celular, a régua vem primeiro e a busca embaixo; do tablet em diante, ficam lado a lado.
- * Com a barra grudada no topo, a busca passa para a barra.
- */
 export function PainelLoja({ termo, aoBuscar }: PainelLojaProps) {
   const loja = useLoja()
   const horario = loja.horarios.find(({ horario: valor }) => valor !== "Fechado")

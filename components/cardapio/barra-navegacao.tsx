@@ -16,7 +16,7 @@ import { AnimatePresence, motion } from "motion/react"
 import Image from "next/image"
 import Link from "next/link"
 import { useTheme } from "next-themes"
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { Dica } from "@/components/dica"
 import { Entrada } from "@/components/entrada"
 import { IconeSacola } from "@/components/sacola/ilha-sacola"
@@ -51,13 +51,10 @@ type BarraNavegacaoProps = {
   termo: string
   aoBuscar: (termo: string) => void
   aoVerDetalhes: () => void
-  /** Fecha o campo sem apagar o texto (a lista continua filtrada). */
   aoRecolherBusca: () => void
-  /** Avisa quando a barra gruda ou solta do topo (no celular, as ações vão para a barra de baixo). */
   aoGrudar?: (grudada: boolean) => void
 }
 
-/** Detecta quando a barra encosta no topo, para ela mudar de visual. */
 function useGrudada() {
   const refMarcador = useRef<HTMLDivElement>(null)
   const [grudada, setGrudada] = useState(false)
@@ -65,9 +62,6 @@ function useGrudada() {
   useEffect(() => {
     const marcador = refMarcador.current
     if (!marcador) return
-    // Mede a posição a cada rolagem, num quadro só. Um observador de interseção perde o caso
-    // em que o marcador nasce abaixo da dobra (celular deitado, com a foto da loja) e salta
-    // para acima da tela sem cruzá-la.
     let quadro = 0
     const medir = () => {
       quadro = 0
@@ -89,10 +83,6 @@ function useGrudada() {
   return { refMarcador, grudada }
 }
 
-/**
- * Parada, a barra é transparente e as categorias são abas de texto.
- * Ao grudar no topo, ganha o fundo da página, um fio embaixo e a marca da loja. Sem vidro nem sombra.
- */
 export function BarraNavegacao({
   categorias,
   ativa,
@@ -110,18 +100,14 @@ export function BarraNavegacao({
   const refChips = useRef(new Map<string, HTMLButtonElement>())
   const refCampo = useRef<HTMLInputElement>(null)
   const { refMarcador, grudada } = useGrudada()
-  // No celular, as ações (busca, mais opções, sacola) moram na barra de baixo; aqui só as categorias.
   const telaGrande = useTelaGrande()
   useEffect(() => aoGrudar?.(grudada), [grudada, aoGrudar])
-  // A busca da barra só existe com a barra grudada; parada, a busca é a do painel da loja.
   const buscaAberta = buscando && grudada
 
   useEffect(() => {
     if (buscaAberta) refCampo.current?.focus()
   }, [buscaAberta])
 
-  // A busca aberta cobre as categorias; sem foco por 3 s, ela se recolhe sozinha.
-  // O texto continua valendo: a lista segue filtrada e a lupa ganha um pontinho.
   const recolher = useRef<ReturnType<typeof setTimeout> | null>(null)
   function cancelarRecolher() {
     if (recolher.current) clearTimeout(recolher.current)
@@ -138,9 +124,8 @@ export function BarraNavegacao({
     [],
   )
 
-  // Quais setas fazem sentido agora: medido ao rolar, ao mudar o tamanho e ao trocar as categorias.
   const [setas, setSetas] = useState({ anterior: false, proxima: false })
-  function medirSetas() {
+  const medirSetas = useCallback(() => {
     const lista = refCategorias.current
     if (!lista) return
     const novas = setasDaRolagem({
@@ -151,16 +136,21 @@ export function BarraNavegacao({
     setSetas((atuais) =>
       atuais.anterior === novas.anterior && atuais.proxima === novas.proxima ? atuais : novas,
     )
-  }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: mede de novo quando as categorias mudam ou a busca fecha.
+  }, [])
+
   useEffect(() => {
     const lista = refCategorias.current
     if (!lista) return
     medirSetas()
     const observador = new ResizeObserver(medirSetas)
     observador.observe(lista)
-    return () => observador.disconnect()
-  }, [categorias, buscaAberta])
+    const trocaDeCategorias = new MutationObserver(medirSetas)
+    trocaDeCategorias.observe(lista, { childList: true })
+    return () => {
+      observador.disconnect()
+      trocaDeCategorias.disconnect()
+    }
+  }, [medirSetas])
 
   function rolarCategorias(direcao: 1 | -1) {
     const lista = refCategorias.current
@@ -176,8 +166,6 @@ export function BarraNavegacao({
     const lista = refCategorias.current
     const chip = ativa ? refChips.current.get(ativa) : null
     if (!lista || !chip) return
-    // Rola só a lista de categorias, e só quando a ativa sai de vista: o mínimo para ela
-    // aparecer com uma folga. Assim o sublinhado não disputa o movimento com o trilho.
     const folga = 24
     const inicio = chip.offsetLeft - folga
     const fim = chip.offsetLeft + chip.offsetWidth + folga - lista.clientWidth
@@ -187,7 +175,6 @@ export function BarraNavegacao({
     lista.scrollTo({ left: Math.max(0, destino), behavior: reduzido ? "auto" : "smooth" })
   }, [ativa])
 
-  // Entrada e saída discretas dos botões da barra: sem quique, só um leve crescer.
   const surgir = {
     initial: { opacity: 0, width: 0, scale: 0.85 },
     animate: { opacity: 1, width: "auto", scale: 1 },
@@ -207,18 +194,10 @@ export function BarraNavegacao({
           grudada ? "border-border bg-background" : "border-border/70 bg-background",
         )}
       >
-        {/*
-         * Três zonas do tablet em diante: marca toda à esquerda, categorias no centro e
-         * ações toda à direita. No celular, as categorias ocupam o espaço e as ações vêm à direita.
-         */}
         <Entrada
           atraso={0.1}
-          // As laterais nunca ficam menores que o que têm dentro (as ações não cobrem as categorias);
-          // havendo espaço, ficam iguais e as categorias ficam no centro exato.
-          // Parada, as abas ocupam a coluna, alinhadas à esquerda como o resto da página.
-          // Grudada, viram três zonas: marca, categorias no centro e ações.
           className={cn(
-            "mx-auto flex h-11 w-full max-w-[1120px] items-center gap-2 px-4 md:gap-4 md:px-6",
+            "mx-auto flex h-11 w-full max-w-(--coluna-vitrine) items-center gap-2 px-4 md:gap-4 md:px-6",
             grudada && "md:grid md:grid-cols-[1fr_minmax(0,560px)_1fr]",
           )}
         >
@@ -227,7 +206,6 @@ export function BarraNavegacao({
               {grudada && (
                 <motion.div
                   key="marca"
-                  // Só onde cabe sem encostar nas categorias (computador de 1280 px em diante).
                   className="hidden shrink-0 items-center gap-2.5 overflow-hidden xl:flex"
                   initial={{ opacity: 0, x: -12 }}
                   animate={{ opacity: 1, x: 0 }}
@@ -246,16 +224,11 @@ export function BarraNavegacao({
           </div>
 
           <div className="min-w-0 flex-1 md:w-full">
-            {/*
-             * Troca suave entre a busca e as categorias: a busca recolhe em direção à lupa,
-             * com um leve desfoque, e só então as categorias voltam, deslizando de leve.
-             */}
             <AnimatePresence mode="wait" initial={false}>
               {buscaAberta ? (
                 <motion.div
                   key="busca"
                   className="w-full origin-right"
-                  // O campo só entra depois que as categorias saem: o foco vem quando ele aparece.
                   onAnimationStart={() => refCampo.current?.focus()}
                   initial={{ opacity: 0, scaleX: 0.94, filter: "blur(3px)" }}
                   animate={{ opacity: 1, scaleX: 1, filter: "blur(0px)" }}
@@ -295,10 +268,6 @@ export function BarraNavegacao({
                   exit={{ opacity: 0, transition: { duration: 0.15 } }}
                   transition={{ duration: 0.4, ease: [0.23, 1, 0.32, 1] }}
                 >
-                  {/*
-                   * No celular, a faixa corre de borda a borda da tela (o respiro interno alinha o texto
-                   * da primeira aba à coluna). No computador, parada, o texto encosta na margem da coluna.
-                   */}
                   <div
                     className={cn(
                       "-mx-4 flex min-w-0 md:mx-0",
@@ -306,15 +275,7 @@ export function BarraNavegacao({
                     )}
                   >
                     <div className="relative flex max-w-full min-w-0">
-                      {/*
-                       * Trilho: as categorias ganham uma superfície em vez de flutuar soltas. Ele mesmo
-                       * rola de lado, então termina sempre arredondado dentro da coluna. Tem a altura
-                       * do campo de busca (44 px): trocar um pelo outro não mexe em nada.
-                       * As pontas terminam retas: as categorias seguem corridas até a borda.
-                       */}
                       <motion.div
-                        // A pílula e as vizinhas animam dentro de um trilho que rola: o motion
-                        // precisa medir essa rolagem, senão a pílula volta no meio do caminho.
                         layoutScroll
                         ref={refCategorias}
                         onScroll={medirSetas}
@@ -339,12 +300,10 @@ export function BarraNavegacao({
                                   : "text-muted-foreground hover:text-foreground",
                               )}
                             >
-                              {/* A barra na cor da loja é o único marcador; só ela viaja entre as abas. */}
                               {selecionada && (
                                 <motion.span
                                   layoutId="categoria-ativa"
                                   aria-hidden="true"
-                                  // Barra curta e centrada: só desliza entre as abas, sem mudar de largura.
                                   className="absolute bottom-0 left-[calc(50%-10px)] h-0.5 w-5 rounded-full bg-primary"
                                   transition={{ type: "spring", duration: 0.3, bounce: 0 }}
                                 />
@@ -354,7 +313,7 @@ export function BarraNavegacao({
                           )
                         })}
                       </motion.div>
-                      {/* Setas só com mouse: no toque, a pessoa arrasta o trilho com o dedo. */}
+
                       {setas.anterior && (
                         <SetaDoTrilho lado="anterior" aoClicar={() => rolarCategorias(-1)} />
                       )}
@@ -368,14 +327,9 @@ export function BarraNavegacao({
             </AnimatePresence>
           </div>
 
-          {/*
-           * Ações da barra grudada em dois grupos, com respiro e um fio entre eles:
-           * utilidades leves (busca e mais opções) e as ações (Pedidos e a sacola, em destaque).
-           */}
           {telaGrande && (
             <div className="flex shrink-0 items-center gap-2 md:justify-self-end">
               <div className="flex shrink-0 items-center gap-1">
-                {/* Um só botão: a lupa vira X no mesmo lugar, sem deslizar. */}
                 <AnimatePresence initial={false}>
                   {grudada && (
                     <motion.div key="busca" className="shrink-0" {...surgir}>
@@ -414,7 +368,7 @@ export function BarraNavegacao({
                               {buscaAberta ? <XIcon /> : <SearchIcon />}
                             </motion.span>
                           </AnimatePresence>
-                          {/* Busca recolhida com texto: o pontinho lembra que a lista está filtrada. */}
+
                           {!buscaAberta && termo && (
                             <span
                               aria-hidden="true"
@@ -450,7 +404,6 @@ export function BarraNavegacao({
   )
 }
 
-/** Seta sobre a ponta do trilho, do mesmo tamanho dele. Só existe para quem usa mouse. */
 function SetaDoTrilho({ lado, aoClicar }: { lado: "anterior" | "proxima"; aoClicar: () => void }) {
   const anterior = lado === "anterior"
   return (
@@ -468,23 +421,18 @@ function SetaDoTrilho({ lado, aoClicar }: { lado: "anterior" | "proxima"; aoClic
   )
 }
 
-/**
- * Três pontinhos do cabeçalho grudado: "A loja", "Compartilhar" e o tema.
- * Traz também o tema; no celular, onde não cabem mais botões, traz ainda "Pedidos".
- */
 export function MenuMais({
   aoVerDetalhes,
   lado = "bottom",
+  somenteLoja = false,
 }: {
   aoVerDetalhes: () => void
-  /** Na barra de baixo do celular, o menu abre para cima. */
   lado?: "top" | "bottom"
+  somenteLoja?: boolean
 }) {
   const lojaEscolhida = useLoja()
   const { resolvedTheme, setTheme } = useTheme()
   const escuro = resolvedTheme === "dark"
-  // A dica fica quieta com o menu aberto e logo depois de fechar: ela nasceria em cima
-  // do menu e voltaria a aparecer quando o foco retorna ao botão.
   const [aberto, setAberto] = useState(false)
   const [recemFechado, setRecemFechado] = useState(false)
   const pausa = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -529,15 +477,17 @@ export function MenuMais({
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuItem
-            asChild
-            className="h-11 gap-3 rounded-xl text-[15px] font-semibold text-marca-texto"
-          >
-            <Link href="/pedidos">
-              <ReceiptTextIcon />
-              Pedidos
-            </Link>
-          </DropdownMenuItem>
+          {!somenteLoja && (
+            <DropdownMenuItem
+              asChild
+              className="h-11 gap-3 rounded-xl text-[15px] font-semibold text-marca-texto"
+            >
+              <Link href="/pedidos">
+                <ReceiptTextIcon />
+                Pedidos
+              </Link>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem className="h-11 gap-3 rounded-xl text-[15px]" onSelect={aoVerDetalhes}>
             <StoreIcon />A loja
           </DropdownMenuItem>
@@ -548,14 +498,18 @@ export function MenuMais({
             <Share2Icon />
             Compartilhar
           </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem
-            className="h-11 gap-3 rounded-xl text-[15px]"
-            onSelect={() => setTheme(escuro ? "light" : "dark")}
-          >
-            {escuro ? <SunIcon /> : <MoonIcon />}
-            {escuro ? "Tema claro" : "Tema escuro"}
-          </DropdownMenuItem>
+          {!somenteLoja && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                className="h-11 gap-3 rounded-xl text-[15px]"
+                onSelect={() => setTheme(escuro ? "light" : "dark")}
+              >
+                {escuro ? <SunIcon /> : <MoonIcon />}
+                {escuro ? "Tema claro" : "Tema escuro"}
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

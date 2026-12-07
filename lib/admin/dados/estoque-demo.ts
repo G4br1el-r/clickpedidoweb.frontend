@@ -1,7 +1,8 @@
 import { addHours, format, startOfDay, subDays } from "date-fns"
+import { VARIACAO_PADRAO, type VariacaoDaFilial } from "@/lib/filiais/variacao"
 import { saldoDepois } from "../regras/estoque"
 import { SEGMENTOS_PAINEL, type SegmentoPainelId } from "../segmentos-painel"
-import { sorteadorDaSemente } from "./gerar-pedidos"
+import { ESCALA_DO_SAL_DA_FILIAL, sorteadorDaSemente } from "./gerar-pedidos"
 import type { CatalogoLoja, ControleEstoque, MovimentoEstoque, Produto } from "./tipos"
 
 /** Revenda nas lojas de comida: o que sai pronto da prateleira. */
@@ -27,13 +28,17 @@ export function semearEstoque({
   catalogo,
   segmento,
   agora,
+  variacao = VARIACAO_PADRAO,
 }: {
   catalogo: CatalogoLoja
   segmento: SegmentoPainelId
   agora: Date
+  variacao?: VariacaoDaFilial
 }): { produtos: Produto[]; movimentos: MovimentoEstoque[] } {
   const indice = SEGMENTOS_PAINEL.findIndex((item) => item.id === segmento)
-  const sorte = sorteadorDaSemente(Number(format(agora, "yyyyMMdd")) * 10 + indice + 7)
+  const sorte = sorteadorDaSemente(
+    Number(format(agora, "yyyyMMdd")) * 10 + indice + 7 + variacao.sal * ESCALA_DO_SAL_DA_FILIAL,
+  )
   const categorias = new Map(catalogo.categorias.map((item) => [item.id, item.nome]))
   const hoje = startOfDay(agora)
   const semanaPassada = addHours(subDays(hoje, 7), 9)

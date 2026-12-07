@@ -38,6 +38,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
+import { useTelaAtual } from "@/lib/admin/acesso"
 import {
   useAtribuirMotoboy,
   useAvancarPedido,
@@ -47,6 +48,7 @@ import {
   useMotoboys,
   usePedido,
 } from "@/lib/admin/dados/consultas"
+import { useEscopoDoAdmin, useFilialDeLeitura } from "@/lib/admin/dados/escopo"
 import type { MotivoCancelamento, Pedido } from "@/lib/admin/dados/tipos"
 import {
   enderecoEmTexto,
@@ -64,13 +66,16 @@ import {
   rotuloPagamento,
 } from "@/lib/admin/regras/rotulos"
 import { etapasDoCaminho, rotuloAcao, rotuloStatus, tomDoStatus } from "@/lib/admin/regras/status"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { temModulo } from "@/lib/admin/segmentos-painel"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais } from "@/lib/formato"
 import { descricaoDoTroco } from "@/lib/pedido"
 import { cn } from "@/lib/utils"
+import { BotaoAcao, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
 import { AcoesAgendamento } from "../agendamentos/acoes-agendamento"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { useImpressaoDePedidos } from "../impressao/impressao-de-pedidos"
+import { acaoDeCancelar } from "./acao-de-cancelar"
 import { usePedidoAberto } from "./estado-lista"
 import { PesagemPedido } from "./pesagem-pedido"
 import { rotuloSituacao, SeloStatus } from "./selos"
@@ -161,14 +166,18 @@ const aviso = {
 }
 
 function Conteudo({ pedido }: { pedido: Pedido }) {
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
-  const { data: loja } = useLoja()
-  const { data: motoboys = [] } = useMotoboys()
+  const { segmento: segmentoDoEscopo, filiais } = useEscopoDoAdmin()
+  const segmento =
+    filiais.find((filial) => filial.id === pedido.filialId)?.segmento ?? segmentoDoEscopo
+  const { data: loja } = useLoja(pedido.filialId)
+  const { data: todosOsMotoboys = [] } = useMotoboys()
+  const motoboys = todosOsMotoboys.filter((item) => item.filialId === pedido.filialId)
   const avancar = useAvancarPedido()
   const cancelar = useCancelarPedido()
   const pagar = useMarcarPago()
   const atribuir = useAtribuirMotoboy()
   const impressao = useImpressaoDePedidos()
+  const { bloqueado: motoboyBloqueado, motivo: motivoDoMotoboy } = useBloqueio("editar")
 
   const acao = rotuloAcao(pedido.tipo, pedido.status)
   const encerrado = pedido.status === "concluido" || pedido.status === "cancelado"
@@ -183,6 +192,7 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
         <div className="flex items-center gap-2 pr-8">
           <SheetTitle className="text-lg">Pedido #{pedido.numero}</SheetTitle>
           <SeloStatus pedido={pedido} />
+          <EtiquetaDeFilial filialId={pedido.filialId} />
         </div>
         <SheetDescription className="first-letter:uppercase">
           {rotuloCanal(pedido.tipo)} · {dataEHora(pedido.criadoEm)}
@@ -252,7 +262,7 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
           )}
         </Bloco>
 
-        <PesagemPedido key={pedido.id} pedido={pedido} loja={nomeLoja} />
+        <PesagemPedido key={chaveDaLinha(pedido)} pedido={pedido} loja={nomeLoja} />
 
         <Bloco titulo="Cliente">
           <div className="flex flex-col gap-0.5 text-sm">
@@ -337,28 +347,33 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
         {comMotoboy && (
           <Bloco titulo="Motoboy">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-              <Select
-                value={pedido.motoboyId ?? ""}
-                onValueChange={(motoboyId) =>
-                  atribuir.mutate({ id: pedido.id, motoboyId }, { onError: aviso.onError })
-                }
-                disabled={encerrado}
-              >
-                <SelectTrigger aria-label="Motoboy" className="sm:w-48">
-                  <SelectValue placeholder="Escolher motoboy" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    {motoboys
-                      .filter((item) => item.ativo)
-                      .map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.nome}
-                        </SelectItem>
-                      ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
+              <ComMotivoDeBloqueio motivo={motivoDoMotoboy}>
+                <Select
+                  value={pedido.motoboyId ?? ""}
+                  onValueChange={(motoboyId) =>
+                    atribuir.mutate(
+                      { id: pedido.id, motoboyId, filialId: pedido.filialId },
+                      { onError: aviso.onError },
+                    )
+                  }
+                  disabled={encerrado || motoboyBloqueado}
+                >
+                  <SelectTrigger aria-label="Motoboy" className="sm:w-48">
+                    <SelectValue placeholder="Escolher motoboy" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      {motoboys
+                        .filter((item) => item.ativo)
+                        .map((item) => (
+                          <SelectItem key={item.id} value={item.id}>
+                            {item.nome}
+                          </SelectItem>
+                        ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+              </ComMotivoDeBloqueio>
               {motoboy && (
                 <Button asChild variant="outline" size="sm">
                   <a
@@ -381,14 +396,17 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
 
       <SheetFooter className="border-t border-border/70 sm:flex-row sm:flex-wrap">
         {acao ? (
-          <Button
+          <BotaoAcao
+            acao="editar"
             type="button"
             className="sm:flex-1"
             disabled={avancar.isPending}
-            onClick={() => avancar.mutate({ id: pedido.id, de: pedido.status }, aviso)}
+            onClick={() =>
+              avancar.mutate({ id: pedido.id, de: pedido.status, filialId: pedido.filialId }, aviso)
+            }
           >
             {acao}
-          </Button>
+          </BotaoAcao>
         ) : (
           pedido.tipo === "mesa" &&
           pedido.status === "pronto" && (
@@ -405,25 +423,34 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
               Pese o pedido antes de receber.
             </p>
           ) : (
-            <Button
+            <BotaoAcao
+              acao="editar"
               type="button"
               variant="outline"
               onClick={() =>
-                pagar.mutate(pedido.id, {
-                  onSuccess: () => toast.success("Pagamento registrado."),
-                  onError: aviso.onError,
-                })
+                pagar.mutate(
+                  { id: pedido.id, filialId: pedido.filialId },
+                  {
+                    onSuccess: () => toast.success("Pagamento registrado."),
+                    onError: aviso.onError,
+                  },
+                )
               }
             >
               Marcar como pago
-            </Button>
+            </BotaoAcao>
           ))}
         {!encerrado && (
           <ConfirmarCancelamento
             numero={pedido.numero}
             aoConfirmar={(motivo) =>
               cancelar.mutate(
-                { id: pedido.id, de: pedido.status, ...(motivo ? { motivo } : {}) },
+                {
+                  id: pedido.id,
+                  de: pedido.status,
+                  filialId: pedido.filialId,
+                  ...(motivo ? { motivo } : {}),
+                },
                 aviso,
               )
             }
@@ -443,12 +470,18 @@ function ConfirmarCancelamento({
   aoConfirmar: (motivo: MotivoCancelamento | undefined) => void
 }) {
   const [motivo, setMotivo] = useState<MotivoCancelamento | "">("")
+  const tela = useTelaAtual()
   return (
     <AlertDialog onOpenChange={(aberto) => aberto || setMotivo("")}>
       <AlertDialogTrigger asChild>
-        <Button type="button" variant="ghost" className="text-destructive">
+        <BotaoAcao
+          acao={acaoDeCancelar(tela)}
+          type="button"
+          variant="ghost"
+          className="text-destructive"
+        >
           Cancelar pedido
-        </Button>
+        </BotaoAcao>
       </AlertDialogTrigger>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -494,12 +527,14 @@ function ConfirmarCancelamento({
  * celular, sem sair da lista. Fechar ou voltar no navegador tira o pedido do endereço.
  */
 export function DetalhesPedido() {
-  const [id, setId] = usePedidoAberto()
+  const [aberto, abrir] = usePedidoAberto()
   const telaGrande = useTelaGrande()
-  const { data: pedido, isPending } = usePedido(id)
+  const filial = useFilialDeLeitura(aberto?.filialId)
+  const { data: lido, isPending } = usePedido(aberto?.id ?? null, aberto?.filialId)
+  const pedido = lido && filial ? { ...lido, filialId: filial.id } : null
 
   return (
-    <Sheet open={id !== null} onOpenChange={(aberto) => !aberto && setId(null)}>
+    <Sheet open={aberto !== null} onOpenChange={(aberta) => !aberta && abrir(null)}>
       <SheetContent
         side={telaGrande ? "right" : "bottom"}
         className="gap-0 data-[side=bottom]:max-h-[92dvh] data-[side=right]:w-full data-[side=right]:sm:max-w-md"

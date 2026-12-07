@@ -16,7 +16,7 @@ test.describe("início", () => {
       "em tela muito baixa o cabeçalho ocupa a primeira tela",
     )
     await abrirCardapio(page)
-    // O cardápio vem logo depois do cabeçalho: o primeiro produto já aparece na primeira tela.
+
     const primeiro = await caixa(
       page.locator("section[id^=categoria-]").first().getByRole("article").first(),
     )
@@ -35,7 +35,13 @@ test.describe("início", () => {
     await expect(cabecalho.getByText("20–30 min", { exact: true })).toBeVisible()
     await expect(cabecalho.getByText("R$ 30,00", { exact: true })).toBeVisible()
 
-    await page.getByRole("button", { name: "A loja" }).click()
+    const botaoDaLoja = page.getByRole("button", { name: "A loja" })
+    if (await botaoDaLoja.isVisible()) {
+      await botaoDaLoja.click()
+    } else {
+      await page.getByRole("button", { name: "Mais opções" }).first().click()
+      await page.getByRole("menuitem", { name: "A loja" }).click()
+    }
     const detalhes = page.getByRole("dialog")
     await expect(detalhes.getByText("Terça a domingo")).toBeVisible()
     await expect(detalhes.getByText("Av. da Tradição Italiana, 120, Centro")).toBeVisible()
@@ -120,6 +126,7 @@ test.describe("início", () => {
   test("em tela grande os produtos ficam em colunas", async ({ page }) => {
     const largura = page.viewportSize()?.width ?? 0
     test.skip(largura < 768, "uma coluna nesta largura")
+    test.skip(largura >= 1024 && largura < 1280, "com a sacola ao lado, uma coluna nesta largura")
     await abrirCardapio(page)
     const primeiro = await caixa(page.getByTestId("produto-calabresa"))
     const segundo = await caixa(page.getByTestId("produto-mussarela"))
@@ -127,29 +134,84 @@ test.describe("início", () => {
     expect(Math.abs(segundo.y - primeiro.y)).toBeLessThanOrEqual(1)
   })
 
-  test("no computador a lista fica numa coluna de leitura central, em duas colunas", async ({
+  test("no computador a lista ocupa a coluna principal, em duas colunas, ao lado da sacola", async ({
     page,
   }) => {
     const largura = page.viewportSize()?.width ?? 0
-    test.skip(largura < 1280, "coluna de leitura só no computador")
+    test.skip(largura < 1280, "duas colunas com a sacola ao lado só no computador")
     await abrirCardapio(page)
     const primeiro = await caixa(page.getByTestId("produto-calabresa"))
     const terceiro = await caixa(page.getByTestId("produto-frango"))
     expect(terceiro.y, "o terceiro desce para a linha de baixo").toBeGreaterThan(primeiro.y + 10)
     const grade = await caixa(page.getByTestId("grade-produtos").first())
-    expect(grade.width).toBeLessThanOrEqual(1120 - 48)
-    expect(Math.abs(grade.x + grade.width / 2 - largura / 2), "no centro").toBeLessThanOrEqual(2)
+    const sacola = await caixa(page.getByTestId("coluna-sacola"))
+    expect(grade.x + grade.width, "a lista termina antes da sacola").toBeLessThanOrEqual(sacola.x)
+    expect(grade.width, "a lista segue legível, sem esticar").toBeLessThanOrEqual(1480 - 48 - 320)
+    expect(grade.width, "e sem ficar espremida").toBeGreaterThanOrEqual(840)
+    const conjuntoCentro = (grade.x + sacola.x + sacola.width) / 2
+    expect(Math.abs(conjuntoCentro - largura / 2), "o conjunto fica centrado").toBeLessThanOrEqual(
+      30,
+    )
+  })
+
+  test("a partir de 1024 px a sacola fica ao lado do cardápio, presa à rolagem, sem sombra", async ({
+    page,
+  }) => {
+    const largura = page.viewportSize()?.width ?? 0
+    await abrirCardapio(page)
+    const coluna = page.getByTestId("coluna-sacola")
+    if (largura < 1024) {
+      await expect(coluna).toBeHidden()
+      return
+    }
+    await expect(coluna).toBeVisible()
+    await expect(coluna.getByRole("heading", { name: "Sua sacola" })).toBeVisible()
+    await expect(coluna.getByText("Sua sacola está vazia")).toBeVisible()
+    const medida = await caixa(coluna)
+    expect(Math.abs(medida.width - 360), "320 px de conteúdo mais o fio").toBeLessThanOrEqual(2)
+    const interna = coluna.locator("> div")
+    await expect(interna).toHaveCSS("box-shadow", "none")
+    await expect(interna).toHaveCSS("position", "sticky")
+
+    const cola = page.getByTestId("adicionar-refrigerante-cola")
+    await cola.scrollIntoViewIfNeeded()
+    await cola.click()
+    await expect(coluna.getByText("Refrigerante de cola 2L")).toBeVisible()
+    await expect(coluna.getByText(/Faltam R\$/).first()).toBeVisible()
+    await cola.click()
+    await expect(coluna.getByText("Pedido mínimo atingido")).toBeVisible()
+    await expect(coluna.getByRole("button", { name: /Continuar/ })).toBeEnabled()
+
+    await page.mouse.wheel(0, 1600)
+    await page.waitForTimeout(400)
+    await expect(coluna.getByRole("button", { name: /Continuar/ })).toBeInViewport({ ratio: 1 })
+    await verificarSemRolagemHorizontal(page)
+  })
+
+  test("com a coluna à vista, o ícone da sacola vira atalho e não abre painel", async ({
+    page,
+  }) => {
+    const largura = page.viewportSize()?.width ?? 0
+    test.skip(largura < 1024, "a coluna só existe a partir de 1024 px")
+    await abrirCardapio(page)
+    await page.mouse.wheel(0, 1200)
+    const icone = page.getByTestId("icone-sacola-fixo")
+    await esperarParado(icone)
+    await expect(icone).toHaveAccessibleName("Ir para a sacola")
+    await icone.click()
+    await expect(page.getByRole("dialog", { name: "Sua sacola" })).toHaveCount(0)
+    await expect(page.getByTestId("coluna-sacola")).toBeFocused()
   })
 
   test("a sacola é um ícone no topo que acompanha a rolagem e abre por cima de tudo", async ({
     page,
   }) => {
+    test.skip((page.viewportSize()?.width ?? 0) >= 1024, "a coluna da sacola substitui o painel")
     await abrirCardapio(page)
     await page.mouse.wheel(0, 1200)
     const icone = page.getByTestId("icone-sacola-fixo")
     await expect(icone).toBeInViewport({ ratio: 1 })
-    // O ícone ainda surge na barra que acabou de grudar; clicar no meio disso faz o
-    // Playwright rolar a página atrás dele, e a barra pode desgrudar.
+
     await esperarParado(icone)
     await icone.click()
     const ilha = page.getByRole("dialog", { name: "Sua sacola" })
@@ -176,7 +238,7 @@ test.describe("início", () => {
     await expect(ilha).toHaveAttribute("data-origem", "barra")
     await page.waitForTimeout(600)
     const medida = await caixa(ilha)
-    // Presa embaixo, perto do polegar, e inteira na tela.
+
     expect(medida.y + medida.height).toBeGreaterThan((viewport?.height ?? 0) - 40)
     expect(medida.y).toBeGreaterThanOrEqual(0)
     await page.keyboard.press("Escape")
@@ -189,6 +251,7 @@ test.describe("início", () => {
     viewport,
   }) => {
     const celular = (viewport?.width ?? 0) < 768
+    test.skip((viewport?.width ?? 0) >= 1024, "a coluna da sacola substitui o painel")
     await abrirCardapio(page)
     const cola = page.getByTestId("adicionar-refrigerante-cola")
     await cola.scrollIntoViewIfNeeded()
@@ -196,7 +259,7 @@ test.describe("início", () => {
     await page.waitForTimeout(700)
     if (!celular) await page.evaluate(() => window.scrollTo(0, 0))
     await page.waitForTimeout(300)
-    // Anota, quadro a quadro, onde está o fundo e quanto o conteúdo já apareceu.
+
     await page.evaluate(() => {
       const w = window as unknown as { quadros: unknown[] }
       w.quadros = []
@@ -208,7 +271,7 @@ test.describe("início", () => {
         )
         if (fundo && conteudo) {
           const f = fundo.getBoundingClientRect()
-          // O que a pessoa vê do conteúdo: se o fundo o recorta, só a parte dentro dele.
+
           const recortado =
             fundo.contains(conteudo) && getComputedStyle(fundo).overflow === "hidden"
           const r = conteudo.getBoundingClientRect()
@@ -235,7 +298,7 @@ test.describe("início", () => {
       () => (window as unknown as { quadros: { opacidade: number; sobra: number }[] }).quadros,
     )
     expect(quadros.length).toBeGreaterThan(10)
-    // Enquanto o conteúdo é visível, nada dele fica para fora do fundo (2 px de folga).
+
     const vazados = quadros.filter((q) => q.opacidade > 0.05 && q.sobra > 2)
     expect(vazados).toEqual([])
     expect(quadros.at(-1)?.opacidade).toBe(1)
@@ -336,13 +399,11 @@ test.describe("celular: categorias em cima, ações embaixo", () => {
     await expect(barra).toHaveAttribute("data-grudada", "true")
     await page.waitForTimeout(500)
 
-    // Em cima, só as categorias, na largura toda.
     await expect(barra.getByRole("button", { name: "Abrir busca" })).toHaveCount(0)
     await expect(barra.getByRole("button", { name: "Mais opções" })).toHaveCount(0)
     const trilho = await caixa(barra.locator('[aria-current="true"]').locator(".."))
     expect(trilho.width).toBeGreaterThanOrEqual((viewport?.width ?? 0) - 40)
 
-    // Embaixo, ao alcance do polegar.
     const doca = page.getByTestId("doca-celular")
     await expect(doca).toBeVisible()
     const medida = await caixa(doca)
@@ -351,7 +412,6 @@ test.describe("celular: categorias em cima, ações embaixo", () => {
     await expect(doca.getByRole("button", { name: "Mais opções" })).toBeVisible()
     await expect(doca.getByTestId("icone-sacola-fixo")).toBeVisible()
 
-    // A busca abre no topo, no lugar das categorias.
     await doca.getByRole("button", { name: "Abrir busca" }).click()
     await expect(barra.getByRole("searchbox", { name: "Buscar no cardápio" })).toBeFocused()
   })
@@ -365,7 +425,7 @@ test.describe("celular: categorias em cima, ações embaixo", () => {
     await page.getByTestId("adicionar-refrigerante-cola").click()
     const doca = page.getByTestId("doca-celular")
     await expect(doca.getByTestId("barra-sacola")).toBeVisible()
-    // O valor sai da roleta de dígitos: o nome acessível é o que se lê.
+
     await expect(doca.getByTestId("barra-sacola")).toHaveAccessibleName(/R\$\s15,00/)
   })
 })

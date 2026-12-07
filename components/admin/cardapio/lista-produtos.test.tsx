@@ -8,7 +8,7 @@ import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { reiniciarServidores } from "@/lib/admin/dados/consultas"
+import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaCardapio } from "./pagina-cardapio"
 
@@ -84,10 +84,41 @@ describe("PaginaCardapio", { timeout: 15_000 }, () => {
 
     await usuario.click(screen.getByRole("radio", { name: /Esgotados/ }))
     // A Água Mineral já nasce esgotada: a demonstração do estoque começa com ela zerada.
-    expect(screen.getAllByRole("listitem").map((item) => item.getAttribute("aria-label"))).toEqual([
+    const produtosNaLista = screen.getAllByRole("listitem", { name: /.+/ })
+    expect(produtosNaLista.map((item) => item.getAttribute("aria-label"))).toEqual([
       "Pastel de Carne",
       "Água Mineral",
     ])
+  })
+
+  test("ocultar pela chave avisa e o Desfazer devolve o produto ao cardápio", async () => {
+    const usuario = userEvent.setup()
+    renderizar()
+    const pastel = await linha("Pastel de Carne")
+
+    await usuario.click(pastel.getByRole("switch", { name: "Visível" }))
+    expect(await pastel.findByText("Oculto")).toBeInTheDocument()
+    expect(await screen.findByText("Pastel de Carne oculto do cardápio.")).toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    await waitFor(() => expect(pastel.queryByText("Oculto")).not.toBeInTheDocument())
+    expect(pastel.getByRole("switch", { name: "Visível" })).toBeChecked()
+  })
+
+  test("se a carga falha, mostra o erro e Tentar de novo traz o cardápio", async () => {
+    const usuario = userEvent.setup()
+    vi.spyOn(servidorDo("lanchonete").produtos, "listar").mockRejectedValueOnce(
+      new Error("sem rede"),
+    )
+    renderizar()
+
+    const alerta = await screen.findByRole("alert", {}, { timeout: 8000 })
+    expect(alerta).toHaveTextContent("Não foi possível carregar o cardápio")
+    expect(screen.queryByRole("status", { name: /Carregando/ })).not.toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    await linha("Pastel de Carne")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 
   test("preço na linha: Enter salva e Esc desfaz", async () => {

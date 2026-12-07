@@ -9,11 +9,11 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Skeleton } from "@/components/ui/skeleton"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCategorias, useProdutos } from "@/lib/admin/dados/consultas-cardapio"
+import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Produto } from "@/lib/admin/dados/tipos"
 import { emQuantidade, situacaoEstoque } from "@/lib/admin/regras/estoque"
 import { normalizar } from "@/lib/admin/regras/filtro-pedidos"
 import { precoDeBalcao } from "@/lib/admin/regras/pdv"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { emReais } from "@/lib/formato"
 import { cn } from "@/lib/utils"
 import { Traco } from "../traco"
@@ -70,7 +70,7 @@ export function CatalogoBalcao({
   /** Com o campo ligado ao atalho "/", a busca mostra a tecla. */
   campoBusca?: Ref<HTMLInputElement>
 }) {
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
+  const { segmento } = useEscopoDoAdmin()
   const { data: produtos } = useProdutos()
   const { data: categorias = [] } = useCategorias()
   const [busca, setBusca] = useState("")

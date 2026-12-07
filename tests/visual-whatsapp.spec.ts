@@ -2,10 +2,6 @@ import { expect, test } from "@playwright/test"
 import { esperarAnimacoes } from "./apoio"
 import { abrirConversa, type LojaDaConversa, PEDIDOS } from "./apoio-whatsapp"
 
-/**
- * Referência visual da conversa simulada no WhatsApp da loja, com o pedido já enviado e
- * todas as respostas da loja na tela. O relógio fica parado para os horários não mudarem.
- */
 const TELAS_VISUAIS = ["celular-390", "desktop-1920"]
 
 test.describe("visual da conversa no WhatsApp", () => {
@@ -20,7 +16,7 @@ test.describe("visual da conversa no WhatsApp", () => {
       test(`conversa ${loja}, tema ${nomeTema}`, async ({ page }) => {
         await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" })
         await abrirConversa(page, loja)
-        await expect(page.getByRole("link", { name: "Fazer novo pedido" })).toBeVisible({
+        await expect(page.getByRole("link", { name: "Acompanhar pedido" })).toBeVisible({
           timeout: 10_000,
         })
         await page.waitForLoadState("networkidle")

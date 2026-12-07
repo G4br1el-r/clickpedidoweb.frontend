@@ -28,6 +28,7 @@ import {
   textoDaConfirmacaoDeExclusao,
   textoDoLoteDeProdutos,
 } from "@/lib/admin/regras/lote-cardapio"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 
@@ -68,8 +69,9 @@ export function BarraDeLoteCardapio({
           className="sticky bottom-4 z-30 mx-auto flex w-full max-w-3xl flex-col gap-3 rounded-xl border border-border bg-card p-3 shadow-lg sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-3 sm:px-4"
         >
           <div className="flex items-center justify-between gap-3 sm:contents">
-            <p className="text-sm font-medium tabular-nums sm:mr-1">
+            <p className="flex items-center gap-2 text-sm font-medium tabular-nums sm:mr-1">
               {textoDoLoteDeProdutos(selecionados.length)}
+              <EtiquetaDeFilial filialId={selecionados[0]?.filialId} />
             </p>
             <Button
               type="button"
@@ -91,6 +93,7 @@ export function BarraDeLoteCardapio({
                 variant="outline"
                 size="sm"
                 className="max-md:h-11"
+                acao="editar"
                 carregando={aplicando === acao}
                 rotuloCarregando="Aplicando no cardápio"
                 disabled={ocupado || produtosQueMudam(selecionados, acao).length === 0}
@@ -105,6 +108,7 @@ export function BarraDeLoteCardapio({
               variant="destructive"
               size="sm"
               className="max-md:col-span-2 max-md:h-11"
+              acao="excluir"
               carregando={aplicando === "excluir"}
               rotuloCarregando="Excluindo do cardápio"
               disabled={ocupado}

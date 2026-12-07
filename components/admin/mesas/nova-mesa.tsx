@@ -3,7 +3,6 @@
 import { PlusIcon } from "lucide-react"
 import { useState } from "react"
 import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
 import {
   Dialog,
   DialogContent,
@@ -16,14 +15,21 @@ import {
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { useCriarMesa } from "@/lib/admin/dados/consultas-mesas"
+import { temModulo } from "@/lib/admin/segmentos-painel"
+import type { Filial } from "@/lib/filiais/tipos"
+import { BotaoAcao } from "../acao-protegida"
+import { SeletorDeFilialDoCadastro, useFilialDoCadastro } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
+
+const servePorTerMesas = (filial: Filial) => temModulo(filial.segmento, "mesas")
 
 /** Botão e janela de mesa nova: número único e, se quiser, um nome. */
 export function NovaMesa() {
   const [aberta, setAberta] = useState(false)
   const [numero, setNumero] = useState("")
   const [nome, setNome] = useState("")
-  const criar = useCriarMesa()
+  const { filialId, escolher, pronto } = useFilialDoCadastro()
+  const criar = useCriarMesa(filialId)
 
   return (
     <Dialog
@@ -33,14 +39,15 @@ export function NovaMesa() {
         if (!valor) {
           setNumero("")
           setNome("")
+          escolher(undefined)
         }
       }}
     >
       <DialogTrigger asChild>
-        <Button type="button" size="sm" className="max-sm:h-11">
+        <BotaoAcao acao="criar" type="button" size="sm" className="max-sm:h-11">
           <PlusIcon data-icon="inline-start" />
           Nova mesa
-        </Button>
+        </BotaoAcao>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
         <form
@@ -66,6 +73,11 @@ export function NovaMesa() {
             <DialogDescription>O número aparece na comanda e na cozinha.</DialogDescription>
           </DialogHeader>
           <FieldGroup>
+            <SeletorDeFilialDoCadastro
+              valor={filialId}
+              aoMudar={escolher}
+              servePara={servePorTerMesas}
+            />
             <Field>
               <FieldLabel htmlFor="mesa-numero">Número</FieldLabel>
               <Input
@@ -92,7 +104,9 @@ export function NovaMesa() {
           </FieldGroup>
           <DialogFooter>
             <BotaoCarregando
+              acao="criar"
               type="submit"
+              disabled={!pronto}
               carregando={criar.isPending}
               rotuloCarregando="Criando a mesa"
             >

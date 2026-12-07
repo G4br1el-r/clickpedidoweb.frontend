@@ -14,30 +14,41 @@ type AcaoCheckoutProps = {
   ultimo: boolean
   enviando: boolean
   total: number
-  /** Mostra o total também nos passos do meio (no celular, o total vai sempre no botão). */
   mostrarTotal?: boolean
+  fechada?: boolean
+  entregaPendente?: boolean
+  estimado?: boolean
+  voltarARevisao?: boolean
   testId: string
-  /** Id do formulário, quando o botão fica fora dele (a barra do polegar no celular). */
   form?: string
   className?: string
 }
 
-/**
- * A ação principal do checkout: continua nos passos e envia no último, com o total à vista.
- * O rótulo troca com um crossfade curto; enviando, o ícone vira o carregador do nicho.
- */
 export function AcaoCheckout({
   ultimo,
   enviando,
   total,
   mostrarTotal = false,
+  fechada = false,
+  entregaPendente = false,
+  estimado = false,
+  voltarARevisao = false,
   testId,
   form,
   className,
 }: AcaoCheckoutProps) {
   const { Carregador } = registroSegmentos[useLoja().segmento]
   const reduzido = useReducedMotion()
-  const rotulo = enviando ? "Enviando…" : ultimo ? "Enviar pedido" : "Continuar"
+  const bloqueada = fechada && ultimo
+  const rotulo = enviando
+    ? "Enviando…"
+    : bloqueada
+      ? "Loja fechada"
+      : ultimo
+        ? "Enviar pedido"
+        : voltarARevisao
+          ? "Voltar à revisão"
+          : "Continuar"
   const comTotal = ultimo || mostrarTotal
   const icone = enviando ? "enviando" : ultimo ? "enviar" : "seguir"
 
@@ -48,6 +59,7 @@ export function AcaoCheckout({
       size="cta"
       className={cn("justify-between gap-4 pr-4", className)}
       data-testid={testId}
+      disabled={bloqueada}
       aria-busy={enviando || undefined}
     >
       <span className="relative grid overflow-hidden">
@@ -55,12 +67,12 @@ export function AcaoCheckout({
           <motion.span
             key={rotulo}
             className="block whitespace-nowrap"
-            initial={reduzido ? { opacity: 0 } : { opacity: 0, y: 10, filter: "blur(2px)" }}
-            animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+            initial={reduzido ? { opacity: 0 } : { opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
             exit={
               reduzido
                 ? { opacity: 0, transition: { duration: 0.1 } }
-                : { opacity: 0, y: -10, filter: "blur(2px)", transition: { duration: 0.12 } }
+                : { opacity: 0, y: -10, transition: { duration: 0.12 } }
             }
             transition={{ duration: 0.2, ease: CURVA_SAIDA }}
           >
@@ -79,6 +91,10 @@ export function AcaoCheckout({
               className="font-semibold"
             />
             <span className="sr-only">{emReais(total)}</span>
+            {entregaPendente && <span className="text-sm font-medium opacity-80">+ entrega</span>}
+            {estimado && !entregaPendente && (
+              <span className="text-sm font-medium opacity-80">estimado</span>
+            )}
           </>
         )}
         <span className="relative grid size-7 place-items-center" aria-hidden="true">
@@ -92,7 +108,6 @@ export function AcaoCheckout({
               transition={{ duration: 0.18, ease: CURVA_SAIDA }}
             >
               {icone === "enviando" ? (
-                // O carregador usa a cor da loja: num disco claro, ele aparece sobre o botão.
                 <span className="grid size-7 place-items-center rounded-full bg-background">
                   <Carregador className="size-5" />
                 </span>

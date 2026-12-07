@@ -1,4 +1,5 @@
 import { isSameDay, startOfDay } from "date-fns"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais } from "@/lib/formato"
 import type { Pedido, StatusPedido } from "../dados/tipos"
 import { type SegmentoPainelId, temModulo } from "../segmentos-painel"
@@ -83,10 +84,10 @@ export function textoCobranca(pedido: Pedido): string {
 }
 
 /** Pedidos novos que não estavam na última leitura: tocam o alerta e entram com destaque. */
-export function novosPedidos(conhecidos: ReadonlySet<number>, pedidos: Pedido[]): number[] {
+export function novosPedidos(conhecidos: ReadonlySet<string>, pedidos: Pedido[]): string[] {
   return pedidos
-    .filter((pedido) => pedido.status === "recebido" && !conhecidos.has(pedido.id))
-    .map((pedido) => pedido.id)
+    .filter((pedido) => pedido.status === "recebido" && !conhecidos.has(chaveDaLinha(pedido)))
+    .map(chaveDaLinha)
 }
 
 export function resumoDaFila(pedidos: Pedido[], segmento: SegmentoPainelId, agora: Date) {

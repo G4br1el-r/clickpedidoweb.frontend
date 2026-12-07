@@ -7,17 +7,17 @@ import { useState } from "react"
 import { Controller, useFormContext } from "react-hook-form"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { diasParaAgendar, duracaoDaSacola, horariosParaAgendar } from "@/lib/agendar"
+import { diasParaAgendar, duracaoDaSacola, horariosParaAgendar, rotuloDoDia } from "@/lib/agendar"
 import type { DadosCheckout } from "@/lib/checkout"
 import { useLoja } from "@/lib/loja-atual"
 import { useSacola } from "@/lib/sacola"
 import { cn } from "@/lib/utils"
 import { CabecalhoPasso } from "./cabecalho-passo"
+import { MensagemDoCampo } from "./campo"
 
 const PILULA =
-  "flex cursor-pointer flex-col items-center justify-center rounded-xl border border-border text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-saida active:scale-[0.97] has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary has-data-[state=checked]:text-primary-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring/50"
+  "flex cursor-pointer flex-col items-center justify-center rounded-xl border border-border text-sm font-medium transition-[background-color,border-color,color,transform] duration-150 ease-saida active:scale-[0.97] has-data-[state=checked]:border-primary has-data-[state=checked]:bg-primary has-data-[state=checked]:text-primary-foreground has-focus-visible:ring-3 has-focus-visible:ring-ring"
 
-/** 120 vira "2h"; 90, "1h30"; 45, "45 min". */
 function duracaoEmTexto(minutos: number) {
   const horas = Math.floor(minutos / 60)
   const resto = minutos % 60
@@ -25,10 +25,6 @@ function duracaoEmTexto(minutos: number) {
   return `${horas}h${resto ? String(resto).padStart(2, "0") : ""}`
 }
 
-/**
- * Salão: no lugar da entrega, o dia e o horário do atendimento. Só aparecem horários em
- * que todos os serviços da sacola cabem antes de fechar (a mesma regra da agenda do painel).
- */
 export function PassoHorario() {
   const {
     control,
@@ -72,9 +68,7 @@ export function PassoHorario() {
           {dias.map((opcao) => (
             <Label key={opcao.toISOString()} className={cn(PILULA, "h-16")}>
               <RadioGroupItem value={opcao.toISOString()} className="sr-only" />
-              <span className="text-xs font-medium opacity-80">
-                {format(opcao, "EEEE", { locale: ptBR }).slice(0, 3)}
-              </span>{" "}
+              <span className="text-xs font-medium opacity-80">{rotuloDoDia(opcao, agora)}</span>{" "}
               <span className="tabular-nums">{format(opcao, "dd/MM")}</span>
             </Label>
           ))}
@@ -119,11 +113,7 @@ export function PassoHorario() {
                   {format(escolhido, "HH:mm")} às {format(addMinutes(escolhido, duracao), "HH:mm")}
                 </p>
               )}
-              {errors.agendamento && (
-                <p role="alert" className="text-sm font-medium text-destructive">
-                  {errors.agendamento.message}
-                </p>
-              )}
+              <MensagemDoCampo id="agendamento" erro={errors.agendamento?.message} />
             </div>
           )
         }}

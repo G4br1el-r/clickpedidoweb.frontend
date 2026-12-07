@@ -6,6 +6,7 @@ import type { Pedido } from "@/lib/admin/dados/tipos"
 import { plural } from "@/lib/formato"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoLista } from "../esqueletos"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { FiltroPeriodo, usePeriodo } from "../visao-geral/filtro-periodo"
 import { DetalhesPedido } from "./detalhes-pedido"
 import { ListaPedidos } from "./lista-pedidos"
@@ -13,7 +14,11 @@ import { ListaPedidos } from "./lista-pedidos"
 /** Pedidos do período, com busca, filtros, avanço em lote e os detalhes abrindo por cima da lista. */
 export function PaginaPedidos() {
   const { periodo } = usePeriodo()
-  const { data: pedidos } = usePedidos(periodo ? { de: periodo.de, ate: periodo.ate } : undefined, {
+  const {
+    data: pedidos,
+    isError: comFalha,
+    refetch: recarregar,
+  } = usePedidos(periodo ? { de: periodo.de, ate: periodo.ate } : undefined, {
     ativo: Boolean(periodo),
   })
   const { data: motoboys } = useMotoboys()
@@ -25,7 +30,11 @@ export function PaginaPedidos() {
     let falhas = 0
     for (const pedido of lote) {
       try {
-        await avancar.mutateAsync({ id: pedido.id, de: pedido.status })
+        await avancar.mutateAsync({
+          id: pedido.id,
+          de: pedido.status,
+          filialId: pedido.filialId,
+        })
         avancados += 1
       } catch {
         falhas += 1
@@ -46,7 +55,9 @@ export function PaginaPedidos() {
         resumo="Toque num pedido para ver os detalhes, avançar ou chamar o motoboy. Marque vários para avançar de uma vez."
       />
       <FiltroPeriodo />
-      {pedidos ? (
+      {comFalha && !pedidos ? (
+        <FalhaAoCarregar titulo="Não deu para carregar os pedidos" aoTentar={recarregar} />
+      ) : pedidos ? (
         <ListaPedidos
           pedidos={pedidos}
           motoboys={motoboys}

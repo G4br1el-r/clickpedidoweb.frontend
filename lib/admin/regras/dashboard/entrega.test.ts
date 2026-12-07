@@ -75,6 +75,25 @@ describe("reguaDeEntregas", () => {
   })
 })
 
+describe("porMotoboy em várias filiais", () => {
+  test("o mesmo id de motoboy em filiais diferentes são pessoas diferentes", () => {
+    const pedidos = [
+      entregue(1, 60, 25, 40, { taxaEntrega: 6, motoboyId: "moto-1", filialId: "centro" }),
+      entregue(2, 90, 30, 60, { taxaEntrega: 8, motoboyId: "moto-1", filialId: "zona-sul" }),
+      entregue(3, 40, 22, 32, { taxaEntrega: 5, motoboyId: "moto-1", filialId: "zona-sul" }),
+    ]
+
+    const grupos = porMotoboy(pedidos, PERIODO)
+
+    expect(
+      grupos.map(({ motoboyId, filialId, entregas }) => [motoboyId, filialId, entregas]),
+    ).toEqual([
+      ["moto-1", "zona-sul", 2],
+      ["moto-1", "centro", 1],
+    ])
+  })
+})
+
 describe("porMotoboy", () => {
   test("entregas concluídas de cada um, tempo médio na rua e as taxas; sem ninguém fica junto", () => {
     const pedidos = [

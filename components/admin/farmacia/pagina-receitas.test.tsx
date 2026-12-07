@@ -7,7 +7,7 @@ import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { reiniciarServidores } from "@/lib/admin/dados/consultas"
+import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import { useFarmacia } from "@/lib/admin/farmacia-estado"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaReceitas } from "./pagina-receitas"
@@ -197,5 +197,67 @@ describe("PaginaReceitas: carregamento e lote", () => {
     expect(decisoes["rec-1003"]).toMatchObject({ situacao: "recusada", motivo: "Receita vencida" })
     expect(decisoes["rec-1004"]).toMatchObject({ situacao: "recusada", motivo: "Receita vencida" })
     expect(await screen.findByText("2 receitas recusadas.")).toBeInTheDocument()
+  })
+})
+
+describe("PaginaReceitas: aviso com desfazer e falha", () => {
+  test("aprovar avisa com Desfazer, que devolve a receita para a fila", async () => {
+    const usuario = await abrir()
+    const ana = receitaDe("Ana Paula Ferreira")
+    await usuario.click(ana.getByRole("checkbox", { name: "Via da receita retida na farmácia" }))
+    await usuario.click(ana.getByRole("button", { name: "Aprovar" }))
+    expect(await screen.findByText("Receita de Ana Paula Ferreira aprovada")).toBeInTheDocument()
+    expect(useFarmacia.getState().decisoes["rec-1001"]).toBeDefined()
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    expect(useFarmacia.getState().decisoes["rec-1001"]).toBeUndefined()
+  })
+
+  test("recusar avisa com Desfazer, que devolve a receita para a fila", async () => {
+    const usuario = await abrir()
+    await usuario.click(receitaDe("Camila Rocha Lima").getByRole("button", { name: "Recusar" }))
+    const janela = await screen.findByRole("dialog", { name: /Recusar a receita/ })
+    await usuario.click(within(janela).getByRole("button", { name: "Recusar receita" }))
+    expect(await screen.findByText("Receita de Camila Rocha Lima recusada")).toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    expect(useFarmacia.getState().decisoes["rec-1003"]).toBeUndefined()
+  })
+
+  test("aprovar em lote avisa com Desfazer, que desfaz todas de uma vez", async () => {
+    const usuario = await abrir()
+    for (const nome of ["Ana Paula Ferreira", "Bruno Carvalho"]) {
+      await usuario.click(screen.getByRole("checkbox", { name: `Selecionar a receita de ${nome}` }))
+    }
+    const barra = await screen.findByRole("region", { name: "Ações em lote" })
+    await usuario.click(
+      within(barra).getByRole("checkbox", { name: "Retive a via das 2 receitas que exigem" }),
+    )
+    await usuario.click(within(barra).getByRole("button", { name: "Aprovar 2 receitas" }))
+    await screen.findByText("2 receitas aprovadas.")
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    expect(useFarmacia.getState().decisoes["rec-1001"]).toBeUndefined()
+    expect(useFarmacia.getState().decisoes["rec-1002"]).toBeUndefined()
+  })
+
+  test("se os medicamentos não carregam, mostra a falha e Tentar de novo recarrega", async () => {
+    const usuario = userEvent.setup()
+    const listar = vi
+      .spyOn(servidorDo("farmacia").produtos, "listar")
+      .mockRejectedValueOnce(new Error("Sem conexão"))
+    render(
+      <Provedores>
+        <PaginaReceitas />
+      </Provedores>,
+    )
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar as receitas",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(
+      await screen.findByRole("article", { name: /Ana Paula Ferreira/ }, { timeout: 8000 }),
+    ).toBeVisible()
   })
 })

@@ -1,9 +1,5 @@
 import { vi } from "vitest"
 
-/**
- * Prende o download do CSV no teste: troca o `URL.createObjectURL` e o clique do link, e
- * devolve o nome e o texto do último arquivo (com o BOM, como foi gravado).
- */
 export function capturarCsv() {
   let arquivo: Blob | undefined
   vi.stubGlobal("URL", {

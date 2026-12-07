@@ -1,7 +1,7 @@
 "use client"
 
 import NumberFlow from "@number-flow/react"
-import { ChefHatIcon, MaximizeIcon } from "lucide-react"
+import { ChefHatIcon, CloudOffIcon, MaximizeIcon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useAgora } from "@/hooks/use-agora"
@@ -30,7 +29,9 @@ import {
 } from "@/lib/admin/regras/cozinha"
 import { tomDoStatus } from "@/lib/admin/regras/status"
 import { tocarAlerta } from "@/lib/admin/som"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { CabecalhoPagina } from "../cabecalho-pagina"
+import { Interruptor } from "../interruptor"
 import { Traco } from "../traco"
 import { TicketCozinha } from "./ticket-cozinha"
 
@@ -73,7 +74,7 @@ function Coluna({
 }: {
   coluna: ColunaCozinha
   agora: Date
-  emAndamento: number | undefined
+  emAndamento: string | undefined
   aoAvancar: (pedido: Pedido) => void
   comTitulo: boolean
 }) {
@@ -100,10 +101,10 @@ function Coluna({
         <AnimatePresence initial={false}>
           {coluna.pedidos.map((pedido) => (
             <TicketCozinha
-              key={pedido.id}
+              key={chaveDaLinha(pedido)}
               pedido={pedido}
               agora={agora}
-              ocupado={emAndamento === pedido.id}
+              ocupado={emAndamento === chaveDaLinha(pedido)}
               aoAvancar={() => aoAvancar(pedido)}
             />
           ))}
@@ -122,7 +123,7 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
   usePreferenciasCarregadas()
   const agora = useAgora(15_000)
   const telaGrande = useTelaGrande()
-  const { data: pedidos } = useCozinha(intervalo)
+  const { data: pedidos, isError: falhou, refetch: recarregar } = useCozinha(intervalo)
   const avancar = useAvancarPedido()
   const [filtro, setFiltro] = useState<FiltroCozinha>("todos")
   const somLigado = usePreferenciasFila((estado) => estado.somLigado)
@@ -134,10 +135,11 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
   const colunas = pedidos && agora ? colunasDaCozinha(pedidos, filtro, agora) : null
   const aoAvancar = (pedido: Pedido) =>
     avancar.mutate(
-      { id: pedido.id, de: pedido.status },
+      { id: pedido.id, de: pedido.status, filialId: pedido.filialId },
       { onError: (erro) => toast.error(erro.message) },
     )
-  const emAndamento = avancar.isPending ? avancar.variables?.id : undefined
+  const emAndamento =
+    avancar.isPending && avancar.variables ? chaveDaLinha(avancar.variables) : undefined
 
   return (
     // Em tela cheia o quadro vira a página toda: precisa do próprio fundo.
@@ -179,13 +181,13 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
           ))}
         </ToggleGroup>
         <div className="flex items-center gap-2">
-          <Switch
+          <Interruptor
             id="cozinha-alerta"
-            checked={somLigado}
-            onCheckedChange={(ligado) => {
+            marcado={somLigado}
+            aoMudar={(ligado) => {
               ligarSom(ligado)
-              // O toque na chave libera o som no navegador.
               if (ligado) tocarAlerta(tipoSom)
+              return null
             }}
           />
           <Label htmlFor="cozinha-alerta" className="cursor-pointer">
@@ -194,7 +196,20 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
         </div>
       </div>
 
-      {!colunas || !agora ? (
+      {!colunas && falhou ? (
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <CloudOffIcon />
+            </EmptyMedia>
+            <EmptyTitle>Não deu para carregar a cozinha</EmptyTitle>
+            <EmptyDescription>Confira a conexão e tente de novo.</EmptyDescription>
+          </EmptyHeader>
+          <Button type="button" variant="outline" onClick={() => recarregar()}>
+            Tentar de novo
+          </Button>
+        </Empty>
+      ) : !colunas || !agora ? (
         // Esqueleto no formato do quadro: as pistas com o título e dois tickets.
         <div role="status" aria-label="Carregando a cozinha" className="grid gap-3 md:grid-cols-3">
           {[0, 1, 2].map((indice) => (

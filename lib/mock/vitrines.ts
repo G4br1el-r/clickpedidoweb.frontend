@@ -1,6 +1,7 @@
 import { vitrineDoCatalogo } from "../vitrine"
 import { catalogoAcougue } from "./admin/acougue"
 import { catalogoAdega } from "./admin/adega"
+import { catalogoHamburgueria } from "./admin/hamburgueria"
 import { catalogoLanchonete } from "./admin/lanchonete"
 import { catalogoSalao } from "./admin/salao"
 
@@ -44,3 +45,15 @@ export const vitrineQuiosque = vitrineDoCatalogo(catalogoLanchonete, {
   logo: "/mock/admin/lanchonete/logo.jpg",
   banner: "/mock/vitrine/quiosque-banner.jpg",
 })
+
+export const vitrineBurgerHouse = vitrineDoCatalogo(catalogoHamburgueria, {
+  id: "burger-house",
+  segmento: "lanchonete",
+  tema: { primaria: "#9A2B14", acento: "#D98E04", fundo: "#FBF6EC", tinta: "#2B1810" },
+  logo: "/mock/admin/lanchonete/logo.jpg",
+  banner: "/mock/vitrine/quiosque-banner.jpg",
+})
+
+export const VITRINES_DE_FILIAL = {
+  hamburgueria: vitrineBurgerHouse,
+} as const

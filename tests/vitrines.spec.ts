@@ -86,8 +86,8 @@ test("salão: escolher o serviço, marcar dia e horário e ver o horário no ped
   await acaoCheckout(page).click()
 
   await expect(page).toHaveURL(/\/pedido$/, { timeout: 15_000 })
-  await expect(page.getByText("Horário marcado")).toBeVisible()
-  await expect(page.getByText(/^\S+, \d\d\/\d\d, às \d\d:\d\d$/)).toBeVisible()
+  await expect(page.getByText("Seu horário", { exact: true })).toBeVisible()
+  await expect(page.getByText(/^\S+ às \d\d:\d\d$/)).toBeVisible()
 })
 
 test("açougue: escolher o peso, ver o estimado e pagar depois da pesagem", async ({ page }) => {
@@ -121,6 +121,8 @@ test("açougue: escolher o peso, ver o estimado e pagar depois da pesagem", asyn
   await expect(page.getByRole("heading", { name: "Confira e envie" })).toBeVisible()
   await acaoCheckout(page).click()
   await expect(page).toHaveURL(/\/pedido$/, { timeout: 15_000 })
+  const resumo = page.getByRole("button", { name: /^Seu pedido ·/ })
+  if (await resumo.isVisible()) await resumo.click()
   await expect(page.getByText("Pagar após a pesagem")).toBeVisible()
   await expect(page.getByText("1 kg").first()).toBeAttached()
 })

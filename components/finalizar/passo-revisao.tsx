@@ -7,7 +7,14 @@ import { useFormContext, useWatch } from "react-hook-form"
 import { Button } from "@/components/ui/button"
 import { Textarea } from "@/components/ui/textarea"
 import { textoDoHorario } from "@/lib/agendar"
-import { type DadosCheckout, FORMAS_PAGAMENTO, LIMITE_OBSERVACAO_PEDIDO } from "@/lib/checkout"
+import {
+  type DadosCheckout,
+  FORMAS_PAGAMENTO,
+  LIMITE_OBSERVACAO_PEDIDO,
+  rotuloDaRetirada,
+  textoDoTotal,
+} from "@/lib/checkout"
+import { emReais } from "@/lib/formato"
 import { useLoja } from "@/lib/loja-atual"
 import { descricaoDoTroco } from "@/lib/pedido"
 import { cn } from "@/lib/utils"
@@ -16,7 +23,6 @@ import { Campo } from "./campo"
 import { CURVA_SAIDA } from "./movimento"
 import type { PassoId } from "./passos"
 
-/** Atrasos curtos e não uniformes: os blocos chegam juntos, um tiquinho depois do outro. */
 const ATRASOS = [0.04, 0.09, 0.13]
 
 function Bloco({
@@ -63,7 +69,16 @@ function Bloco({
   )
 }
 
-export function PassoRevisao({ total, aoIr }: { total: number; aoIr: (passo: PassoId) => void }) {
+export function PassoRevisao({
+  total,
+  estimado = false,
+  aoIr,
+}: {
+  total: number
+  estimado?: boolean
+  aoIr: (passo: PassoId) => void
+}) {
+  const textoTotal = textoDoTotal(estimado)
   const lojaEscolhida = useLoja()
   const {
     register,
@@ -124,7 +139,7 @@ export function PassoRevisao({ total, aoIr }: { total: number; aoIr: (passo: Pas
               {dados.agendamento ? (
                 <p className="font-medium">{textoDoHorario(dados.agendamento)}</p>
               ) : (
-                <p className="font-medium">Balcão da {lojaEscolhida.nome}</p>
+                <p className="font-medium">{rotuloDaRetirada(lojaEscolhida.nome)}</p>
               )}
               <p className="text-muted-foreground">{lojaEscolhida.endereco}</p>
               {!dados.agendamento && (
@@ -142,6 +157,10 @@ export function PassoRevisao({ total, aoIr }: { total: number; aoIr: (passo: Pas
           aoAlterar={() => aoIr("pagamento")}
         >
           <p className="font-medium">{forma.titulo}</p>
+          <p className="text-muted-foreground">
+            {textoTotal.rotulo}: {emReais(total)}
+            {textoTotal.nota ? ` · ${textoTotal.nota}` : ""}
+          </p>
           <p className="text-muted-foreground">
             {dados.pagamento === "dinheiro"
               ? descricaoDoTroco(dados.troco, total)

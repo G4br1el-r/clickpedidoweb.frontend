@@ -17,7 +17,6 @@ import { ListaDeFatias, Secao } from "../partes"
 const porcento = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
 const horas = (minutos: number) => `${inteiro.format(minutos / 60)} h`
 
-/** Agenda do salão: quanto da capacidade foi usada, o que sobra e o que mais se marca. */
 export function AbaAgenda({
   pedidos,
   periodo,
@@ -25,12 +24,10 @@ export function AbaAgenda({
   horarios,
   capacidade,
 }: {
-  /** Todos os atendimentos: os vagos de amanhã dependem do que já está marcado. */
   pedidos: Pedido[]
   periodo: Periodo
   agora: Date
   horarios: HorarioFuncionamento[]
-  /** Quantos atendimentos cabem ao mesmo tempo. */
   capacidade: number
 }) {
   const ocupacao = useMemo(

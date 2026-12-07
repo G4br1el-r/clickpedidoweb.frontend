@@ -21,7 +21,6 @@ export type AlertaId =
   | "meta-em-risco"
   | "loja-fechada"
 
-/** Pagamento online esperando além disso vira alerta. */
 export const MINUTOS_PAGAMENTO_PENDENTE = 15
 
 export type Alerta = { id: AlertaId; texto: string; acao: { rotulo: string; href: string } }
@@ -34,7 +33,6 @@ export type EntradaAlertas = {
   loja: ConfigLoja
   lotes: Lote[]
   receitas: Receita[]
-  /** Receitas que o farmacêutico já decidiu; as outras esperam conferência. */
   decisoes: Record<string, unknown>
   meta: SituacaoMeta | null
 }
@@ -46,13 +44,11 @@ const EM_ANDAMENTO: readonly StatusPedido[] = [
   "saiu-para-entrega",
 ]
 
-/** Ainda sendo preparado na cozinha (o atendimento do salão não passa por lá). */
 const naCozinha = (pedido: Pedido) =>
   pedido.enviarParaCozinha &&
   pedido.tipo !== "atendimento" &&
   (pedido.status === "recebido" || pedido.status === "em-preparo")
 
-/** O que precisa de atenção agora, na ordem em que aparece na faixa. Vazio: nada a avisar. */
 export function alertasDoPainel({
   segmento,
   agora,
@@ -151,4 +147,18 @@ export function alertasDoPainel({
     })
 
   return alertas
+}
+
+const ALERTAS_CRITICOS: readonly AlertaId[] = ["atrasados", "estoque-zerado", "loja-fechada"]
+
+export const ALERTAS_VISIVEIS = 3
+
+export function priorizarAlertas(
+  alertas: Alerta[],
+  limite = ALERTAS_VISIVEIS,
+): { visiveis: Alerta[]; restantes: Alerta[] } {
+  const criticos = ALERTAS_CRITICOS.flatMap((id) => alertas.filter((alerta) => alerta.id === id))
+  const demais = alertas.filter((alerta) => !ALERTAS_CRITICOS.includes(alerta.id))
+  const ordenados = [...criticos, ...demais]
+  return { visiveis: ordenados.slice(0, limite), restantes: ordenados.slice(limite) }
 }

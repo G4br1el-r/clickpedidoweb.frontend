@@ -4,6 +4,7 @@ import {
   acaoDoPasso,
   avisoDeFaltantes,
   escolhidosDe,
+  fotoRecolhida,
   gruposFaltantes,
   montarItemSacola,
   precoComExtras,
@@ -244,7 +245,7 @@ describe("grupos com várias escolhas (quiosque e adega)", () => {
       ponto: "ao-ponto",
       adicionais: ["cheddar", "bacon", "ovo"],
     })
-    // Cheddar sai grátis; bacon (4) e ovo (2) cobram.
+
     expect(precoComExtras(LANCHE, escolhidos)).toBe(26)
   })
 
@@ -306,5 +307,34 @@ describe("acaoDoPasso: o botão principal da folha, passo a passo", () => {
 
   test("produto sem opções só adiciona", () => {
     expect(acaoDoPasso([], {}, 0)).toEqual({ tipo: "adicionar", rotulo: "Adicionar" })
+  })
+})
+
+describe("fotoRecolhida", () => {
+  const grupos = [SABOR_1, SABOR_2]
+  const base = { grupos, selecoes: {}, passo: 0, telaBaixa: false, foco: false }
+
+  test("no primeiro passo, sem nenhuma escolha, a foto aparece inteira", () => {
+    expect(fotoRecolhida(base)).toBe(false)
+  })
+
+  test("com a primeira escolha feita, a foto recolhe para as opções subirem", () => {
+    expect(fotoRecolhida({ ...base, selecoes: { "sabor-1": "calabresa" } })).toBe(true)
+  })
+
+  test("em qualquer passo depois do primeiro a foto já está recolhida", () => {
+    expect(fotoRecolhida({ ...base, passo: 1 })).toBe(true)
+  })
+
+  test("em tela baixa a foto já abre recolhida: as opções não cabem com ela inteira", () => {
+    expect(fotoRecolhida({ ...base, telaBaixa: true })).toBe(true)
+  })
+
+  test("quando o teclado chega às opções, a foto recolhe", () => {
+    expect(fotoRecolhida({ ...base, foco: true })).toBe(true)
+  })
+
+  test("sem opções para escolher, não há o que recolher", () => {
+    expect(fotoRecolhida({ ...base, grupos: [], telaBaixa: true, foco: true })).toBe(false)
   })
 })

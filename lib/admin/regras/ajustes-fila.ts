@@ -5,6 +5,7 @@ type EstadoDosAjustes = {
   aceitaEntrega: boolean
   somLigado: boolean
   simular: boolean
+  consolidado?: boolean
 }
 
 /** O estado dos ajustes da fila em uma linha, para o botão que os recolhe no celular. */
@@ -14,7 +15,10 @@ export function resumoDosAjustes({
   aceitaEntrega,
   somLigado,
   simular,
+  consolidado = false,
 }: EstadoDosAjustes) {
+  if (consolidado)
+    return ["Todas as filiais", somLigado ? "Som ligado" : "Som desligado"].join(" · ")
   return [
     aberta ? "Loja aberta" : "Loja fechada",
     temEntrega ? (aceitaEntrega ? "Entrega ligada" : "Entrega desligada") : null,

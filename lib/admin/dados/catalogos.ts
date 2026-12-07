@@ -1,3 +1,5 @@
+import { catalogoDaFilial } from "@/lib/filiais/catalogo"
+import type { Filial } from "@/lib/filiais/tipos"
 import type { SegmentoPainelId } from "../segmentos-painel"
 import type { CatalogoLoja } from "./tipos"
 
@@ -20,4 +22,16 @@ export function carregarCatalogo(segmento: SegmentoPainelId): Promise<CatalogoLo
     case "farmacia":
       return import("@/lib/mock/admin/farmacia").then((modulo) => modulo.catalogoFarmacia)
   }
+}
+
+const MODELOS_PROPRIOS: Record<string, () => Promise<CatalogoLoja>> = {
+  hamburgueria: () =>
+    import("@/lib/mock/admin/hamburgueria").then((modulo) => modulo.catalogoHamburgueria),
+}
+
+export async function carregarCatalogoDaFilial(filial: Filial): Promise<CatalogoLoja> {
+  const modelo =
+    filial.modo === "proprio" && filial.modelo ? MODELOS_PROPRIOS[filial.modelo] : undefined
+  const base = await (modelo ? modelo() : carregarCatalogo(filial.segmento))
+  return catalogoDaFilial(base, filial)
 }

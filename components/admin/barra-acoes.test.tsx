@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, test } from "vitest"
+import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { useConfig } from "@/lib/admin/config"
 import { BarraAcoes } from "./barra-acoes"
@@ -9,6 +10,7 @@ function renderizar() {
   return render(
     <TooltipProvider>
       <BarraAcoes />
+      <Toaster />
     </TooltipProvider>,
   )
 }
@@ -65,5 +67,42 @@ describe("BarraAcoes", () => {
     await userEvent.click(screen.getByRole("button", { name: "Descartar" }))
     expect(useConfig.getState().config.identidade.nome).toBe("Casa da Pizza")
     expect(screen.getByRole("button", { name: "Aplicar no site" })).toBeDisabled()
+  })
+
+  test("descartar oferece desfazer e devolve as alterações", async () => {
+    renderizar()
+    mudar(() => useConfig.getState().atualizar("identidade", { nome: "Bella Napoli" }))
+    await userEvent.click(screen.getByRole("button", { name: "Descartar" }))
+    expect(useConfig.getState().config.identidade.nome).toBe("Casa da Pizza")
+
+    await userEvent.click(await screen.findByRole("button", { name: "Desfazer" }))
+
+    expect(useConfig.getState().config.identidade.nome).toBe("Bella Napoli")
+    expect(screen.getByRole("button", { name: "Aplicar no site" })).toBeEnabled()
+  })
+
+  test("aplicar no site oferece desfazer e volta ao que estava no ar", async () => {
+    renderizar()
+    mudar(() => useConfig.getState().atualizar("identidade", { nome: "Bella Napoli" }))
+    await userEvent.click(screen.getByRole("button", { name: "Aplicar no site" }))
+    expect(useConfig.getState().publicada.identidade.nome).toBe("Bella Napoli")
+
+    await userEvent.click(await screen.findByRole("button", { name: "Desfazer" }))
+
+    expect(useConfig.getState().publicada.identidade.nome).toBe("Casa da Pizza")
+    expect(useConfig.getState().publicadaEm).toBeNull()
+    expect(useConfig.getState().config.identidade.nome).toBe("Bella Napoli")
+  })
+
+  test("voltar ao original oferece desfazer e devolve o visual anterior", async () => {
+    renderizar()
+    mudar(() => useConfig.getState().atualizar("identidade", { nome: "Bella Napoli" }))
+    await userEvent.click(screen.getByRole("button", { name: "Voltar ao original" }))
+    await userEvent.click(await screen.findByRole("button", { name: "Voltar ao original" }))
+    expect(useConfig.getState().config.identidade.nome).toBe("Casa da Pizza")
+
+    await userEvent.click(await screen.findByRole("button", { name: "Desfazer" }))
+
+    expect(useConfig.getState().config.identidade.nome).toBe("Bella Napoli")
   })
 })

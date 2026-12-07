@@ -243,4 +243,28 @@ describe("PaginaCozinha", () => {
     await usuario.click(screen.getByRole("button", { name: "Tela cheia" }))
     expect(cheia).toHaveBeenCalled()
   })
+  test("o alerta sonoro usa o interruptor do painel", async () => {
+    telaGrande()
+    renderizar()
+    await coluna("A fazer")
+
+    expect(screen.getByRole("switch", { name: "Alerta sonoro" })).toHaveAttribute(
+      "data-slot",
+      "interruptor",
+    )
+  })
+
+  test("falha ao carregar mostra o erro com Tentar de novo, em vez de carregar para sempre", async () => {
+    telaGrande()
+    const listar = vi.spyOn(api().pedidos, "listar").mockRejectedValueOnce(new Error("sem rede"))
+    const usuario = userEvent.setup()
+    renderizar()
+
+    expect(await screen.findByText("Não deu para carregar a cozinha")).toBeInTheDocument()
+    expect(screen.queryByRole("status", { name: "Carregando a cozinha" })).not.toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(await coluna("A fazer")).toBeDefined()
+    expect(listar).toHaveBeenCalledTimes(2)
+  })
 })

@@ -99,4 +99,13 @@ describe("campos: toque no celular", () => {
     expect(screen.getByRole("radio", { name: "1 coluna" })).toHaveClass("max-md:min-h-11")
     expect(screen.getByRole("textbox", { name: "Nome da loja" })).toHaveClass("max-md:h-11")
   })
+
+  test("o interruptor do campo é o da casa, com o estado no rótulo", () => {
+    render(
+      <TooltipProvider>
+        <CampoSwitch secao="inicio" campo="painelInfo" titulo="Painel de informações" />
+      </TooltipProvider>,
+    )
+    expect(screen.getByRole("switch")).toHaveAttribute("data-slot", "interruptor")
+  })
 })

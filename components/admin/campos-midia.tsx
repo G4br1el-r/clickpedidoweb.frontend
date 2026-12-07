@@ -6,7 +6,6 @@ import Image from "next/image"
 import { useId, useRef, useState } from "react"
 import { toast } from "sonner"
 
-import { Button } from "@/components/ui/button"
 import {
   Field,
   FieldContent,
@@ -18,6 +17,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { useConfig, useOpcaoPro } from "@/lib/admin/config"
 import { textoSobre } from "@/lib/tema"
 import { cn } from "@/lib/utils"
+import { BotaoAcao, ComMotivoDeBloqueio, useBloqueio } from "./acao-protegida"
 import { avisarSacola, SeloPro } from "./campos"
 import { BotaoCarregando } from "./movimento/botao-carregando"
 import { Traco } from "./traco"
@@ -59,12 +59,13 @@ export function CampoImagem({
   const { ehPro, bloqueada, naSacola, liberada } = useOpcaoPro(`identidade.${campo}`)
   const entrada = useRef<HTMLInputElement>(null)
   const id = useId()
+  const { bloqueado } = useBloqueio("editar")
   const [arrastando, setArrastando] = useState(false)
   const [enviando, setEnviando] = useState(false)
   const imagem = valor ?? atual
 
   async function receber(arquivo: File | undefined) {
-    if (!arquivo) return
+    if (!arquivo || bloqueado) return
     if (!arquivo.type.startsWith("image/")) {
       toast.error("Envie um arquivo de imagem", { description: "JPG, PNG ou WebP." })
       return
@@ -120,6 +121,7 @@ export function CampoImagem({
         </div>
         <div className="flex flex-wrap gap-2">
           <BotaoCarregando
+            acao="editar"
             carregando={enviando}
             rotuloCarregando="Preparando a imagem"
             type="button"
@@ -132,7 +134,8 @@ export function CampoImagem({
             {valor ? "Trocar" : "Enviar imagem"}
           </BotaoCarregando>
           {valor && (
-            <Button
+            <BotaoAcao
+              acao="editar"
               type="button"
               variant="ghost"
               size="sm"
@@ -141,7 +144,7 @@ export function CampoImagem({
             >
               <Trash2Icon data-icon="inline-start" />
               Remover
-            </Button>
+            </BotaoAcao>
           )}
         </div>
         <input
@@ -179,6 +182,7 @@ export function CampoCor({ campo, titulo, descricao, contrasteCom }: CampoCorPro
   const valor = cores[campo]
   const [rascunho, setRascunho] = useState<string | null>(null)
   const id = useId()
+  const { bloqueado, motivo } = useBloqueio("editar")
 
   let contraste: number | null = null
   if (contrasteCom === "texto-do-botao") {
@@ -205,39 +209,43 @@ export function CampoCor({ campo, titulo, descricao, contrasteCom }: CampoCorPro
             {contraste >= 4.5 ? "Boa leitura" : "Pouco contraste"}
           </span>
         )}
-        <InputGroup className="w-36">
-          <InputGroupAddon>
-            <label
-              className="relative block size-6 overflow-hidden rounded-md ring-1 ring-border"
-              style={{ background: valor }}
-            >
-              <span className="sr-only">Escolher {titulo.toLowerCase()} no seletor</span>
-              <input
-                type="color"
-                value={valor}
-                onChange={(evento) =>
-                  atualizar("cores", { [campo]: evento.target.value, paleta: "personalizada" })
+        <ComMotivoDeBloqueio motivo={motivo}>
+          <InputGroup className="w-36">
+            <InputGroupAddon>
+              <label
+                className="relative block size-6 overflow-hidden rounded-md ring-1 ring-border"
+                style={{ background: valor }}
+              >
+                <span className="sr-only">Escolher {titulo.toLowerCase()} no seletor</span>
+                <input
+                  type="color"
+                  value={valor}
+                  disabled={bloqueado}
+                  onChange={(evento) =>
+                    atualizar("cores", { [campo]: evento.target.value, paleta: "personalizada" })
+                  }
+                  className="absolute inset-0 size-full cursor-pointer opacity-0"
+                />
+              </label>
+            </InputGroupAddon>
+            <InputGroupInput
+              id={id}
+              value={rascunho ?? valor.toUpperCase()}
+              maxLength={7}
+              disabled={bloqueado}
+              spellCheck={false}
+              className="font-medium tabular-nums uppercase"
+              onChange={(evento) => {
+                const texto = evento.target.value
+                setRascunho(texto)
+                if (/^#[0-9a-f]{6}$/i.test(texto)) {
+                  atualizar("cores", { [campo]: texto.toLowerCase(), paleta: "personalizada" })
                 }
-                className="absolute inset-0 size-full cursor-pointer opacity-0"
-              />
-            </label>
-          </InputGroupAddon>
-          <InputGroupInput
-            id={id}
-            value={rascunho ?? valor.toUpperCase()}
-            maxLength={7}
-            spellCheck={false}
-            className="font-medium tabular-nums uppercase"
-            onChange={(evento) => {
-              const texto = evento.target.value
-              setRascunho(texto)
-              if (/^#[0-9a-f]{6}$/i.test(texto)) {
-                atualizar("cores", { [campo]: texto.toLowerCase(), paleta: "personalizada" })
-              }
-            }}
-            onBlur={() => setRascunho(null)}
-          />
-        </InputGroup>
+              }}
+              onBlur={() => setRascunho(null)}
+            />
+          </InputGroup>
+        </ComMotivoDeBloqueio>
       </div>
     </Field>
   )

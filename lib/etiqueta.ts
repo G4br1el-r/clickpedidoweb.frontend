@@ -1,10 +1,5 @@
 import type { Produto } from "./tipos"
 
-/**
- * O que a etiqueta do produto diz na vitrine. É o único detalhe marcado do card,
- * e cada segmento escreve nela o que importa: o quilo no açougue, a embalagem na
- * farmácia, a duração no salão, o "a partir de" de quem monta com opções pagas.
- */
 export type Etiqueta = {
   preco: number
   precoAntigo?: number
@@ -20,7 +15,6 @@ function duracao(minutos: number): string {
   return resto === 0 ? `${horas} h` : `${horas}h${String(resto).padStart(2, "0")}`
 }
 
-/** Unidades que a etiqueta reconhece no texto do produto, na grafia da etiqueta. */
 const UNIDADES: [RegExp, (numero: string) => string][] = [
   [/(\d+(?:[.,]\d+)?)\s?ml\b/i, (n) => `${n} ml`],
   [/(\d+(?:[.,]\d+)?)\s?(?:l|litros?)\b/i, (n) => `${n} L`],
@@ -30,7 +24,6 @@ const UNIDADES: [RegExp, (numero: string) => string][] = [
   [/(\d+)\s?unidades\b/i, (n) => `${n} unidades`],
 ]
 
-/** A medida que o próprio lojista já escreveu no nome ou na descrição, quando há uma. */
 function medidaDoTexto(produto: Produto): string | undefined {
   for (const texto of [produto.nome, produto.descricao]) {
     for (const [padrao, escrever] of UNIDADES) {
@@ -41,17 +34,35 @@ function medidaDoTexto(produto: Produto): string | undefined {
   return undefined
 }
 
-export function etiquetaDoProduto(produto: Produto): Etiqueta {
-  const etiqueta: Etiqueta = { preco: produto.preco }
-  if (produto.precoOriginal) etiqueta.precoAntigo = produto.precoOriginal
-  if (produto.grupos?.some((grupo) => grupo.itens.some((item) => item.extra > 0)))
-    etiqueta.aPartirDe = true
-  if (produto.unidade === "kg") etiqueta.porKg = true
-  const detalhe =
+function detalheDoProduto(produto: Produto): string | undefined {
+  return (
     produto.medicamento?.apresentacao ??
     (produto.duracaoMin ? duracao(produto.duracaoMin) : undefined) ??
     produto.medida ??
     medidaDoTexto(produto)
+  )
+}
+
+function acrescimoObrigatorio(produto: Produto): number {
+  return (produto.grupos ?? [])
+    .filter((grupo) => grupo.obrigatorio && grupo.itens.length > 0)
+    .reduce((soma, grupo) => soma + Math.min(...grupo.itens.map((item) => item.extra)), 0)
+}
+
+export function idsComDetalhe(produtos: Produto[]): Set<string> {
+  const detalhes = produtos.map((produto) => detalheDoProduto(produto))
+  const todosIguais = produtos.length > 1 && detalhes.every((detalhe) => detalhe === detalhes[0])
+  if (todosIguais) return new Set()
+  return new Set(produtos.filter((_, posicao) => detalhes[posicao]).map(({ id }) => id))
+}
+
+export function etiquetaDoProduto(produto: Produto, comDetalhe = true): Etiqueta {
+  const acrescimo = acrescimoObrigatorio(produto)
+  const etiqueta: Etiqueta = { preco: produto.preco + acrescimo }
+  if (produto.precoOriginal) etiqueta.precoAntigo = produto.precoOriginal
+  if (acrescimo > 0) etiqueta.aPartirDe = true
+  if (produto.unidade === "kg") etiqueta.porKg = true
+  const detalhe = comDetalhe ? detalheDoProduto(produto) : undefined
   if (detalhe) etiqueta.detalhe = detalhe
   return etiqueta
 }

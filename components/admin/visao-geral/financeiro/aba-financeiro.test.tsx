@@ -15,7 +15,6 @@ const fato = (onde: ReturnType<typeof regiao>, rotulo: string) =>
 
 const NO_PERIODO = new Date(2026, 10, 13, 19)
 
-/** Um período com de tudo: desconto no PDV e no site, entrega, cartão e um pedido aberto. */
 const PEDIDOS: Pedido[] = [
   pedidoDeTeste(1, NO_PERIODO, 95, {
     origem: "pdv",
@@ -93,10 +92,8 @@ describe("AbaFinanceiro", () => {
   test("depois das taxas e do custo: taxas estimadas, líquido, margem bruta e o que falta receber", () => {
     renderizar()
     const depois = regiao("Depois das taxas e do custo")
-    // Maquininha 2% de R$ 95 (R$ 1,90) e cartão online 5% de R$ 105 (R$ 5,25).
     expect(fato(depois, "Taxas de pagamento")).toHaveTextContent("R$ 7,15")
     expect(fato(depois, "Líquido depois das taxas")).toHaveTextContent("R$ 232,85")
-    // Só a pizza tem custo: R$ 100 vendidos, R$ 40 de custo.
     expect(fato(depois, "Margem bruta")).toHaveTextContent("R$ 60,00")
     expect(fato(depois, "Margem bruta")).toHaveTextContent(
       "60% · custo informado em 40% do faturamento",
@@ -108,7 +105,6 @@ describe("AbaFinanceiro", () => {
   test("as formas de pagamento levam aos pedidos de cada uma no período", () => {
     renderizar()
     const formas = regiao("Formas de pagamento")
-    // Do líquido de R$ 240: cartão online R$ 105, maquininha R$ 95 e dinheiro R$ 40.
     expect(formas.getAllByRole("listitem")[0]).toHaveTextContent(
       "Cartão online1 pedidoR$ 105,0044%",
     )

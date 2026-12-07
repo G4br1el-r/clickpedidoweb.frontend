@@ -32,6 +32,18 @@ describe("variantesDoPasso", () => {
     expect(entrada).toBeLessThanOrEqual(0.3)
   })
 
+  test("só transform e opacidade: sem desfoque na troca", () => {
+    for (const direcao of [1, -1]) {
+      expect(quadro(entrar, direcao).filter).toBeUndefined()
+      expect(quadro(sair, direcao).filter).toBeUndefined()
+    }
+    expect(quadro(parado, 1).filter).toBeUndefined()
+  })
+
+  test("a saída dura no máximo 0,12 s para a troca parecer contínua", () => {
+    expect(quadro(sair, 1).transition?.duration).toBeLessThanOrEqual(0.12)
+  })
+
   test("com movimento reduzido, só a opacidade muda", () => {
     const reduzido = variantesDoPasso(true)
     for (const direcao of [1, -1]) {

@@ -26,7 +26,6 @@ const formatar = (medida: MedidaDoGrafico, valor: number) =>
 
 const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
-/** Endereço da lista de pedidos do trecho: um dia vira `data`, uma semana vira `de` e `ate`. */
 const pedidosDo = (ponto: PontoDeVendas) =>
   isSameDay(ponto.inicio, ponto.fim)
     ? `/admin/pedidos?data=${dia(ponto.inicio)}`
@@ -37,10 +36,6 @@ const rotulo = (ponto: PontoDeVendas) =>
     ? format(ponto.inicio, "dd/MM")
     : `${format(ponto.inicio, "dd/MM")}–${format(ponto.fim, "dd/MM")}`
 
-/**
- * Barras do período, em azul, com o período anterior em cinza atrás, para comparar.
- * Clicar no dia (ou na semana) abre os pedidos dele. Carregado só no navegador.
- */
 export default function GraficoDeVendas({
   serie,
   medida,
@@ -65,12 +60,11 @@ export default function GraficoDeVendas({
       <BarChart data={dados} margin={{ top: 8, left: 4, right: 4 }} accessibilityLayer>
         <CartesianGrid vertical={false} />
         <XAxis dataKey="rotulo" tickLine={false} axisLine={false} tickMargin={8} minTickGap={12} />
-        {/* Eixo escondido só para o anterior: as duas barras ficam no mesmo lugar, uma atrás da outra. */}
         <XAxis xAxisId="anterior" dataKey="rotulo" hide />
         <YAxis
           tickLine={false}
           axisLine={false}
-          width={medida === "faturamento" ? 56 : 32}
+          width={medida === "faturamento" ? 72 : 36}
           allowDecimals={false}
           tickFormatter={(valor: number) =>
             medida === "faturamento" ? emReaisCurto(valor) : String(valor)
@@ -87,7 +81,6 @@ export default function GraficoDeVendas({
             />
           }
         />
-        {/* O anterior vem primeiro para ficar atrás; a barra do período, mais fina, fica na frente. */}
         <Bar
           dataKey="anterior"
           xAxisId="anterior"

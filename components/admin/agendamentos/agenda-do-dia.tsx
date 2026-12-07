@@ -21,8 +21,10 @@ import {
 } from "@/lib/admin/movimento"
 import { expediente, faixasDoDia } from "@/lib/admin/regras/agenda"
 import { rotuloStatus, tomDoStatus } from "@/lib/admin/regras/status"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { Traco } from "../traco"
 
 /** Altura de uma hora na linha do tempo. */
@@ -92,6 +94,9 @@ function Bloco({
           <span className="truncate">
             {format(inicio, "HH:mm")} · {pedido.cliente.nome}
           </span>
+          <span className="shrink-0">
+            <EtiquetaDeFilial filialId={pedido.filialId} />
+          </span>
         </span>
         {duracao > 30 && (
           <span className="block truncate pl-[9px] text-muted-foreground">{servicos}</span>
@@ -135,7 +140,7 @@ export function AgendaDoDia({
       pedido.status !== "cancelado" &&
       isSameDay(new Date(pedido.agendamento.inicio), dia),
   )
-  const faixas = faixasDoDia(doDia)
+  const faixas = faixasDoDia(doDia, chaveDaLinha)
   const horas = dele ? Math.ceil(differenceInMinutes(dele.fecha, dele.abre) / 60) : 0
   const rotulosDasHoras = dele
     ? Array.from({ length: horas }, (_, hora) =>
@@ -275,10 +280,10 @@ export function AgendaDoDia({
                 <AnimatePresence initial={direcao === 0}>
                   {doDia.map((pedido, indice) => (
                     <Bloco
-                      key={pedido.id}
+                      key={chaveDaLinha(pedido)}
                       pedido={pedido}
                       abre={dele.abre}
-                      posicao={faixas.get(pedido.id) ?? { faixa: 0, faixas: 1 }}
+                      posicao={faixas.get(chaveDaLinha(pedido)) ?? { faixa: 0, faixas: 1 }}
                       indice={indice}
                       aoAbrir={() => aoAbrir(pedido)}
                     />

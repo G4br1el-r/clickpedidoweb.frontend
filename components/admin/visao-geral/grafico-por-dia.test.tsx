@@ -3,18 +3,15 @@ import { beforeEach, describe, expect, test, vi } from "vitest"
 import type { DiaDaSerie } from "@/lib/admin/regras/dashboard/resumo"
 import GraficoPorDia from "./grafico-por-dia"
 
-// Navegação do Next: a fronteira. O teste confere para onde o clique leva.
 const navegacao = vi.hoisted(() => ({ push: vi.fn() }))
 vi.mock("next/navigation", () => ({ useRouter: () => navegacao }))
 
-/** Quarta a sexta (hoje); o pico é quinta, 12/11. */
 const SERIE: DiaDaSerie[] = [
   { data: new Date(2026, 10, 11), faturamento: 120, pedidos: 3, hoje: false, pico: false },
   { data: new Date(2026, 10, 12), faturamento: 480, pedidos: 9, hoje: false, pico: true },
   { data: new Date(2026, 10, 13), faturamento: 200, pedidos: 5, hoje: true, pico: false },
 ]
 
-/** O SVG do recharts não tem papéis acessíveis para as barras: busca pelas classes dele. */
 const barras = (container: HTMLElement) =>
   Array.from(container.querySelectorAll(".recharts-bar-rectangle path"))
 const valoresNoTopo = (container: HTMLElement) =>
@@ -24,15 +21,12 @@ const valoresNoTopo = (container: HTMLElement) =>
 
 beforeEach(() => {
   navegacao.push.mockClear()
-  // jsdom não calcula layout: a área do gráfico mede 640 × 256, como no painel; o resto
-  // (a medida dos textos dos eixos) fica com tamanho zero, sem esconder rótulos.
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (
     this: HTMLElement,
   ) {
     const grafico = this.classList.contains("recharts-responsive-container")
     return DOMRect.fromRect(grafico ? { width: 640, height: 256 } : { width: 0, height: 0 })
   })
-  // Sem animação (reduzir movimento): as barras e o valor do pico aparecem de uma vez.
   vi.stubGlobal("matchMedia", (consulta: string) => ({
     matches: consulta.includes("prefers-reduced-motion"),
     media: consulta,
@@ -64,5 +58,15 @@ describe("GraficoPorDia", () => {
     const { container } = render(<GraficoPorDia serie={SERIE} medida="pedidos" />)
     fireEvent.click(barras(container)[1])
     expect(navegacao.push).toHaveBeenCalledWith("/admin/pedidos?data=2026-11-12")
+  })
+
+  test("a barra de hoje é parcial: mais clara e tracejada, ao contrário dos dias fechados", async () => {
+    const { container } = render(<GraficoPorDia serie={SERIE} medida="faturamento" />)
+    await waitFor(() => expect(barras(container)).toHaveLength(3))
+
+    const [primeira, , hoje] = barras(container)
+    expect(hoje.getAttribute("fill-opacity")).toBe("0.45")
+    expect(hoje.getAttribute("stroke-dasharray")).toBe("3 2")
+    expect(primeira.getAttribute("fill-opacity")).toBeNull()
   })
 })

@@ -6,6 +6,8 @@ import { AnimatePresence, motion } from "motion/react"
 import { type MouseEvent, useState } from "react"
 import { toast } from "sonner"
 import { Dica } from "@/components/dica"
+import { avisarAdicao } from "@/components/sacola/avisar-adicao"
+import { ID_AVISO_DESFAZER } from "@/lib/aviso-adicao"
 import { comoVender } from "@/lib/farmacia"
 import { emReais } from "@/lib/formato"
 import { vibrar } from "@/lib/haptico"
@@ -28,7 +30,6 @@ const SURGIR = {
 const ESTILO_BOTAO =
   "relative flex size-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring"
 
-/** Quantas unidades deste produto já estão na sacola, somando todas as montagens. */
 export function useQuantidadeNaSacola(produtoId: string) {
   return useSacola((estado) =>
     estado.hidratada
@@ -43,17 +44,10 @@ export function useQuantidadeNaSacola(produtoId: string) {
 type BotaoAdicionarProps = {
   produto: Produto
   aoAbrir: () => void
-  /** Dentro de um cartão: sem sombra flutuante e com fundo suave, para não brigar com o cartão. */
   embutido?: boolean
   className?: string
 }
 
-/**
- * O "+" cresce até virar o seletor completo: excluir à esquerda, diminuir, quantidade e aumentar.
- * - Sem opções, o "+" adiciona na hora.
- * - Com opções, o primeiro "+" abre o produto para montar; depois, repete a última montagem.
- * - Excluir tira tudo deste produto de uma vez, com "Desfazer" no aviso.
- */
 export function BotaoAdicionar({
   produto,
   aoAbrir,
@@ -66,15 +60,12 @@ export function BotaoAdicionar({
   const restaurar = useSacola((estado) => estado.restaurar)
   const hidratada = useSacola((estado) => estado.hidratada)
   const itens = useSacola((estado) => estado.itens)
-  // O anel só existe durante a animação: ampliado e invisível, ele alargaria a página.
   const [pulso, setPulso] = useState<number | null>(null)
 
-  // Corte por quilo: o "+" abre a ficha para escolher o peso, como um produto com opções.
   const porQuilo = produto.unidade === "kg"
   const temOpcoes = Boolean(produto.grupos?.length) || porQuilo
   const doProduto = hidratada ? itens.filter((item) => item.produtoId === produto.id) : []
   const quantidade = doProduto.reduce((soma, item) => soma + item.quantidade, 0)
-  // Diminuir e repetir mexem na montagem mais recente, que é a que a pessoa acabou de ver.
   const ultimo = doProduto.at(-1)
   const ativo = quantidade > 0
 
@@ -84,7 +75,6 @@ export function BotaoAdicionar({
       aoAbrir()
       return
     }
-    // O que desliza até a sacola sai da etiqueta do produto, quando há uma à vista.
     const etiqueta =
       evento.currentTarget
         .closest("article")
@@ -98,12 +88,13 @@ export function BotaoAdicionar({
     setPulso(Date.now())
     if (temOpcoes && ultimo) {
       alterarQuantidade(ultimo.chave, ultimo.quantidade + 1)
+      avisarAdicao(produto, ultimo.resumo)
       return
     }
     adicionar(montarItemSacola(produto, [], 1, ""))
+    avisarAdicao(produto, [])
   }
 
-  // Controlado (Portaria 344): não tem venda à distância. O botão abre o produto, que explica.
   if (produto.medicamento && comoVender(produto.medicamento) === "so-balcao") {
     return (
       <button
@@ -130,12 +121,13 @@ export function BotaoAdicionar({
 
   function excluirTudo() {
     vibrar(20)
-    // Guarda as posições para o "Desfazer" devolver tudo exatamente onde estava.
     const removidos = itens.flatMap((item, posicao) =>
       item.produtoId === produto.id ? [{ item, posicao }] : [],
     )
     for (const { item } of removidos) remover(item.chave)
     toast(`${produto.nome} saiu da sacola`, {
+      id: ID_AVISO_DESFAZER,
+      icon: <Trash2Icon className="size-4" />,
       action: {
         label: "Desfazer",
         onClick: () => {

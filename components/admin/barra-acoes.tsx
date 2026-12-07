@@ -3,7 +3,6 @@
 import { CheckIcon, RotateCcwIcon, ShoppingBagIcon, Undo2Icon } from "lucide-react"
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useMemo } from "react"
-import { toast } from "sonner"
 import { Dica } from "@/components/dica"
 import {
   AlertDialog,
@@ -20,6 +19,9 @@ import { Button } from "@/components/ui/button"
 import { useConfig, useSacolaAdmin } from "@/lib/admin/config"
 import { type InfoSecao, ondeMudou, secoesAlteradas } from "@/lib/admin/secoes"
 import { emReais } from "@/lib/formato"
+import { Cadeado, ComMotivoDeBloqueio } from "./acao-protegida"
+import { avisarComDesfazer } from "./avisar-com-desfazer"
+import { useBloqueioDeConfig } from "./bloqueio-de-config"
 import { Traco } from "./traco"
 
 /** Curva da casa: sai rápido e assenta devagar. */
@@ -45,22 +47,31 @@ export function useSecoesPendentes(): InfoSecao[] {
 /** Voltar o site ao visual original da loja, com confirmação. */
 function VoltarAoOriginal() {
   const voltarAoOriginal = useConfig((estado) => estado.voltarAoOriginal)
+  const { bloqueado, motivo } = useBloqueioDeConfig()
+  const gatilho = (
+    <AlertDialogTrigger asChild>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Voltar ao original"
+        className="text-muted-foreground"
+        disabled={bloqueado}
+      >
+        {bloqueado ? <Cadeado /> : <RotateCcwIcon />}
+      </Button>
+    </AlertDialogTrigger>
+  )
   return (
     <AlertDialog>
       {/* Ação rara e com confirmação: fica só no ícone, com a dica, para a barra caber numa linha. */}
-      <Dica texto="Voltar ao original" lado="top">
-        <AlertDialogTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Voltar ao original"
-            className="text-muted-foreground"
-          >
-            <RotateCcwIcon />
-          </Button>
-        </AlertDialogTrigger>
-      </Dica>
+      {bloqueado ? (
+        <ComMotivoDeBloqueio motivo={motivo}>{gatilho}</ComMotivoDeBloqueio>
+      ) : (
+        <Dica texto="Voltar ao original" lado="top">
+          {gatilho}
+        </Dica>
+      )}
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Voltar o site ao original?</AlertDialogTitle>
@@ -73,8 +84,11 @@ function VoltarAoOriginal() {
           <AlertDialogCancel>Cancelar</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
+              const { config, publicada, publicadaEm } = useConfig.getState()
               voltarAoOriginal()
-              toast("O site voltou ao original")
+              avisarComDesfazer("O site voltou ao original", () =>
+                useConfig.setState({ config, publicada, publicadaEm }),
+              )
             }}
           >
             Voltar ao original
@@ -101,6 +115,7 @@ export function BarraAcoes() {
   const itens = useSacolaAdmin()
   const totalSacola = itens.reduce((soma, item) => soma + item.preco, 0)
   const reduzir = useReducedMotion()
+  const { bloqueado, motivo } = useBloqueioDeConfig()
 
   if (!hidratada) return null
 
@@ -119,10 +134,13 @@ export function BarraAcoes() {
       abrirSacola(true, true)
       return
     }
+    const { publicada, publicadaEm: aplicadaAntes } = useConfig.getState()
     aplicarNoSite()
-    toast.success("Configurações aplicadas no site", {
-      description: "Protótipo: a loja de verdade ainda vai passar a ler estas configurações.",
-    })
+    avisarComDesfazer(
+      "Configurações aplicadas no site",
+      () => useConfig.setState({ publicada, publicadaEm: aplicadaAntes }),
+      "Protótipo: a loja de verdade ainda vai passar a ler estas configurações.",
+    )
   }
 
   return (
@@ -170,36 +188,43 @@ export function BarraAcoes() {
             )}
             {pendentes && (
               <motion.div key="descartar" {...botao}>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    descartar()
-                    toast("Alterações descartadas", {
-                      description: "O painel voltou ao que está aplicado no site.",
-                    })
-                  }}
-                >
-                  <Undo2Icon data-icon="inline-start" />
-                  Descartar
-                </Button>
+                <ComMotivoDeBloqueio motivo={motivo}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={bloqueado}
+                    onClick={() => {
+                      const antes = useConfig.getState().config
+                      descartar()
+                      avisarComDesfazer("Alterações descartadas", () =>
+                        useConfig.setState({ config: antes }),
+                      )
+                    }}
+                  >
+                    {bloqueado ? <Cadeado /> : <Undo2Icon data-icon="inline-start" />}
+                    Descartar
+                  </Button>
+                </ComMotivoDeBloqueio>
               </motion.div>
             )}
             <motion.div key="original" layout="position" transition={deslocar}>
               <VoltarAoOriginal />
             </motion.div>
             <motion.div key="aplicar" layout="position" transition={deslocar}>
-              <Button
-                type="button"
-                size="sm"
-                onClick={aplicar}
-                disabled={!pendentes}
-                data-testid="aplicar-no-site"
-                className="active:scale-[0.97]"
-              >
-                {pendentes && itens.length > 0 ? "Revisar e aplicar" : "Aplicar no site"}
-              </Button>
+              <ComMotivoDeBloqueio motivo={motivo}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={aplicar}
+                  disabled={!pendentes || bloqueado}
+                  data-testid="aplicar-no-site"
+                  className="active:scale-[0.97]"
+                >
+                  {bloqueado && <Cadeado />}
+                  {pendentes && itens.length > 0 ? "Revisar e aplicar" : "Aplicar no site"}
+                </Button>
+              </ComMotivoDeBloqueio>
             </motion.div>
           </AnimatePresence>
         </div>

@@ -1,18 +1,20 @@
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, test } from "vitest"
+import { useFilialAtual } from "@/lib/admin/filial-atual"
 import { useMetas } from "@/lib/admin/metas"
 import { BlocoMeta } from "./bloco-meta"
 
 beforeEach(() => {
   localStorage.clear()
   useMetas.setState(useMetas.getInitialState(), true)
+  useFilialAtual.setState(useFilialAtual.getInitialState(), true)
 })
 
 describe("BlocoMeta", () => {
   test("sem meta, convida a definir e guarda a meta do segmento", async () => {
     const usuario = userEvent.setup()
-    render(<BlocoMeta segmento="pizzaria" situacao={null} />)
+    render(<BlocoMeta chave="pizzaria" situacao={null} />)
     const bloco = within(screen.getByRole("region", { name: "Meta do mês" }))
     expect(bloco.getByText("Defina a meta do mês para acompanhar o ritmo")).toBeInTheDocument()
 
@@ -32,7 +34,7 @@ describe("BlocoMeta", () => {
   }
 
   test("com meta, mostra o mês, a meta de hoje e a projeção", () => {
-    render(<BlocoMeta segmento="pizzaria" situacao={SITUACAO} />)
+    render(<BlocoMeta chave="pizzaria" situacao={SITUACAO} />)
     const bloco = within(screen.getByRole("region", { name: "Meta do mês" }))
 
     expect(bloco.getByText("Vendido no mês").closest("[data-indicador]")).toHaveTextContent(
@@ -48,7 +50,7 @@ describe("BlocoMeta", () => {
   })
 
   test("antes do 3º dia aberto, a projeção explica quando aparece", () => {
-    render(<BlocoMeta segmento="pizzaria" situacao={{ ...SITUACAO, projecao: null }} />)
+    render(<BlocoMeta chave="pizzaria" situacao={{ ...SITUACAO, projecao: null }} />)
     expect(screen.getByText("Projeção do mês").closest("[data-indicador]")).toHaveTextContent(
       "A partir do 3º dia de funcionamento",
     )
@@ -57,7 +59,7 @@ describe("BlocoMeta", () => {
   test("dá para mudar e apagar a meta", async () => {
     const usuario = userEvent.setup()
     useMetas.getState().definir("pizzaria", { faturamento: 30_000, pedidos: null })
-    render(<BlocoMeta segmento="pizzaria" situacao={SITUACAO} />)
+    render(<BlocoMeta chave="pizzaria" situacao={SITUACAO} />)
 
     await usuario.click(screen.getByRole("button", { name: "Mudar meta" }))
     const campo = screen.getByRole("textbox", { name: "Faturamento do mês" })
@@ -68,5 +70,62 @@ describe("BlocoMeta", () => {
 
     await usuario.click(screen.getByRole("button", { name: "Apagar meta" }))
     expect(useMetas.getState().metas.pizzaria).toBeUndefined()
+  })
+
+  test("a meta de uma filial fica guardada na chave dela", async () => {
+    const usuario = userEvent.setup()
+    render(<BlocoMeta chave="pizzaria-zona-sul" situacao={null} />)
+
+    await usuario.click(screen.getByRole("button", { name: "Definir meta" }))
+    await usuario.type(screen.getByRole("textbox", { name: "Faturamento do mês" }), "9000")
+    await usuario.click(screen.getByRole("button", { name: "Salvar meta" }))
+
+    expect(useMetas.getState().metas["pizzaria-zona-sul"]).toEqual({
+      faturamento: 9_000,
+      pedidos: null,
+    })
+    expect(useMetas.getState().metas.pizzaria).toBeUndefined()
+  })
+
+  test("consolidado, mostra a soma das filiais e não deixa mudar nem apagar", () => {
+    render(<BlocoMeta situacao={SITUACAO} somenteLeitura />)
+    const bloco = within(screen.getByRole("region", { name: "Meta do mês" }))
+
+    expect(bloco.getByText("Soma das metas de cada filial")).toBeInTheDocument()
+    expect(bloco.getByText("Vendido no mês").closest("[data-indicador]")).toHaveTextContent(
+      "R$ 10.300,00",
+    )
+    expect(bloco.queryByRole("button", { name: "Mudar meta" })).not.toBeInTheDocument()
+    expect(bloco.queryByRole("button", { name: "Apagar meta" })).not.toBeInTheDocument()
+  })
+
+  test("consolidado e sem meta em nenhuma filial, pede para escolher uma filial", () => {
+    render(<BlocoMeta situacao={null} somenteLeitura />)
+    const bloco = within(screen.getByRole("region", { name: "Meta do mês" }))
+
+    expect(
+      bloco.getByText("Escolha uma filial para definir a meta do mês dela"),
+    ).toBeInTheDocument()
+    expect(bloco.queryByRole("button", { name: "Definir meta" })).not.toBeInTheDocument()
+  })
+
+  test("consolidado, o texto traz o seletor de filial e escolher uma filial muda o escopo", async () => {
+    const usuario = userEvent.setup()
+    render(
+      <BlocoMeta
+        situacao={null}
+        somenteLeitura
+        filiais={[
+          { id: "centro", nome: "Centro" },
+          { id: "zona-sul", nome: "Zona Sul" },
+        ]}
+      />,
+    )
+    const bloco = within(screen.getByRole("region", { name: "Meta do mês" }))
+
+    await usuario.click(bloco.getByRole("button", { name: "Escolher filial" }))
+    await usuario.click(screen.getByRole("menuitem", { name: "Zona Sul" }))
+
+    expect(useFilialAtual.getState().escolha).toBe("zona-sul")
   })
 })

@@ -3,6 +3,7 @@
 import { useIsPresent } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { textoDoLoteBairros } from "@/lib/admin/regras/lote-bairros"
+import { BotaoAcao } from "../acao-protegida"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { semRelogioDoNavegador } from "./linha-animada"
@@ -50,7 +51,8 @@ export function BarraDeLoteBairros({
       className="sticky bottom-4 z-20 mx-auto flex w-full max-w-2xl flex-wrap items-center gap-x-2 gap-y-2 rounded-2xl bg-popover p-2 pl-4 text-sm shadow-[0_18px_40px_-20px_rgb(0_0_0/0.45)] ring-1 ring-border/80"
     >
       <span className="mr-auto font-medium tabular-nums">{rotulo}</span>
-      <Button
+      <BotaoAcao
+        acao="editar"
         type="button"
         size="sm"
         variant="outline"
@@ -58,12 +60,13 @@ export function BarraDeLoteBairros({
         onClick={aoMudarTaxa}
       >
         Mudar taxa
-      </Button>
+      </BotaoAcao>
       <BotaoCarregando
         type="button"
         size="sm"
         variant="outline"
         className="max-sm:h-11"
+        acao="editar"
         carregando={ocupada === "ativar"}
         rotuloCarregando="Ativando os bairros"
         disabled={aAtivar === 0 || ocupada !== null}
@@ -76,6 +79,7 @@ export function BarraDeLoteBairros({
         size="sm"
         variant="outline"
         className="max-sm:h-11"
+        acao="editar"
         carregando={ocupada === "desativar"}
         rotuloCarregando="Desativando os bairros"
         disabled={aDesativar === 0 || ocupada !== null}

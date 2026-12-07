@@ -1,8 +1,13 @@
 import { describe, expect, test } from "vitest"
 import { pedidoDeTeste as pedido } from "../pedidos-de-teste"
-import { destaquesDoSegmento, type EntradaDestaques } from "./segmento"
+import type { Alerta } from "./alertas"
+import {
+  type Destaque,
+  destaquesDoSegmento,
+  destaquesSemAlerta,
+  type EntradaDestaques,
+} from "./segmento"
 
-/** Sexta, 13/11/2026, 20:30. */
 const AGORA = new Date(2026, 10, 13, 20, 30)
 
 function entrada(mudancas: Partial<EntradaDestaques>): EntradaDestaques {
@@ -38,7 +43,6 @@ describe("destaquesDoSegmento", () => {
         id: "agenda",
         rotulo: "Agenda de hoje",
         valor: 2,
-        // O Intl separa o R$ com espaço não separável.
         detalhe: "R$ 200,00 · 1 amanhã",
         href: "/admin/agendamentos",
       },
@@ -132,5 +136,28 @@ describe("destaquesDoSegmento", () => {
         href: "/admin/mesas",
       },
     ])
+  })
+})
+
+describe("destaquesSemAlerta", () => {
+  const destaque = (id: string): Destaque => ({ id, rotulo: id, valor: 7, href: `/admin/${id}` })
+  const alerta = (id: Alerta["id"]): Alerta => ({
+    id,
+    texto: id,
+    acao: { rotulo: "Ver", href: "/admin" },
+  })
+
+  test("tira o destaque que a faixa de atenção já está dizendo", () => {
+    const destaques = [destaque("receitas"), destaque("lotes"), destaque("mesas")]
+
+    expect(
+      destaquesSemAlerta(destaques, [alerta("receitas"), alerta("lotes")]).map((item) => item.id),
+    ).toEqual(["mesas"])
+  })
+
+  test("sem alerta correspondente, mantém tudo", () => {
+    const destaques = [destaque("receitas"), destaque("agenda")]
+
+    expect(destaquesSemAlerta(destaques, [alerta("atrasados")])).toEqual(destaques)
   })
 })

@@ -5,7 +5,9 @@ import { motion, useReducedMotion } from "motion/react"
 import type { ItemPedido, Pedido } from "@/lib/admin/dados/tipos"
 import { itensDaCozinha, minutosNaCozinha, urgenciaNaCozinha } from "@/lib/admin/regras/cozinha"
 import type { Urgencia } from "@/lib/admin/regras/fila"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { cn } from "@/lib/utils"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Traco } from "../traco"
 
@@ -93,7 +95,7 @@ export function TicketCozinha({
   return (
     <motion.article
       // O mesmo id em todas as colunas: ao avançar, o ticket anda até a coluna seguinte.
-      layoutId={semMovimento ? undefined : `ticket-cozinha-${pedido.id}`}
+      layoutId={semMovimento ? undefined : `ticket-cozinha-${chaveDaLinha(pedido)}`}
       initial={semMovimento ? false : { opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
@@ -110,6 +112,7 @@ export function TicketCozinha({
       <header className="flex items-center gap-2">
         <span className="text-base font-semibold">{origem(pedido)}</span>
         <span className="text-sm text-muted-foreground tabular-nums">#{pedido.numero}</span>
+        <EtiquetaDeFilial filialId={pedido.filialId} />
         {!pronto && (
           <span
             className={cn(
@@ -152,6 +155,7 @@ export function TicketCozinha({
           <BotaoCarregando
             type="button"
             size="lg"
+            acao="editar"
             className="h-11 w-full text-[15px]"
             carregando={ocupado}
             rotuloCarregando="Avançando o pedido"

@@ -37,7 +37,6 @@ const TIPO: Record<TipoDeVenda, string> = {
   livre: "Venda livre",
 }
 
-/** Farmácia: o estoque que pode vencer, as receitas, os controlados e o que se vende de cada tipo. */
 export function AbaFarmacia({
   pedidos,
   periodo,
@@ -53,10 +52,8 @@ export function AbaFarmacia({
   agora: Date
   produtos: Produto[]
   receitas: Receita[]
-  /** A conferência do farmacêutico, por receita. */
   decisoes: Record<string, { situacao: string } | undefined>
   lotes: Lote[]
-  /** A escrituração completa dos controlados. */
   movimentos: MovimentoControlado[]
 }) {
   const risco = useMemo(() => valorEmRisco(lotes, produtos, agora), [lotes, produtos, agora])
@@ -98,7 +95,7 @@ export function AbaFarmacia({
         </Regua>
       </Secao>
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
         <Secao
           titulo="Receitas por canal"
           descricao="Recebidas no período"
@@ -123,10 +120,9 @@ export function AbaFarmacia({
             <p className="text-sm text-muted-foreground">Nenhuma receita recebida no período.</p>
           ) : (
             <div className="@container">
-              {/* Num bloco estreito (notebook, celular de 320 px), a tabela encolhe o cabeçalho e o respiro para caber sem rolar. */}
               <Table
                 aria-label="Receitas por canal"
-                className="@max-[30rem]:[&_td]:px-1 @max-[30rem]:[&_th]:px-1 @max-[30rem]:[&_th]:text-[11px]"
+                className="@max-[30rem]:[&_td]:px-1 @max-[30rem]:[&_th]:px-1 @max-[30rem]:[&_th]:text-xs"
               >
                 <TableHeader>
                   <TableRow>

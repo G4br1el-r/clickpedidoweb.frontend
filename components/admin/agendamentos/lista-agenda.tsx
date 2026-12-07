@@ -28,8 +28,10 @@ import { useAvancarPedido, useCancelarPedido } from "@/lib/admin/dados/consultas
 import type { Pedido, StatusPedido } from "@/lib/admin/dados/tipos"
 import { type FiltroAgenda, listaDaAgenda } from "@/lib/admin/regras/agenda"
 import { alternarSelecao } from "@/lib/admin/regras/lote-pedidos"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { ALVO_DA_CAIXA, LinhaAnimada } from "../entrega/linha-animada"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { SeloStatus } from "../pedidos/selos"
 import { BarraDeLoteAgenda } from "./barra-de-lote-agenda"
@@ -104,7 +106,7 @@ export function ListaAgenda({
   const [busca, setBusca] = useState("")
   const [status, setStatus] = useState("todos")
   const [quando, setQuando] = useState<(typeof PERIODOS)[number]["valor"]>("proximos")
-  const [marcados, setMarcados] = useState<ReadonlySet<number>>(new Set())
+  const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set())
   const buscaAdiada = useDeferredValue(busca)
   const avancar = useAvancarPedido()
   const cancelar = useCancelarPedido()
@@ -115,7 +117,7 @@ export function ListaAgenda({
     ...periodo(quando, agora),
   })
   // Só vale o que está na lista visível: o filtro esconde, e o lote não mexe no escondido.
-  const selecionados = lista.filter((pedido) => marcados.has(pedido.id))
+  const selecionados = lista.filter((pedido) => marcados.has(chaveDaLinha(pedido)))
   const todosMarcados = lista.length > 0 && selecionados.length === lista.length
 
   /** Um de cada vez, na ordem da lista: se um falhar, os outros seguem e o aviso conta quantos. */
@@ -139,15 +141,25 @@ export function ListaAgenda({
     setMarcados(new Set())
   }
   const avancarLote = (lote: Pedido[]) =>
-    emLote(lote, (pedido) => avancar.mutateAsync({ id: pedido.id, de: pedido.status }), {
-      ok: ["atendimento avançou", "atendimentos avançaram"],
-      falha: ["atendimento não avançou", "atendimentos não avançaram"],
-    })
+    emLote(
+      lote,
+      (pedido) =>
+        avancar.mutateAsync({ id: pedido.id, de: pedido.status, filialId: pedido.filialId }),
+      {
+        ok: ["atendimento avançou", "atendimentos avançaram"],
+        falha: ["atendimento não avançou", "atendimentos não avançaram"],
+      },
+    )
   const cancelarLote = (lote: Pedido[]) =>
-    emLote(lote, (pedido) => cancelar.mutateAsync({ id: pedido.id, de: pedido.status }), {
-      ok: ["atendimento cancelado", "atendimentos cancelados"],
-      falha: ["atendimento não cancelou", "atendimentos não cancelaram"],
-    })
+    emLote(
+      lote,
+      (pedido) =>
+        cancelar.mutateAsync({ id: pedido.id, de: pedido.status, filialId: pedido.filialId }),
+      {
+        ok: ["atendimento cancelado", "atendimentos cancelados"],
+        falha: ["atendimento não cancelou", "atendimentos não cancelaram"],
+      },
+    )
 
   return (
     <div className="flex flex-col gap-3">
@@ -193,9 +205,7 @@ export function ListaAgenda({
                       todosMarcados ? true : selecionados.length > 0 ? "indeterminate" : false
                     }
                     onCheckedChange={(marcar) =>
-                      setMarcados(
-                        marcar === true ? new Set(lista.map((item) => item.id)) : new Set(),
-                      )
+                      setMarcados(marcar === true ? new Set(lista.map(chaveDaLinha)) : new Set())
                     }
                   />
                 </TableHead>
@@ -211,18 +221,18 @@ export function ListaAgenda({
               <AnimatePresence initial={false}>
                 {lista.map((pedido) => (
                   <LinhaAnimada
-                    key={pedido.id}
+                    key={chaveDaLinha(pedido)}
                     className="cursor-pointer"
-                    data-state={marcados.has(pedido.id) ? "selected" : undefined}
+                    data-state={marcados.has(chaveDaLinha(pedido)) ? "selected" : undefined}
                     onClick={() => aoAbrir(pedido)}
                   >
                     <TableCell className="w-10 pl-0" onClick={(evento) => evento.stopPropagation()}>
                       <Checkbox
                         aria-label={`Selecionar ${pedido.cliente.nome}`}
                         className={ALVO_DA_CAIXA}
-                        checked={marcados.has(pedido.id)}
+                        checked={marcados.has(chaveDaLinha(pedido))}
                         onCheckedChange={() =>
-                          setMarcados((atual) => alternarSelecao(atual, pedido.id))
+                          setMarcados((atual) => alternarSelecao(atual, chaveDaLinha(pedido)))
                         }
                       />
                     </TableCell>
@@ -233,16 +243,19 @@ export function ListaAgenda({
                       )}
                     </TableCell>
                     <TableCell>
-                      <button
-                        type="button"
-                        className="font-medium underline-offset-4 outline-none hover:underline focus-visible:underline"
-                        onClick={(evento) => {
-                          evento.stopPropagation()
-                          aoAbrir(pedido)
-                        }}
-                      >
-                        {pedido.cliente.nome}
-                      </button>
+                      <div className="flex flex-col items-start gap-1">
+                        <button
+                          type="button"
+                          className="font-medium underline-offset-4 outline-none hover:underline focus-visible:underline"
+                          onClick={(evento) => {
+                            evento.stopPropagation()
+                            aoAbrir(pedido)
+                          }}
+                        >
+                          {pedido.cliente.nome}
+                        </button>
+                        <EtiquetaDeFilial filialId={pedido.filialId} />
+                      </div>
                     </TableCell>
                     <TableCell className="hidden max-w-64 truncate md:table-cell">
                       {pedido.itens.map((item) => item.nome).join(", ")}

@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test"
 
-/** 19:42 de 14/11/2026, no fuso da loja. */
 export const AGORA = new Date("2026-11-14T19:42:00-03:00")
 
 const imagem = {
@@ -10,7 +9,6 @@ const imagem = {
   blurDataURL: "data:image/gif;base64,R0lGODlhAQABAAAAACw=",
 }
 
-/** Um pedido já enviado em cada loja, como o checkout salva neste aparelho. */
 export const PEDIDOS = {
   "casa-da-pizza": {
     numero: 4821,
@@ -71,10 +69,6 @@ export const PEDIDOS = {
 
 export type LojaDaConversa = keyof typeof PEDIDOS
 
-/**
- * Abre a conversa simulada com o relógio parado em `AGORA` e, se `loja` vier, com o pedido
- * dela salvo neste aparelho; sem loja, abre sem pedido nenhum.
- */
 export async function abrirConversa(page: Page, loja: LojaDaConversa | null) {
   await page.clock.setFixedTime(AGORA)
   await page.addInitScript(

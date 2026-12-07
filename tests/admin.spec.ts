@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises"
 import { expect, type Page, test } from "@playwright/test"
-import { esperarAnimacoes, verificarAcessibilidade } from "./apoio"
+import { escolherSegmentoDoPainel, esperarAnimacoes, verificarAcessibilidade } from "./apoio"
 
 /** Cada teste começa com as configurações de fábrica. */
 test.beforeEach(async ({ page }) => {
@@ -42,14 +42,13 @@ test("o seletor do topo troca o segmento e o menu acompanha", async ({ page }, i
   await expect(lateral.getByRole("link", { name: "Mesas", exact: true })).toBeVisible()
   await expect(lateral.getByRole("link", { name: "Agendamentos" })).toHaveCount(0)
 
-  await page.getByRole("button", { name: /segmento: pizzaria/i }).click()
-  await page.getByRole("menuitemradio", { name: /salão de beleza/i }).click()
+  await escolherSegmentoDoPainel(page, /salão de beleza/i)
   await expect(lateral.getByRole("link", { name: "Agendamentos" })).toBeVisible()
   await expect(lateral.getByRole("link", { name: "Mesas", exact: true })).toHaveCount(0)
 
   // A escolha fica salva neste navegador.
   await page.reload()
-  await expect(page.getByRole("button", { name: /segmento: salão de beleza/i })).toBeVisible()
+  await expect(page.getByText("Empório das Deusas").first()).toBeVisible()
 
   // Um módulo que não é do segmento avisa e leva de volta.
   await page.goto("/admin/mesas")
@@ -64,16 +63,20 @@ test("o seletor do topo troca o segmento e o menu acompanha", async ({ page }, i
   await expect(page.getByRole("heading", { level: 1, name: "Configurações" })).toBeVisible()
 })
 
-test("a visão geral troca o período pelo atalho e alterna o gráfico", async ({ page }) => {
+test("a visão geral troca o período pelo atalho e alterna o gráfico", async ({ page }, info) => {
+  const noCelular = (info.project.use.viewport?.width ?? 0) < 768
   await page.clock.setFixedTime(new Date("2026-11-13T20:30:00-03:00"))
   await page.goto("/admin")
   const hoje = page.getByRole("region", { name: "Hoje" })
   await expect(hoje).toBeVisible({ timeout: 15_000 })
+  if (noCelular) await page.getByRole("button", { name: /Últimos 7 dias/ }).click()
   await expect(page.getByRole("radio", { name: "7 dias" })).toBeChecked()
 
   await page.getByRole("radio", { name: "Este mês" }).click()
   await expect(page).toHaveURL(/de=2026-11-01&ate=2026-11-13/)
-  await expect(page.getByRole("button", { name: /01\/11 a 13\/11 · 13 dias/ })).toBeVisible()
+  await expect(
+    page.getByRole("button", { name: noCelular ? /Este mês/ : /01\/11 a 13\/11 · 13 dias/ }),
+  ).toBeVisible()
 
   await page.getByRole("radio", { name: "Qtd." }).click()
   await expect(page.getByRole("region", { name: "Pedidos por dia" })).toBeVisible()
@@ -717,8 +720,7 @@ test("farmácia: mesma cor do painel, aprovar a receita e ver a saída nos contr
   await expect(page.getByText("Receitas não faz parte de Pizzaria")).toBeVisible()
   await expect(page.locator("html")).not.toHaveAttribute("data-segmento")
 
-  await page.getByRole("button", { name: /segmento: pizzaria/i }).click()
-  await page.getByRole("menuitemradio", { name: /farmácia/i }).click()
+  await escolherSegmentoDoPainel(page, /farmácia/i)
   await expect(page.getByRole("heading", { level: 1, name: "Receitas" })).toBeVisible()
   await expect(page.locator("html")).not.toHaveAttribute("data-segmento")
 
@@ -741,8 +743,7 @@ test("farmácia: mesma cor do painel, aprovar a receita e ver a saída nos contr
 test("no celular o seletor de segmento fica no topo", async ({ page }) => {
   await page.goto("/admin/agendamentos")
   await expect(page.getByText("Agendamentos não faz parte de Pizzaria")).toBeVisible()
-  await page.getByRole("button", { name: /segmento: pizzaria/i }).click()
-  await page.getByRole("menuitemradio", { name: /salão de beleza/i }).click()
+  await escolherSegmentoDoPainel(page, /salão de beleza/i)
   await expect(page.getByRole("heading", { level: 1, name: "Agendamentos" })).toBeVisible()
   await verificarAcessibilidade(page)
 })
@@ -830,7 +831,7 @@ test("grupos da barra lateral abrem e fecham com animação", async ({ page }, i
   await expect(telas).toHaveAttribute("aria-expanded", "false")
 
   // E o grupo "Personalizar loja" também fecha.
-  const painel = page.locator("[data-sidebar=group-label]", { hasText: "Personalizar loja" })
+  const painel = page.locator("[data-sidebar=menu-button]", { hasText: /^Personalizar loja$/ })
   await painel.click()
   await expect(painel).toHaveAttribute("aria-expanded", "false")
   const idPainel = await painel.getAttribute("aria-controls")

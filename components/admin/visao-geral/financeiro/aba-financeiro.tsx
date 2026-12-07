@@ -25,13 +25,11 @@ const lista = new Intl.ListFormat("pt-BR", { style: "long", type: "conjunction" 
 
 const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
-/** Financeiro: do bruto ao líquido, o que as taxas e o custo levam e o que falta receber. */
 export function AbaFinanceiro({
   pedidos,
   periodo,
   taxas,
 }: {
-  /** Pedidos do período (e do anterior, que esta aba não usa). */
   pedidos: Pedido[]
   periodo: Periodo
   taxas: TaxasPagamento | undefined
@@ -108,7 +106,7 @@ export function AbaFinanceiro({
         </Regua>
       </Secao>
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
         <Secao titulo="Formas de pagamento" descricao="No período">
           <ListaDeFatias
             vazio="Nenhuma venda no período."
@@ -129,7 +127,6 @@ export function AbaFinanceiro({
             <ul className="flex flex-col divide-y divide-border/70 border-y border-border/70">
               {estimadas.formas.map((forma) => (
                 <li key={forma.forma} className="flex items-start gap-3 py-2.5 text-sm">
-                  {/* No celular, a % desce para baixo do nome, para o nome caber inteiro. */}
                   <span className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-baseline">
                     <span className="font-medium">{rotuloTaxa(forma.forma)}</span>
                     <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto sm:text-sm">
@@ -146,7 +143,7 @@ export function AbaFinanceiro({
           {estimadas.semTaxa.length > 0 && (
             <p className="text-[13px] text-muted-foreground">
               {`Sem taxa informada para ${lista.format(estimadas.semTaxa.map(rotuloTaxa))}: conta como 0%.`}{" "}
-              <Link href="/admin/loja" className="underline underline-offset-4">
+              <Link href="/admin/loja" className="alvo-toque relative underline underline-offset-4">
                 Configurar as taxas
               </Link>
             </p>

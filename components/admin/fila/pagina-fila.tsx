@@ -17,11 +17,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAgora } from "@/hooks/use-agora"
 import { useLarguraDoElemento } from "@/hooks/use-largura-do-elemento"
+import type { Acao } from "@/lib/acesso/tipos"
 import {
+  chaves,
   useAvancarPedido,
   useDefinirEntrega,
   useFila,
@@ -30,6 +31,7 @@ import {
   usePedidos,
   useSimularPedido,
 } from "@/lib/admin/dados/consultas"
+import { useEscopoDoAdmin, useListaEmEscopo } from "@/lib/admin/dados/escopo"
 import type { Pedido, SomAlerta } from "@/lib/admin/dados/tipos"
 import {
   usePreferenciasCarregadas,
@@ -40,14 +42,18 @@ import { resumoDosAjustes } from "@/lib/admin/regras/ajustes-fila"
 import { type ColunaFila, colunasDaFila, novosPedidos, resumoDaFila } from "@/lib/admin/regras/fila"
 import { lojaAbertaAgora } from "@/lib/admin/regras/loja"
 import { rotuloStatus, tomDoStatus } from "@/lib/admin/regras/status"
-import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { temModulo } from "@/lib/admin/segmentos-painel"
 import { tocarAlerta } from "@/lib/admin/som"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { plural } from "@/lib/formato"
+import { ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
+import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoCartoes } from "../esqueletos"
 import { FaixaRolavel } from "../faixa-rolavel"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { useImpressaoDePedidos } from "../impressao/impressao-de-pedidos"
+import { Interruptor } from "../interruptor"
 import { DetalhesPedido } from "../pedidos/detalhes-pedido"
 import { usePedidoAberto } from "../pedidos/estado-lista"
 import { Traco } from "../traco"
@@ -64,20 +70,40 @@ const SONS: { valor: SomAlerta; rotulo: string }[] = [
 /** Quanto tempo o "Chegou agora" fica no cartão. */
 const DESTAQUE_MS = 10_000
 
+function useLojasEmEscopo() {
+  return useListaEmEscopo({
+    chave: (filialId) => [...chaves.loja(filialId), "em-escopo"],
+    ler: async (servidor) => [await servidor.loja()],
+  })
+}
+
 function Chave({
   id,
   rotulo,
   marcada,
   aoMudar,
+  acao,
 }: {
   id: string
   rotulo: string
   marcada: boolean
   aoMudar: (marcada: boolean) => void
+  acao?: Acao
 }) {
+  const { bloqueado, motivo } = useBloqueio(acao)
   return (
     <div className="flex items-center gap-2">
-      <Switch id={id} checked={marcada} onCheckedChange={aoMudar} />
+      <ComMotivoDeBloqueio motivo={motivo}>
+        <Interruptor
+          id={id}
+          marcado={marcada}
+          disabled={bloqueado}
+          aoMudar={(proxima) => {
+            aoMudar(proxima)
+            return null
+          }}
+        />
+      </ComMotivoDeBloqueio>
       <Label htmlFor={id} className="cursor-pointer">
         {rotulo}
       </Label>
@@ -87,8 +113,8 @@ function Chave({
 
 /** Detecta pedidos que chegaram desde a última leitura: destaque no cartão e alerta sonoro. */
 function useChegadas(pedidos: Pedido[] | undefined, aoChegar: (chegaram: Pedido[]) => void) {
-  const conhecidos = useRef<Set<number> | null>(null)
-  const [novos, setNovos] = useState<ReadonlySet<number>>(new Set())
+  const conhecidos = useRef<Set<string> | null>(null)
+  const [novos, setNovos] = useState<ReadonlySet<string>>(new Set())
   const somLigado = usePreferenciasFila((estado) => estado.somLigado)
   const tipoSom = useSomDoAparelho()
   const avisar = useEffectEvent(aoChegar)
@@ -109,7 +135,7 @@ function useChegadas(pedidos: Pedido[] | undefined, aoChegar: (chegaram: Pedido[
       const chegaram = novosPedidos(conhecidos.current, pedidos)
       if (chegaram.length > 0) {
         if (somLigado) tocarAlerta(tipoSom)
-        avisar(pedidos.filter((pedido) => chegaram.includes(pedido.id)))
+        avisar(pedidos.filter((pedido) => chegaram.includes(chaveDaLinha(pedido))))
         setNovos((atuais) => new Set([...atuais, ...chegaram]))
         const relogio = setTimeout(() => {
           relogios.current.delete(relogio)
@@ -118,7 +144,7 @@ function useChegadas(pedidos: Pedido[] | undefined, aoChegar: (chegaram: Pedido[
         relogios.current.add(relogio)
       }
     }
-    conhecidos.current = new Set(pedidos.map((pedido) => pedido.id))
+    conhecidos.current = new Set(pedidos.map(chaveDaLinha))
   }, [pedidos, somLigado, tipoSom])
 
   return novos
@@ -138,8 +164,8 @@ function Coluna({
   coluna: ColunaFila
   agora: Date
   motoboys: ReturnType<typeof useMotoboys>["data"]
-  novos: ReadonlySet<number>
-  emAndamento: number | undefined
+  novos: ReadonlySet<string>
+  emAndamento: string | undefined
   aoAvancar: (pedido: Pedido) => void
   aoAbrir: (pedido: Pedido) => void
   aoImprimir: (pedido: Pedido) => void
@@ -168,12 +194,12 @@ function Coluna({
         <AnimatePresence initial={false}>
           {coluna.pedidos.map((pedido) => (
             <CartaoFila
-              key={pedido.id}
+              key={chaveDaLinha(pedido)}
               pedido={pedido}
               agora={agora}
               motoboys={motoboys ?? []}
-              novo={novos.has(pedido.id)}
-              ocupado={emAndamento === pedido.id}
+              novo={novos.has(chaveDaLinha(pedido))}
+              ocupado={emAndamento === chaveDaLinha(pedido)}
               aoAvancar={() => aoAvancar(pedido)}
               aoAbrir={() => aoAbrir(pedido)}
               aoImprimir={() => aoImprimir(pedido)}
@@ -195,11 +221,13 @@ const LARGURA_MINIMA_DA_COLUNA = 170
 /** Fila ao vivo: o quadro do que está em andamento, com as chaves da loja e o alerta. */
 export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao?: number }) {
   usePreferenciasCarregadas()
-  const segmento = useSegmentoAtual((estado) => estado.segmento)
+  const { segmento, escopo } = useEscopoDoAdmin()
+  const consolidado = escopo.consolidado
   const agora = useAgora(30_000)
   const { ref: raiz, largura } = useLarguraDoElemento()
-  const { data: fila } = useFila()
+  const { data: fila, isError: filaComFalha, refetch: recarregarFila } = useFila()
   const { data: loja } = useLoja()
+  const { data: lojas } = useLojasEmEscopo()
   const { data: motoboys } = useMotoboys()
   // Início do dia, não a hora: a chave da consulta só muda na virada do dia.
   const hoje = agora ? startOfDay(agora) : undefined
@@ -214,12 +242,14 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
   const somDoAparelho = useSomDoAparelho()
   const impressao = useImpressaoDePedidos()
   // Impressão automática: cada pedido novo entra uma vez na fila da impressora.
-  const enviadosParaImprimir = useRef(new Set<number>())
+  const enviadosParaImprimir = useRef(new Set<string>())
   const novos = useChegadas(fila, (chegaram) => {
-    if (!loja?.impressaoAutomatica) return
     for (const pedido of chegaram) {
-      if (pedido.impressoEm || enviadosParaImprimir.current.has(pedido.id)) continue
-      enviadosParaImprimir.current.add(pedido.id)
+      const daFilial = lojas?.find((item) => item.filialId === pedido.filialId)
+      const chave = chaveDaLinha(pedido)
+      if (!daFilial?.impressaoAutomatica) continue
+      if (pedido.impressoEm || enviadosParaImprimir.current.has(chave)) continue
+      enviadosParaImprimir.current.add(chave)
       impressao.imprimir(pedido)
     }
   })
@@ -227,14 +257,14 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
   // Demonstração: um pedido novo chega de tempos em tempos.
   const simular = simularPedido.mutate
   useEffect(() => {
-    if (!preferencias.simular) return
+    if (!preferencias.simular || consolidado) return
     const relogio = setInterval(() => simular(), intervaloSimulacao)
     return () => clearInterval(relogio)
-  }, [preferencias.simular, intervaloSimulacao, simular])
+  }, [preferencias.simular, consolidado, intervaloSimulacao, simular])
 
   const aoAvancar = (pedido: Pedido) =>
     avancar.mutate(
-      { id: pedido.id, de: pedido.status },
+      { id: pedido.id, de: pedido.status, filialId: pedido.filialId },
       {
         onSuccess: (atualizado) =>
           toast.success(
@@ -243,11 +273,24 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
         onError: (erro) => toast.error(erro.message),
       },
     )
-  const aoAbrir = (pedido: Pedido) => abrirPedido(pedido.id)
+  const aoAbrir = (pedido: Pedido) => abrirPedido(pedido)
+  const alternarEntrega = (entrega: boolean) =>
+    definirEntrega.mutate(entrega, {
+      onSuccess: () =>
+        avisarComDesfazer(
+          entrega
+            ? "Entrega ligada."
+            : "Entrega desligada. Os pedidos de entrega em andamento continuam na fila.",
+          () => definirEntrega.mutate(!entrega, { onError: (erro) => toast.error(erro.message) }),
+        ),
+      onError: (erro) => toast.error(erro.message),
+    })
 
   const colunas = fila && agora ? colunasDaFila(fila, segmento, agora) : null
   const resumo = fila && agora ? resumoDaFila([...fila, ...concluidos], segmento, agora) : null
   const temEntrega = temModulo(segmento, "motoboys")
+  const emAndamento =
+    avancar.isPending && avancar.variables ? chaveDaLinha(avancar.variables) : undefined
 
   return (
     <div ref={raiz} className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
@@ -276,24 +319,23 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
           aceitaEntrega: loja?.aceitaEntrega ?? false,
           somLigado: preferencias.somLigado,
           simular: preferencias.simular,
+          consolidado,
         })}
       >
-        <ChaveDaLoja loja={loja} agora={agora} />
-        {temEntrega && (
+        {consolidado ? (
+          <p className="text-[13px] text-muted-foreground">
+            Escolha uma filial para abrir ou fechar a loja
+          </p>
+        ) : (
+          <ChaveDaLoja loja={loja} agora={agora} />
+        )}
+        {temEntrega && !consolidado && (
           <Chave
             id="aceita-entrega"
             rotulo="Entrega"
+            acao="editar"
             marcada={loja?.aceitaEntrega ?? false}
-            aoMudar={(entrega) =>
-              definirEntrega.mutate(entrega, {
-                onSuccess: () =>
-                  toast(
-                    entrega
-                      ? "Entrega ligada."
-                      : "Entrega desligada. Os pedidos de entrega em andamento continuam na fila.",
-                  ),
-              })
-            }
+            aoMudar={(entrega) => alternarEntrega(entrega)}
           />
         )}
         <div className="flex flex-wrap items-center gap-2">
@@ -340,17 +382,21 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
             Testar
           </Button>
         </div>
-        <div className="sm:ml-auto">
-          <Chave
-            id="simular-pedidos"
-            rotulo="Simular pedidos chegando"
-            marcada={preferencias.simular}
-            aoMudar={preferencias.ligarSimulacao}
-          />
-        </div>
+        {!consolidado && (
+          <div className="sm:ml-auto">
+            <Chave
+              id="simular-pedidos"
+              rotulo="Simular pedidos chegando"
+              marcada={preferencias.simular}
+              aoMudar={preferencias.ligarSimulacao}
+            />
+          </div>
+        )}
       </AjustesDaFila>
 
-      {!colunas || !agora ? (
+      {filaComFalha && !fila ? (
+        <FalhaAoCarregar titulo="Não deu para carregar a fila" aoTentar={recarregarFila} />
+      ) : !colunas || !agora ? (
         <EsqueletoCartoes quantidade={4} rotulo="Carregando a fila" />
       ) : colunas.every((coluna) => coluna.pedidos.length === 0) ? (
         <Empty className="border">
@@ -374,7 +420,7 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
               agora={agora}
               motoboys={motoboys}
               novos={novos}
-              emAndamento={avancar.isPending ? avancar.variables?.id : undefined}
+              emAndamento={emAndamento}
               aoAvancar={aoAvancar}
               aoAbrir={aoAbrir}
               aoImprimir={impressao.imprimir}
@@ -404,7 +450,7 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
                 agora={agora}
                 motoboys={motoboys}
                 novos={novos}
-                emAndamento={avancar.isPending ? avancar.variables?.id : undefined}
+                emAndamento={emAndamento}
                 aoAvancar={aoAvancar}
                 aoAbrir={aoAbrir}
                 aoImprimir={impressao.imprimir}

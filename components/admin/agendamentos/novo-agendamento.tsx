@@ -4,7 +4,6 @@ import { BanknoteIcon, CreditCardIcon, PlusIcon, QrCodeIcon } from "lucide-react
 import { useState } from "react"
 import { PatternFormat } from "react-number-format"
 import { toast } from "sonner"
-import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
   Dialog,
@@ -20,11 +19,15 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
 import { Textarea } from "@/components/ui/textarea"
+import { useLoja } from "@/lib/admin/dados/consultas"
 import { useCriarAgendamento } from "@/lib/admin/dados/consultas-agenda"
 import { useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import type { NovoAgendamento as Novo } from "@/lib/admin/dados/servidor"
 import type { HorarioFuncionamento } from "@/lib/admin/dados/tipos"
+import { temModulo } from "@/lib/admin/segmentos-painel"
 import { emReais } from "@/lib/formato"
+import { BotaoAcao } from "../acao-protegida"
+import { SeletorDeFilialDoCadastro, useFilialDoCadastro } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { EscolhaHorario, textoDoHorario, textoDuracao } from "./escolha-horario"
 
@@ -37,7 +40,7 @@ const PAGAMENTOS: { valor: Novo["pagamento"]; rotulo: string; icone: typeof Bank
 function Formulario({
   dia,
   agora,
-  horarios,
+  horarios: horariosDaAgenda,
   aoMarcar,
 }: {
   dia: Date
@@ -45,8 +48,12 @@ function Formulario({
   horarios: HorarioFuncionamento[]
   aoMarcar: (inicio: Date) => void
 }) {
-  const { data: produtos = [] } = useProdutos()
-  const criar = useCriarAgendamento()
+  const { filialId, escolher, pronto: filialPronta } = useFilialDoCadastro()
+  const { data: todosOsProdutos = [] } = useProdutos()
+  const { data: lojaDaFilial } = useLoja(filialId)
+  const criar = useCriarAgendamento(filialId)
+  const horarios = filialId ? (lojaDaFilial?.horarios ?? horariosDaAgenda) : horariosDaAgenda
+  const produtos = todosOsProdutos.filter((produto) => produto.filialId === filialId)
   const [nome, setNome] = useState("")
   const [telefone, setTelefone] = useState("")
   const [servicos, setServicos] = useState<string[]>([])
@@ -58,7 +65,13 @@ function Formulario({
   const escolhidos = disponiveis.filter((produto) => servicos.includes(produto.id))
   const duracao = escolhidos.reduce((soma, produto) => soma + (produto.duracaoMin ?? 60), 0)
   const total = escolhidos.reduce((soma, produto) => soma + produto.preco, 0)
-  const pronto = nome.trim() && servicos.length > 0 && inicio && pagamento && !criar.isPending
+  const pronto =
+    filialPronta && nome.trim() && servicos.length > 0 && inicio && pagamento && !criar.isPending
+  const escolherFilial = (novaFilial: string) => {
+    escolher(novaFilial)
+    setServicos([])
+    setInicio(null)
+  }
 
   return (
     <form
@@ -88,6 +101,12 @@ function Formulario({
         )
       }}
     >
+      <SeletorDeFilialDoCadastro
+        valor={filialId}
+        aoMudar={escolherFilial}
+        servePara={(filial) => temModulo(filial.segmento, "agendamentos")}
+      />
+
       <FieldGroup className="grid gap-3 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="agenda-nome">Nome da cliente</FieldLabel>
@@ -154,6 +173,7 @@ function Formulario({
 
       <EscolhaHorario
         servicos={servicos}
+        filialId={filialId}
         diaInicial={dia}
         agora={agora}
         horarios={horarios}
@@ -223,10 +243,10 @@ export function NovoAgendamento({
   return (
     <Dialog open={aberta} onOpenChange={setAberta}>
       <DialogTrigger asChild>
-        <Button type="button" size="sm" className="max-sm:h-11">
+        <BotaoAcao acao="criar" type="button" size="sm" className="max-sm:h-11">
           <PlusIcon data-icon="inline-start" />
           Novo agendamento
-        </Button>
+        </BotaoAcao>
       </DialogTrigger>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>

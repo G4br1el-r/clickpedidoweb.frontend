@@ -19,16 +19,19 @@ import { useRemarcar } from "@/lib/admin/dados/consultas-agenda"
 import type { Pedido } from "@/lib/admin/dados/tipos"
 import { rotuloPagamento } from "@/lib/admin/regras/rotulos"
 import { emReais } from "@/lib/formato"
+import { BotaoAcao } from "../acao-protegida"
+import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { useImpressao } from "../mesas/use-impressao"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Carregador } from "../movimento/carregador"
 import { EscolhaHorario, textoDoHorario, textoDuracao } from "./escolha-horario"
 
 function Remarcar({ pedido, aoFechar }: { pedido: Pedido; aoFechar: () => void }) {
-  const { data: loja } = useLoja()
+  const { data: loja } = useLoja(pedido.filialId)
   const agora = useAgora(60_000)
-  const remarcar = useRemarcar()
+  const remarcar = useRemarcar(pedido.filialId)
   const [inicio, setInicio] = useState<string | null>(null)
+  const anterior = pedido.agendamento?.inicio ?? pedido.criadoEm
   const servicos = pedido.itens.flatMap((item) => (item.produtoId ? [item.produtoId] : []))
 
   return (
@@ -45,6 +48,7 @@ function Remarcar({ pedido, aoFechar }: { pedido: Pedido; aoFechar: () => void }
           <EscolhaHorario
             servicos={servicos}
             ignorarId={pedido.id}
+            filialId={pedido.filialId}
             diaInicial={new Date(pedido.agendamento?.inicio ?? agora)}
             agora={agora}
             horarios={loja.horarios}
@@ -64,7 +68,12 @@ function Remarcar({ pedido, aoFechar }: { pedido: Pedido; aoFechar: () => void }
                 { id: pedido.id, inicio },
                 {
                   onSuccess: () => {
-                    toast.success(`Marcado para ${textoDoHorario(new Date(inicio))}.`)
+                    avisarComDesfazer(`Marcado para ${textoDoHorario(new Date(inicio))}.`, () =>
+                      remarcar.mutate(
+                        { id: pedido.id, inicio: anterior },
+                        { onError: (erro) => toast.error(erro.message) },
+                      ),
+                    )
                     aoFechar()
                   },
                   onError: (erro) => {
@@ -125,7 +134,7 @@ function Comprovante({
 
 /** Nos detalhes de um agendamento: imprimir o comprovante e remarcar antes de começar. */
 export function AcoesAgendamento({ pedido }: { pedido: Pedido }) {
-  const { data: loja } = useLoja()
+  const { data: loja } = useLoja(pedido.filialId)
   const [remarcando, setRemarcando] = useState(false)
   const area = useRef<HTMLDivElement>(null)
   const { imprimir, imprimindo } = useImpressao({
@@ -136,7 +145,8 @@ export function AcoesAgendamento({ pedido }: { pedido: Pedido }) {
   return (
     <div className="flex flex-wrap gap-2">
       {pedido.status === "recebido" && (
-        <Button
+        <BotaoAcao
+          acao="editar"
           type="button"
           variant="outline"
           size="sm"
@@ -145,7 +155,7 @@ export function AcoesAgendamento({ pedido }: { pedido: Pedido }) {
         >
           <CalendarClockIcon data-icon="inline-start" />
           Remarcar
-        </Button>
+        </BotaoAcao>
       )}
       <Button
         type="button"

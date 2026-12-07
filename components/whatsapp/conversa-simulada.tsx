@@ -1,29 +1,53 @@
 "use client"
 
-import { ArrowLeftIcon, CheckCheckIcon, CheckIcon, InfoIcon, ShoppingBagIcon } from "lucide-react"
+import {
+  ArrowLeftIcon,
+  CheckCheckIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  InfoIcon,
+  ShoppingBagIcon,
+} from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import Image from "next/image"
 import Link from "next/link"
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { useRouter } from "next/navigation"
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { toast } from "sonner"
 import { AlternarTema } from "@/components/alternar-tema"
 import { Dica } from "@/components/dica"
+import { useRelogio } from "@/components/pedido/use-relogio"
 import { registroSegmentos } from "@/components/segmentos/registro"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { horaDaMensagem, mensagensDaLoja, roteiroDaConversa } from "@/lib/conversa"
+import { previaDoAcompanhamento } from "@/lib/acompanhamento"
+import {
+  ATE_DIGITAR_MS,
+  horaDaMensagem,
+  LEITURA_MS,
+  type MensagemDaLoja,
+  mensagensDaConversa,
+  PAUSA_MS,
+  RESPOSTAS_RAPIDAS,
+  type RespostaRapidaId,
+  respostaRapida,
+  rodapeDaConversa,
+  tempoDigitando,
+} from "@/lib/conversa"
 import { emReais } from "@/lib/formato"
+import { vibrar } from "@/lib/haptico"
 import { useLoja } from "@/lib/loja-atual"
+import { proximaMudanca, situacaoDoPedido } from "@/lib/pedido"
 import { type Pedido, totalDoItem, useSacola } from "@/lib/sacola"
 import { cn } from "@/lib/utils"
 
 const CURVA = [0.23, 1, 0.32, 1] as const
 
-/** Só acompanha a mensagem nova se a pessoa já estava perto do fim (não puxa quem subiu para ler). */
 const PERTO_DO_FIM_PX = 240
 
 type Lado = "loja" | "cliente"
 
-/** O balão entra do lado de quem fala: sobe um pouco e cresce de 0,96 a partir do canto dele. */
 function Entrada({
   lado,
   atraso = 0,
@@ -47,11 +71,6 @@ function Entrada({
   )
 }
 
-/**
- * Superfície plana, sem sombra: a loja fala em cartão com fio fino, a pessoa no tom da página.
- * O canto de cima, do lado de quem fala, fecha um pouco no primeiro balão da sequência,
- * no lugar do bico; os seguintes ficam redondos, como uma fala só.
- */
 function Balao({
   lado,
   bico = true,
@@ -79,31 +98,46 @@ function Balao({
   )
 }
 
-/** Hora no canto do balão, em números tabulares. */
 function Hora({ hora, children }: { hora?: string; children?: ReactNode }) {
   if (!hora) return null
   return (
-    <span className="flex items-center justify-end gap-1 text-[11px] leading-none text-muted-foreground tabular-nums">
+    <span className="flex items-center justify-end gap-1 text-xs leading-none text-muted-foreground tabular-nums">
       {hora}
       {children}
     </span>
   )
 }
 
-function MensagemLoja({ texto, hora, bico }: { texto: string; hora?: string; bico: boolean }) {
+function MensagemLoja({
+  texto,
+  hora,
+  bico,
+  children,
+}: {
+  texto: string
+  hora?: string
+  bico: boolean
+  children?: ReactNode
+}) {
   return (
     <Entrada lado="loja">
       <article className="max-w-[85%] md:max-w-md">
         <Balao lado="loja" bico={bico}>
           <p>
             {texto}
-            {/* Reserva o canto para a hora, que fica presa embaixo à direita. */}
-            {hora && <span aria-hidden="true" className="inline-block w-10" />}
+            {hora && !children && <span aria-hidden="true" className="inline-block w-10" />}
           </p>
-          {hora && (
-            <span className="absolute right-3 bottom-2">
+          {children}
+          {hora && children ? (
+            <div className="mt-1">
               <Hora hora={hora} />
-            </span>
+            </div>
+          ) : (
+            hora && (
+              <span className="absolute right-3 bottom-2">
+                <Hora hora={hora} />
+              </span>
+            )
           )}
         </Balao>
       </article>
@@ -111,7 +145,56 @@ function MensagemLoja({ texto, hora, bico }: { texto: string; hora?: string; bic
   )
 }
 
-/** Os três pontos: uma onda curta, em laço, só enquanto a loja digita. */
+function CodigoPix({ codigo, pago }: { codigo: string; pago: boolean }) {
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(codigo)
+    } catch {
+      return
+    } finally {
+      vibrar()
+      toast.success("Código Pix copiado")
+    }
+  }
+
+  return (
+    <div className="mt-2 flex flex-col gap-2 border-t border-border/70 pt-2">
+      <p className="truncate rounded-lg bg-secondary px-2.5 py-2 font-mono text-xs text-muted-foreground">
+        {codigo}
+      </p>
+      {pago ? (
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-sucesso">
+          <CheckIcon aria-hidden="true" className="size-3.5" />
+          Pago
+        </p>
+      ) : (
+        <Button type="button" variant="outline" className="h-11 w-full rounded-xl" onClick={copiar}>
+          <CopyIcon data-icon="inline-start" />
+          Copiar
+        </Button>
+      )}
+    </div>
+  )
+}
+
+function CartaoAcompanhar({ estado, detalhe }: { estado: string; detalhe: string }) {
+  return (
+    <Link
+      href="/pedido"
+      className="mt-2 flex items-center gap-3 rounded-xl border border-border/70 bg-background px-3 py-2.5 outline-none transition-colors duration-150 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-medium">Acompanhe seu pedido</span>
+        <span className="block text-[15px] leading-snug font-semibold tracking-[-0.01em]">
+          {estado}
+        </span>
+        <span className="block text-[13px] text-muted-foreground tabular-nums">{detalhe}</span>
+      </span>
+      <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+    </Link>
+  )
+}
+
 function Digitando({ bico }: { bico: boolean }) {
   const loja = useLoja()
   const reduzido = useReducedMotion()
@@ -142,7 +225,6 @@ function Digitando({ bico }: { bico: boolean }) {
   )
 }
 
-/** Confirmação de leitura: um tique ao enviar; dois, na cor da loja, quando ela lê. */
 function Recibo({ lida }: { lida: boolean }) {
   const reduzido = useReducedMotion()
   return (
@@ -164,7 +246,6 @@ function Recibo({ lida }: { lida: boolean }) {
   )
 }
 
-/** O pedido como a pessoa mandou, na linguagem da etiqueta: valores tabulares e o traço da loja. */
 function ResumoPedido({ pedido, lida }: { pedido: Pedido; lida: boolean }) {
   const suave = "text-[13px] leading-snug text-muted-foreground"
 
@@ -227,7 +308,6 @@ function ResumoPedido({ pedido, lida }: { pedido: Pedido; lida: boolean }) {
   )
 }
 
-/** O pedido salvo neste aparelho ainda não chegou: espera com o carregador do ofício. */
 function Esperando() {
   const loja = useLoja()
   const { Carregador } = registroSegmentos[loja.segmento]
@@ -236,7 +316,6 @@ function Esperando() {
       role="status"
       aria-label="Abrindo a conversa"
       className="flex flex-1 items-center justify-center"
-      // Só aparece se a espera durar: na maioria das vezes o pedido chega antes.
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ duration: 0.2, delay: 0.2 }}
@@ -246,7 +325,6 @@ function Esperando() {
   )
 }
 
-/** "online" ou "digitando…" embaixo do nome: troca na hora e o novo esmaece para dentro. */
 function Situacao({ digitando }: { digitando: boolean }) {
   return (
     <motion.p
@@ -271,35 +349,146 @@ function Situacao({ digitando }: { digitando: boolean }) {
   )
 }
 
-/** Protótipo: nada aqui fala com o WhatsApp; serve para mostrar o fluxo completo ao dono. */
+type EntradaDaConversa =
+  | { chave: string; tipo: "roteiro"; id: string }
+  | { chave: string; tipo: "cliente" | "resposta"; texto: string; hora?: string }
+
+const RESPOSTA_RAPIDA_ATRASO_MS = ATE_DIGITAR_MS
+
 export function ConversaSimulada() {
   const pedido = useSacola((estado) => estado.ultimoPedido)
   const hidratada = useSacola((estado) => estado.hidratada)
   const loja = useLoja()
   const reduzido = useReducedMotion()
+  const router = useRouter()
+  const [acordarEm, setAcordarEm] = useState<number | null>(null)
+  const agora = useRelogio(acordarEm)
+  const [entradas, setEntradas] = useState<EntradaDaConversa[]>([])
+  const [lida, setLida] = useState(false)
+  const [digitando, setDigitando] = useState(false)
+  const [respondendo, setRespondendo] = useState(false)
 
-  const mensagens = useMemo(() => (pedido ? mensagensDaLoja(pedido, loja) : []), [pedido, loja])
-  const roteiro = useMemo(() => roteiroDaConversa(mensagens), [mensagens])
-  const [passo, setPasso] = useState(0)
-  const marco = roteiro[Math.min(passo, roteiro.length - 1)]
-  const terminou = Boolean(pedido) && passo >= roteiro.length - 1
+  const mensagens = useMemo(
+    () => (pedido ? mensagensDaConversa(pedido, loja, agora) : []),
+    [pedido, loja, agora],
+  )
+  const reveladas = entradas.filter(({ tipo }) => tipo === "roteiro").length
+  const pendentes = mensagens.length - reveladas
+  const proxima = pedido ? proximaMudanca(pedido, agora) : null
 
-  // Todos os marcos agendados a partir da abertura: o ritmo não escorrega a cada passo.
+  useEffect(() => setAcordarEm(proxima), [proxima])
+
   useEffect(() => {
     if (!pedido) return
-    setPasso(0)
-    const agendados = roteiro.map(({ em }, indice) => setTimeout(() => setPasso(indice), em))
-    return () => agendados.forEach(clearTimeout)
-  }, [pedido, roteiro])
+    if (reduzido) {
+      setLida(true)
+      return
+    }
+    const leitura = setTimeout(() => setLida(true), LEITURA_MS)
+    return () => clearTimeout(leitura)
+  }, [pedido, reduzido])
 
-  // A rolagem acompanha o "digitando…" e cada resposta, como numa conversa de verdade.
-  const novidade = marco.visiveis * 2 + (marco.digitando ? 1 : 0)
+  const mensagensRef = useRef(mensagens)
+  mensagensRef.current = mensagens
+  const reveladasRef = useRef(reveladas)
+  reveladasRef.current = reveladas
+
+  const revelar = useCallback((quantas: number) => {
+    setEntradas((atuais) => {
+      const jaReveladas = atuais.filter(({ tipo }) => tipo === "roteiro").length
+      const novas = mensagensRef.current
+        .slice(jaReveladas, jaReveladas + quantas)
+        .map(({ id }): EntradaDaConversa => ({ chave: id, tipo: "roteiro", id }))
+      return [...atuais, ...novas]
+    })
+  }, [])
+
+  const numeroDoPedido = pedido?.numero
+  const totalDeMensagens = mensagens.length
+  useEffect(() => {
+    if (numeroDoPedido === undefined || respondendo) return
+    const inicio = reveladasRef.current
+    if (inicio >= totalDeMensagens) {
+      setDigitando(false)
+      return
+    }
+    if (reduzido) {
+      revelar(totalDeMensagens - inicio)
+      return
+    }
+    const agendados: ReturnType<typeof setTimeout>[] = []
+    let relogio = inicio === 0 ? LEITURA_MS + ATE_DIGITAR_MS : PAUSA_MS
+    for (let indice = inicio; indice < totalDeMensagens; indice++) {
+      const texto = mensagensRef.current[indice].texto
+      agendados.push(setTimeout(() => setDigitando(true), relogio))
+      relogio += tempoDigitando(texto)
+      agendados.push(
+        setTimeout(() => {
+          setDigitando(false)
+          revelar(1)
+        }, relogio),
+      )
+      relogio += PAUSA_MS
+    }
+    return () => agendados.forEach(clearTimeout)
+  }, [numeroDoPedido, totalDeMensagens, respondendo, reduzido, revelar])
+
+  function pular() {
+    setLida(true)
+    setDigitando(false)
+    revelar(pendentes)
+  }
+
+  const mensagemDaEntrada = (entrada: EntradaDaConversa) =>
+    entrada.tipo === "roteiro" ? mensagens.find(({ id }) => id === entrada.id) : undefined
+
+  const ultimaHora = [...entradas]
+    .reverse()
+    .map((entrada) =>
+      entrada.tipo === "roteiro" ? mensagemDaEntrada(entrada)?.hora : entrada.hora,
+    )
+    .find(Boolean)
+
+  function perguntar(id: RespostaRapidaId, rotulo: string) {
+    if (!pedido) return
+    const resposta = respostaRapida(id, pedido, loja, agora)
+    const chave = `${id}-${entradas.length}`
+    setRespondendo(true)
+    setEntradas((atuais) => [
+      ...atuais,
+      { chave: `${chave}-cliente`, tipo: "cliente", texto: rotulo, hora: ultimaHora },
+    ])
+    if (reduzido) {
+      setEntradas((atuais) => [
+        ...atuais,
+        { chave: `${chave}-resposta`, tipo: "resposta", texto: resposta, hora: ultimaHora },
+      ])
+      setRespondendo(false)
+      return
+    }
+    setTimeout(() => setDigitando(true), RESPOSTA_RAPIDA_ATRASO_MS)
+    setTimeout(() => {
+      setDigitando(false)
+      setEntradas((atuais) => [
+        ...atuais,
+        { chave: `${chave}-resposta`, tipo: "resposta", texto: resposta, hora: ultimaHora },
+      ])
+      setRespondendo(false)
+    }, RESPOSTA_RAPIDA_ATRASO_MS + tempoDigitando(resposta))
+  }
+
+  const novidade = entradas.length * 2 + (digitando ? 1 : 0)
   useEffect(() => {
     if (novidade === 0) return
     const fim = document.documentElement.scrollHeight
     if (fim - (window.scrollY + window.innerHeight) > PERTO_DO_FIM_PX) return
     window.scrollTo({ top: fim, behavior: reduzido ? "auto" : "smooth" })
   }, [novidade, reduzido])
+
+  function voltar() {
+    if (window.history.length > 1) router.back()
+    else router.push("/pedido")
+  }
 
   if (hidratada && !pedido) {
     return (
@@ -322,7 +511,55 @@ export function ConversaSimulada() {
     )
   }
 
-  const horaResposta = horaDaMensagem(pedido?.criadoEm, 1)
+  const situacao = pedido ? situacaoDoPedido(pedido, agora) : null
+  const rodape = situacao ? rodapeDaConversa(situacao) : null
+  const previa = pedido ? previaDoAcompanhamento(pedido, agora, loja.segmento) : null
+  const ultimaComCartao = [...entradas]
+    .reverse()
+    .map(mensagemDaEntrada)
+    .find((mensagem) => mensagem?.acao === "acompanhar")
+  const terminouRoteiro = Boolean(pedido) && lida && pendentes <= 0 && !respondendo
+
+  function desenhar(entrada: EntradaDaConversa, indice: number) {
+    const anterior = entradas[indice - 1]
+    const bico = !anterior || anterior.tipo === "cliente"
+    if (entrada.tipo === "cliente") {
+      return (
+        <Entrada key={entrada.chave} lado="cliente">
+          <article className="max-w-[85%] md:max-w-md">
+            <Balao lado="cliente" className="pt-2 pb-1.5">
+              <p>
+                {entrada.texto}
+                {entrada.hora && <span aria-hidden="true" className="inline-block w-10" />}
+              </p>
+              {entrada.hora && (
+                <span className="absolute right-3 bottom-2">
+                  <Hora hora={entrada.hora} />
+                </span>
+              )}
+            </Balao>
+          </article>
+        </Entrada>
+      )
+    }
+    if (entrada.tipo === "resposta") {
+      return (
+        <MensagemLoja key={entrada.chave} texto={entrada.texto} hora={entrada.hora} bico={bico} />
+      )
+    }
+    const mensagem: MensagemDaLoja | undefined = mensagemDaEntrada(entrada)
+    if (!mensagem) return null
+    return (
+      <MensagemLoja key={entrada.chave} texto={mensagem.texto} hora={mensagem.hora} bico={bico}>
+        {mensagem.acao === "pix" && mensagem.codigo && (
+          <CodigoPix codigo={mensagem.codigo} pago={Boolean(situacao?.pago)} />
+        )}
+        {mensagem.acao === "acompanhar" && mensagem === ultimaComCartao && previa && (
+          <CartaoAcompanhar estado={previa.estado} detalhe={previa.detalhe} />
+        )}
+      </MensagemLoja>
+    )
+  }
 
   return (
     <main className="flex min-h-dvh w-full flex-col bg-background">
@@ -331,11 +568,15 @@ export function ConversaSimulada() {
         className="sticky top-0 z-10 border-b border-border/70 bg-background"
       >
         <div className="mx-auto flex h-16 w-full max-w-[720px] items-center gap-2 px-2 md:px-4">
-          <Dica texto="Voltar ao cardápio">
-            <Button asChild variant="ghost" size="toque">
-              <Link href="/" aria-label="Voltar ao cardápio">
-                <ArrowLeftIcon />
-              </Link>
+          <Dica texto="Voltar ao acompanhamento">
+            <Button
+              type="button"
+              variant="ghost"
+              size="toque"
+              aria-label="Voltar ao acompanhamento"
+              onClick={voltar}
+            >
+              <ArrowLeftIcon />
             </Button>
           </Dica>
           <span className="relative size-10 shrink-0 overflow-hidden rounded-xl bg-white ring-1 ring-border/70">
@@ -345,7 +586,7 @@ export function ConversaSimulada() {
             <h1 className="truncate text-[15px] leading-tight font-semibold tracking-[-0.015em]">
               {loja.nome}
             </h1>
-            <Situacao digitando={marco.digitando} />
+            <Situacao digitando={digitando} />
           </div>
           <span className="rounded-full border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
             Simulação
@@ -366,34 +607,57 @@ export function ConversaSimulada() {
 
         {!hidratada && <Esperando />}
 
-        {pedido && <ResumoPedido pedido={pedido} lida={marco.lida} />}
+        {pedido && <ResumoPedido pedido={pedido} lida={lida} />}
 
-        {/* As respostas da loja ficam juntas, um pouco afastadas do pedido. */}
-        {pedido && (marco.visiveis > 0 || marco.digitando) && (
+        {pedido && (entradas.length > 0 || digitando) && (
           <div className="mt-3 flex flex-col gap-1.5">
-            {mensagens.slice(0, marco.visiveis).map((texto, indice) => (
-              <MensagemLoja key={texto} texto={texto} hora={horaResposta} bico={indice === 0} />
-            ))}
-            {marco.digitando && (
-              <Digitando key={`digitando-${marco.visiveis}`} bico={marco.visiveis === 0} />
+            {entradas.map(desenhar)}
+            {digitando && (
+              <Digitando
+                key={`digitando-${entradas.length}`}
+                bico={!entradas.length || entradas[entradas.length - 1].tipo === "cliente"}
+              />
             )}
+          </div>
+        )}
+
+        {pedido && !terminouRoteiro && !reduzido && (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-11 rounded-full px-4 text-[13px] text-muted-foreground"
+              onClick={pular}
+            >
+              Pular a conversa
+            </Button>
           </div>
         )}
       </div>
 
-      {terminou && (
-        <motion.div
-          className="sticky bottom-0 border-t border-border/70 bg-background"
-          initial={reduzido ? { opacity: 0 } : { opacity: 0, y: 12 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.24, ease: CURVA, delay: 0.12 }}
-        >
-          <div className="mx-auto flex w-full max-w-[720px] justify-center px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
-            <Button asChild size="cta" className="w-full md:w-80">
-              <Link href="/">Fazer novo pedido</Link>
+      {pedido && rodape && (
+        <div className="sticky bottom-0 border-t border-border/70 bg-background">
+          <div className="mx-auto flex w-full max-w-[720px] flex-col gap-2.5 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:px-6">
+            {terminouRoteiro && (
+              <div className="-mx-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0">
+                {RESPOSTAS_RAPIDAS.map(({ id, rotulo }) => (
+                  <Button
+                    key={id}
+                    type="button"
+                    variant="outline"
+                    className="h-11 shrink-0 rounded-full px-3 text-[13px]"
+                    onClick={() => perguntar(id, rotulo)}
+                  >
+                    {rotulo}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <Button asChild size="cta" className="w-full md:mx-auto md:w-80">
+              <Link href={rodape.href}>{rodape.rotulo}</Link>
             </Button>
           </div>
-        </motion.div>
+        </div>
       )}
     </main>
   )

@@ -1,7 +1,7 @@
 import type { StaticImageData } from "next/image"
 import { describe, expect, test } from "vitest"
 import type { DadosMedicamento } from "./admin/dados/tipos"
-import { etiquetaDoProduto } from "./etiqueta"
+import { etiquetaDoProduto, idsComDetalhe } from "./etiqueta"
 import type { GrupoOpcao, Produto } from "./tipos"
 
 const IMAGEM = { src: "/foto.jpg", width: 1, height: 1 } as StaticImageData
@@ -34,11 +34,35 @@ describe("etiquetaDoProduto", () => {
     expect(etiquetaDoProduto(produto())).toEqual({ preco: 54 })
   })
 
-  test("com opção que cobra a mais, o preço vem como 'a partir de'", () => {
-    expect(etiquetaDoProduto(produto({ grupos: [BORDA_PAGA] }))).toEqual({
-      preco: 54,
+  test("opção paga que a pessoa pode dispensar não vira 'a partir de'", () => {
+    expect(etiquetaDoProduto(produto({ grupos: [BORDA_PAGA] }))).toEqual({ preco: 54 })
+  })
+
+  test("escolha obrigatória em que toda opção cobra a mais vira 'a partir de' com o menor preço", () => {
+    const tamanho = {
+      ...BORDA_PAGA,
+      obrigatorio: true,
+      itens: [
+        { id: "m", nome: "Média", extra: 6 },
+        { id: "g", nome: "Grande", extra: 10 },
+      ],
+    }
+    expect(etiquetaDoProduto(produto({ grupos: [tamanho] }))).toEqual({
+      preco: 60,
       aPartirDe: true,
     })
+  })
+
+  test("escolha obrigatória com uma opção sem acréscimo não vira 'a partir de'", () => {
+    const tamanho = {
+      ...BORDA_PAGA,
+      obrigatorio: true,
+      itens: [
+        { id: "p", nome: "Pequena", extra: 0 },
+        { id: "g", nome: "Grande", extra: 10 },
+      ],
+    }
+    expect(etiquetaDoProduto(produto({ grupos: [tamanho] }))).toEqual({ preco: 54 })
   })
 
   test("opções sem acréscimo não mudam o preço", () => {
@@ -109,5 +133,22 @@ describe("medida na etiqueta", () => {
       etiquetaDoProduto(produto({ descricao: "Caixa com 21 cápsulas de 500 ml", medicamento }))
         .detalhe,
     ).toBe("500 mg, 21 cápsulas")
+  })
+})
+
+describe("medida que diferencia", () => {
+  test("quando todos os itens da categoria têm a mesma medida, ela não aparece", () => {
+    const itens = [produto({ id: "a", medida: "350 ml" }), produto({ id: "b", medida: "350 ml" })]
+    expect(idsComDetalhe(itens).size).toBe(0)
+    expect(etiquetaDoProduto(itens[0], false)).toEqual({ preco: 54 })
+  })
+
+  test("quando as medidas variam, todas aparecem", () => {
+    const itens = [produto({ id: "a", medida: "350 ml" }), produto({ id: "b", medida: "600 ml" })]
+    expect([...idsComDetalhe(itens)]).toEqual(["a", "b"])
+  })
+
+  test("um item sozinho na categoria mantém a medida", () => {
+    expect([...idsComDetalhe([produto({ id: "a", medida: "350 ml" })])]).toEqual(["a"])
   })
 })

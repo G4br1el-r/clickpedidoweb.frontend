@@ -1,4 +1,9 @@
-import { type SegmentoPainelId, temModulo, temRecurso } from "../../segmentos-painel"
+import {
+  type SegmentoPainelId,
+  temAlgumModulo,
+  temModulo,
+  temRecurso,
+} from "../../segmentos-painel"
 
 export type AbaId =
   | "resumo"
@@ -13,30 +18,72 @@ export type AbaId =
   | "pesagem"
 export type InfoAba = { id: AbaId; titulo: string }
 
-/** Cada aba com o que o segmento precisa ter para vê-la; sem condição, todos veem. */
-const ABAS: readonly (InfoAba & { so?: (segmento: SegmentoPainelId) => boolean })[] = [
+export type ContextoDasAbas = {
+  consolidado: boolean
+  segmentos: readonly SegmentoPainelId[]
+  permitida?: (aba: AbaId) => boolean
+}
+
+type RegraDaAba = {
+  doSegmento?: (segmento: SegmentoPainelId) => boolean
+  consolidada?: (segmentos: readonly SegmentoPainelId[]) => boolean
+}
+
+const ABAS: readonly (InfoAba & RegraDaAba)[] = [
   { id: "resumo", titulo: "Resumo" },
   { id: "vendas", titulo: "Vendas" },
   { id: "produtos", titulo: "Produtos" },
   { id: "clientes", titulo: "Clientes" },
   { id: "operacao", titulo: "Operação" },
-  { id: "entrega", titulo: "Entrega", so: (segmento) => temModulo(segmento, "motoboys") },
+  {
+    id: "entrega",
+    titulo: "Entrega",
+    doSegmento: (segmento) => temModulo(segmento, "motoboys"),
+    consolidada: (segmentos) => temAlgumModulo(segmentos, "motoboys"),
+  },
   { id: "financeiro", titulo: "Financeiro" },
-  // A aba do segmento, sempre no fim.
-  { id: "agenda", titulo: "Agenda", so: (segmento) => temModulo(segmento, "agendamentos") },
-  { id: "farmacia", titulo: "Farmácia", so: (segmento) => temModulo(segmento, "receitas") },
-  { id: "pesagem", titulo: "Pesagem", so: (segmento) => temRecurso(segmento, "pagarAposPesagem") },
+  {
+    id: "agenda",
+    titulo: "Agenda",
+    doSegmento: (segmento) => temModulo(segmento, "agendamentos"),
+    consolidada: () => false,
+  },
+  {
+    id: "farmacia",
+    titulo: "Farmácia",
+    doSegmento: (segmento) => temModulo(segmento, "receitas"),
+    consolidada: () => false,
+  },
+  {
+    id: "pesagem",
+    titulo: "Pesagem",
+    doSegmento: (segmento) => temRecurso(segmento, "pagarAposPesagem"),
+    consolidada: () => false,
+  },
 ]
 
-/** Abas do dashboard que o segmento vê, na ordem da barra. */
-export function abasDo(segmento: SegmentoPainelId): readonly InfoAba[] {
-  return ABAS.filter((aba) => !aba.so || aba.so(segmento)).map(({ id, titulo }) => ({
-    id,
-    titulo,
-  }))
+export const ABAS_DO_DASHBOARD: readonly InfoAba[] = ABAS.map(({ id, titulo }) => ({ id, titulo }))
+
+export function abasDo(segmento: SegmentoPainelId, contexto?: ContextoDasAbas): readonly InfoAba[] {
+  return ABAS.filter((aba) => {
+    if (contexto?.permitida && !contexto.permitida(aba.id)) return false
+    if (contexto?.consolidado) return !aba.consolidada || aba.consolidada(contexto.segmentos)
+    return !aba.doSegmento || aba.doSegmento(segmento)
+  }).map(({ id, titulo }) => ({ id, titulo }))
 }
 
-/** A aba pedida na URL, ou o Resumo quando ela não existe no segmento. */
-export function abaEscolhida(valor: string | null, segmento: SegmentoPainelId): AbaId {
-  return abasDo(segmento).find((aba) => aba.id === valor)?.id ?? "resumo"
+export function abaEscolhida(
+  valor: string | null,
+  segmento: SegmentoPainelId,
+  contexto?: ContextoDasAbas,
+): AbaId {
+  const abas = abasDo(segmento, contexto)
+  return abas.find((aba) => aba.id === valor)?.id ?? abas[0]?.id ?? "resumo"
+}
+
+const TECLAS_DAS_ABAS = /^[1-9]$/
+
+export function abaDaTecla(tecla: string, abas: readonly InfoAba[]): AbaId | null {
+  if (!TECLAS_DAS_ABAS.test(tecla)) return null
+  return abas[Number(tecla) - 1]?.id ?? null
 }

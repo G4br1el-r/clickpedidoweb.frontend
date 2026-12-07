@@ -9,6 +9,7 @@ import {
   BikeIcon,
   BookOpenIcon,
   BoxesIcon,
+  Building2Icon,
   CalculatorIcon,
   CalendarDaysIcon,
   ChefHatIcon,
@@ -27,6 +28,7 @@ import {
   ShieldAlertIcon,
   SquareKanbanIcon,
   TagsIcon,
+  UsersIcon,
   WineIcon,
 } from "lucide-react"
 
@@ -120,6 +122,8 @@ export type ModuloId =
   | "estoque"
   | "motoboys"
   | "bairros"
+  | "filiais"
+  | "equipe"
   | "loja"
 
 /** Módulos de comida com salão e entrega (adega, açougue, pizzaria). */
@@ -136,6 +140,8 @@ const COMPLETO: readonly ModuloId[] = [
   "estoque",
   "motoboys",
   "bairros",
+  "filiais",
+  "equipe",
   "loja",
 ]
 
@@ -153,6 +159,8 @@ const MODULOS: Record<SegmentoPainelId, readonly ModuloId[]> = {
     "cardapio",
     "categorias",
     "estoque",
+    "filiais",
+    "equipe",
     "loja",
   ],
   // Quiosque do Mineiro: sem PDV.
@@ -171,12 +179,18 @@ const MODULOS: Record<SegmentoPainelId, readonly ModuloId[]> = {
     "estoque",
     "motoboys",
     "bairros",
+    "filiais",
+    "equipe",
     "loja",
   ],
 }
 
 export function temModulo(segmento: SegmentoPainelId, modulo: ModuloId): boolean {
   return MODULOS[segmento].includes(modulo)
+}
+
+export function temAlgumModulo(segmentos: readonly SegmentoPainelId[], modulo: ModuloId): boolean {
+  return segmentos.some((segmento) => temModulo(segmento, modulo))
 }
 
 export type GrupoMenu = "Operação" | "Farmácia" | "Gestão" | "Entrega" | "Loja"
@@ -292,6 +306,20 @@ export const MODULOS_PAINEL: readonly InfoModulo[] = [
     icone: MapPinnedIcon,
   },
   {
+    id: "filiais",
+    titulo: "Filiais",
+    href: "/admin/filiais",
+    grupo: "Loja",
+    icone: Building2Icon,
+  },
+  {
+    id: "equipe",
+    titulo: "Equipe e acessos",
+    href: "/admin/equipe",
+    grupo: "Loja",
+    icone: UsersIcon,
+  },
+  {
     id: "loja",
     titulo: "Configurações da loja",
     href: "/admin/loja",
@@ -313,12 +341,15 @@ export function tituloDoModulo(id: ModuloId, segmento: SegmentoPainelId): string
 }
 
 /** Menu do segmento: só os grupos que têm algum módulo dele, com os nomes do segmento. */
-export function menuDo(segmento: SegmentoPainelId): { grupo: GrupoMenu; itens: InfoModulo[] }[] {
+export function menuDo(
+  segmentos: SegmentoPainelId | readonly SegmentoPainelId[],
+): { grupo: GrupoMenu; itens: InfoModulo[] }[] {
+  const lista = typeof segmentos === "string" ? [segmentos] : segmentos
   return GRUPOS_MENU.map((grupo) => ({
     grupo,
     itens: MODULOS_PAINEL.filter(
-      (modulo) => modulo.grupo === grupo && temModulo(segmento, modulo.id),
-    ).map((modulo) => ({ ...modulo, titulo: tituloDoModulo(modulo.id, segmento) })),
+      (modulo) => modulo.grupo === grupo && temAlgumModulo(lista, modulo.id),
+    ).map((modulo) => ({ ...modulo, titulo: tituloDoModulo(modulo.id, lista[0]) })),
   })).filter((grupo) => grupo.itens.length > 0)
 }
 

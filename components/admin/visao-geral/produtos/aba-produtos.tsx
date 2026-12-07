@@ -43,18 +43,15 @@ type Medida = "faturamento" | "quantidade"
 
 const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
-/** Quanto saiu do produto: o peso no quilo, as unidades no resto. */
 const saiu = (produto: ProdutoVendido) =>
   produto.kg !== undefined ? `${decimal.format(produto.kg)} kg` : `${produto.quantidade} un.`
 
-/** Os 10 que mais venderam, pela medida escolhida, cada um levando aos pedidos dele. */
 function Ranking({ vendas, noPeriodo }: { vendas: ProdutoVendido[]; noPeriodo: string }) {
   const [medida, setMedida] = useState<Medida>("faturamento")
   const valor = (produto: ProdutoVendido) =>
     medida === "faturamento" ? produto.faturamento : (produto.kg ?? produto.quantidade)
   const total = vendas.reduce((soma, produto) => soma + valor(produto), 0)
   const primeiros = vendas.toSorted((a, b) => valor(b) - valor(a)).slice(0, 10)
-  // Com muitos produtos, cada parte é pequena: a barra se mede pelo primeiro colocado.
   const maior = primeiros[0] ? valor(primeiros[0]) : 0
   return (
     <BlocoSecao
@@ -95,10 +92,8 @@ function Ranking({ vendas, noPeriodo }: { vendas: ProdutoVendido[]; noPeriodo: s
   )
 }
 
-/** Quantos nomes cabem na lista do que não vendeu antes do "e mais". */
 const NOMES_SEM_VENDA = 20
 
-/** Todos os produtos vendidos, recolhida: classe ABC, quantidade, faturamento e margem. */
 function TabelaDeProdutos({
   curva,
   margens,
@@ -107,7 +102,6 @@ function TabelaDeProdutos({
   margens: Map<string, number>
 }) {
   const [aberta, setAberta] = useState(false)
-  // Na impressão, a tabela sai aberta.
   const imprimindo = useImprimindo()
   return (
     <Collapsible open={aberta || imprimindo} onOpenChange={setAberta}>
@@ -190,7 +184,6 @@ function TabelaDeProdutos({
   )
 }
 
-/** Produtos: o que vende, quanto rende e o que não sai, no período escolhido. */
 export function AbaProdutos({
   pedidos,
   periodo,
@@ -219,7 +212,6 @@ export function AbaProdutos({
   )
   const ativos = produtos.filter((produto) => produto.ativo).length
   const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
-  // No quilo, conta o peso; o que é vendido por unidade fica à parte.
   const porPeso = temRecurso(segmento, "vendaPorPeso")
   const kg = vendas.reduce((soma, produto) => soma + (produto.kg ?? 0), 0)
   const unidades = vendas.reduce(
@@ -270,7 +262,7 @@ export function AbaProdutos({
 
       <Ranking vendas={vendas} noPeriodo={noPeriodo} />
 
-      <div className="grid gap-x-10 gap-y-10 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-x-10 gap-y-10 lg:grid-cols-2">
         <Secao titulo="Por categoria" descricao="Do cardápio">
           <ListaDeFatias
             vazio="Nenhuma venda no período."
@@ -322,7 +314,7 @@ export function AbaProdutos({
               {`${plural(margem.semCusto.produtos, "produto sem custo fica", "produtos sem custo ficam")} fora (${emReais(margem.semCusto.faturamento)} vendidos). Os adicionais entram na receita sem custo próprio.`}{" "}
             </>
           )}
-          <Link href="/admin/cardapio" className="underline underline-offset-4">
+          <Link href="/admin/cardapio" className="alvo-toque relative underline underline-offset-4">
             Informar o custo no cardápio
           </Link>
         </p>
@@ -330,7 +322,7 @@ export function AbaProdutos({
 
       {opcoes.length > 0 && (
         <Secao titulo="Adicionais e opções" descricao="As mais escolhidas, por unidade vendida">
-          <ul className="grid gap-x-8 border-y border-border/70 sm:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-x-8 border-y border-border/70 sm:grid-cols-2">
             {opcoes.slice(0, 10).map((opcao) => (
               <li
                 key={`${opcao.grupo}:${opcao.opcao}`}
@@ -355,7 +347,6 @@ export function AbaProdutos({
           <ul className="flex flex-col divide-y divide-border/70 border-y border-border/70">
             {cobertura.slice(0, 8).map((item) => (
               <li key={item.id} className="flex items-start gap-3 py-2.5 text-sm">
-                {/* No celular, o saldo desce para baixo do nome, para o nome caber inteiro. */}
                 <span className="flex min-w-0 flex-1 flex-col gap-x-3 sm:flex-row sm:items-baseline">
                   <span className="font-medium">{item.nome}</span>
                   <span className="text-xs text-muted-foreground tabular-nums sm:ml-auto sm:text-sm">
@@ -374,7 +365,10 @@ export function AbaProdutos({
               </li>
             ))}
           </ul>
-          <Link href="/admin/estoque" className="text-[13px] underline underline-offset-4">
+          <Link
+            href="/admin/estoque"
+            className="alvo-toque relative text-[13px] underline underline-offset-4"
+          >
             Abrir o estoque
           </Link>
         </Secao>

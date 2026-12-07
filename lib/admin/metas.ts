@@ -3,12 +3,11 @@
 import { create } from "zustand"
 import { persist } from "zustand/middleware"
 import type { Meta } from "./regras/dashboard/metas"
-import type { SegmentoPainelId } from "./segmentos-painel"
 
 type EstadoMetas = {
-  metas: Partial<Record<SegmentoPainelId, Meta>>
-  definir: (segmento: SegmentoPainelId, meta: Meta) => void
-  apagar: (segmento: SegmentoPainelId) => void
+  metas: Partial<Record<string, Meta>>
+  definir: (chave: string, meta: Meta) => void
+  apagar: (chave: string) => void
 }
 
 /** Meta do mês de cada segmento. Fica salva neste navegador. */
@@ -16,10 +15,10 @@ export const useMetas = create<EstadoMetas>()(
   persist(
     (set) => ({
       metas: {},
-      definir: (segmento, meta) => set(({ metas }) => ({ metas: { ...metas, [segmento]: meta } })),
-      apagar: (segmento) =>
+      definir: (chave, meta) => set(({ metas }) => ({ metas: { ...metas, [chave]: meta } })),
+      apagar: (chave) =>
         set(({ metas }) => {
-          const { [segmento]: _apagada, ...outras } = metas
+          const { [chave]: _apagada, ...outras } = metas
           return { metas: outras }
         }),
     }),

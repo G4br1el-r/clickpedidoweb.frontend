@@ -177,19 +177,68 @@ export async function abrirCheckout(page: Page) {
   await expect(page.getByRole("heading", { name: "Para quem é o pedido?" })).toBeVisible()
 }
 
-/**
- * Abre a sacola pelo ícone à vista: o da barra grudada, se ela estiver grudada,
- * ou o de cima da foto.
- */
 export async function abrirSacola(page: Page): Promise<Locator> {
+  const coluna = page.getByTestId("coluna-sacola")
+  if (await coluna.isVisible()) return coluna.getByTestId("painel-coluna-sacola")
+  const barra = page.getByTestId("barra-sacola")
   const fixo = page.getByTestId("icone-sacola-fixo")
-  const gatilho = (await fixo.count()) > 0 ? fixo : page.getByTestId("icone-sacola")
+  const gatilho = (await barra.isVisible())
+    ? barra
+    : (await fixo.count()) > 0
+      ? fixo
+      : page.getByTestId("icone-sacola")
   await expect(gatilho).toBeVisible()
-  // Espera o item que acabou de ser adicionado terminar o voo até o ícone.
   await page.waitForTimeout(450)
   await gatilho.click()
   const painel = page.getByRole("dialog", { name: "Sua sacola" })
   await expect(painel).toBeVisible()
   await page.waitForTimeout(450)
   return painel
+}
+
+const LARGURA_DO_CABECALHO_COMPLETO_PX = 1024
+
+async function abrirContextoDoPainel(page: Page) {
+  const larguraDaTela = page.viewportSize()?.width ?? LARGURA_DO_CABECALHO_COMPLETO_PX
+  if (larguraDaTela < LARGURA_DO_CABECALHO_COMPLETO_PX) {
+    await page.getByRole("button", { name: /^Contexto do painel/ }).click()
+    return "folha" as const
+  }
+  await page.getByRole("button", { name: "Demonstração" }).click()
+  return "menu" as const
+}
+
+/** Escolhe o segmento do painel, no menu Demonstração ou na folha do celular. */
+export async function escolherSegmentoDoPainel(page: Page, nome: RegExp) {
+  const onde = await abrirContextoDoPainel(page)
+  const papel = onde === "folha" ? "radio" : "menuitemradio"
+  await page.getByRole(papel, { name: nome }).click()
+}
+
+/** Escolhe quem o painel está vendo como, no menu Demonstração ou na folha do celular. */
+export async function escolherUsuarioDoPainel(page: Page, nome: string) {
+  const onde = await abrirContextoDoPainel(page)
+  const papel = onde === "folha" ? "radio" : "menuitemradio"
+  await page.getByRole(papel, { name: new RegExp(nome) }).click()
+}
+
+/** O botão que mostra a filial atual do painel: o seletor no desktop, o botão de contexto no celular. */
+export function botaoDaFilialDoPainel(page: Page, nome: string) {
+  const larguraDaTela = page.viewportSize()?.width ?? LARGURA_DO_CABECALHO_COMPLETO_PX
+  if (larguraDaTela < LARGURA_DO_CABECALHO_COMPLETO_PX) {
+    return page.getByRole("button", { name: new RegExp(`^Contexto do painel.*${nome}`) })
+  }
+  return page.getByRole("button", { name: `Filial: ${nome}` })
+}
+
+/** Escolhe a filial do painel, no seletor do topo ou na folha do celular. */
+export async function escolherFilialDoPainel(page: Page, atual: string, nome: RegExp) {
+  const larguraDaTela = page.viewportSize()?.width ?? LARGURA_DO_CABECALHO_COMPLETO_PX
+  if (larguraDaTela < LARGURA_DO_CABECALHO_COMPLETO_PX) {
+    await botaoDaFilialDoPainel(page, atual).click()
+    await page.getByRole("radio", { name: nome }).click()
+    return
+  }
+  await botaoDaFilialDoPainel(page, atual).click()
+  await page.getByRole("menuitemradio", { name: nome }).click()
 }

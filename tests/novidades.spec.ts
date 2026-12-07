@@ -14,13 +14,13 @@ import {
 const largura = (page: Page) => page.viewportSize()?.width ?? 0
 
 test.describe("banners da vitrine", () => {
-  test("vêm depois da primeira categoria e antes de Mais pedidas, no mosaico de quatro colunas", async ({
+  test("vêm depois da primeira categoria e antes de Mais pedidas: um destaque e linhas editoriais", async ({
     page,
   }) => {
     await abrirCardapio(page)
     const secao = page.getByTestId("banners-loja")
     await expect(secao).toBeVisible()
-    const [grande, doces, bebidas, largo] = await Promise.all(
+    const [grande, doces, bebidas, oferta] = await Promise.all(
       ["banner-meio-a-meio", "banner-doces", "banner-bebidas", "banner-oferta-calabresa"].map(
         (id) => caixa(page.getByTestId(id)),
       ),
@@ -32,28 +32,34 @@ test.describe("banners da vitrine", () => {
       primeiraCategoria.y + primeiraCategoria.height,
     )
 
-    // Os dois quadrados, lado a lado e do mesmo tamanho.
-    expect(Math.abs(doces.y - bebidas.y)).toBeLessThanOrEqual(0.5)
-    expect(Math.abs(doces.height - bebidas.height)).toBeLessThanOrEqual(0.5)
-    expect(doces.x + doces.width).toBeLessThan(bebidas.x)
+    expect(doces.y, "as linhas seguem em ordem").toBeLessThan(bebidas.y)
+    expect(bebidas.y).toBeLessThan(oferta.y)
+    expect(Math.abs(doces.x - bebidas.x)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(doces.width - oferta.width)).toBeLessThanOrEqual(0.5)
 
     if (largura(page) >= 768) {
-      // Grande à esquerda, de cima a baixo; à direita, quadrados em cima e o largo embaixo.
-      expect(Math.abs(grande.y - doces.y)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(grande.y + grande.height - (largo.y + largo.height))).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(largo.x - doces.x)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(largo.x + largo.width - (bebidas.x + bebidas.width))).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(largo.height - doces.height)).toBeLessThanOrEqual(0.5)
-      expect(Math.abs(grande.width - largo.width)).toBeLessThanOrEqual(0.5)
+      expect(doces.x, "as linhas ficam à direita do destaque").toBeGreaterThan(
+        grande.x + grande.width,
+      )
     } else {
-      // No celular: o grande inteiro em cima, os quadrados e o largo embaixo.
-      expect(doces.y).toBeGreaterThan(grande.y + grande.height)
-      expect(largo.y).toBeGreaterThan(doces.y + doces.height)
-      expect(Math.abs(largo.width - grande.width)).toBeLessThanOrEqual(0.5)
+      expect(doces.y, "no celular, as linhas vêm abaixo do destaque").toBeGreaterThan(
+        grande.y + grande.height,
+      )
+      expect(Math.abs(doces.width - grande.width)).toBeLessThanOrEqual(0.5)
     }
     await verificarSemRolagemHorizontal(page)
     await verificarAreasDeToque(secao)
     await verificarAcessibilidade(page, "[data-testid=banners-loja]")
+  })
+
+  test("os banners não usam fundo chapado: só foto e linhas sem cor de fundo", async ({ page }) => {
+    await abrirCardapio(page)
+    for (const id of ["banner-doces", "banner-bebidas", "banner-oferta-calabresa"]) {
+      const fundo = await page
+        .getByTestId(id)
+        .evaluate((elemento) => getComputedStyle(elemento).backgroundColor)
+      expect(fundo, id).toBe("rgba(0, 0, 0, 0)")
+    }
   })
 
   test("os banners não têm sobrelinha: o título fala sozinho", async ({ page }) => {
@@ -204,13 +210,15 @@ test.describe("acompanhe seu pedido", () => {
     await expect(procurando.getByTestId("carregador-pizzaria")).toBeVisible()
     const aviso = page.getByTestId("sem-pedidos")
     await expect(aviso).toBeVisible({ timeout: 4000 })
-    await expect(aviso.getByTestId("carregador-pizzaria")).toBeVisible()
+    await expect(aviso.getByTestId("ilustracao-vazio")).toBeVisible()
     await verificarSemRolagemHorizontal(page)
     await verificarAreasDeToque(page.locator("main"))
     await verificarAcessibilidade(page)
   })
 
-  test("com um pedido no celular, vai direto para o acompanhamento", async ({ page }) => {
+  test("com um pedido no celular, mostra o achado e abre o acompanhamento ao tocar", async ({
+    page,
+  }) => {
     await page.addInitScript(() => {
       const pedido = {
         numero: 5555,
@@ -237,6 +245,11 @@ test.describe("acompanhe seu pedido", () => {
     await page.goto("/pedidos")
     await page.getByLabel("Celular (WhatsApp)").fill("12977776655")
     await page.getByRole("button", { name: "Ver meu pedido" }).click()
+    await expect(page).toHaveURL("/pedidos")
+    await page
+      .getByTestId("lista-pedidos")
+      .getByRole("button", { name: /Pedido nº 5555/ })
+      .click()
     await expect(page).toHaveURL("/pedido", { timeout: 5000 })
     await expect(page.getByText("Pedido nº 5555").first()).toBeVisible()
   })
@@ -254,7 +267,7 @@ test.describe("mais opções", () => {
   }) => {
     await abrirCardapio(page)
     await page.evaluate(() => window.scrollTo(0, 1100))
-    const botao = page.getByRole("button", { name: "Mais opções" })
+    const botao = page.getByRole("button", { name: "Mais opções" }).last()
     await expect(botao).toBeVisible()
     // O botão ainda entra na barra grudada: sem esperar, o Playwright rola a página para alcançá-lo.
     await esperarParado(botao)

@@ -2,12 +2,12 @@
 
 import { format, startOfDay, subDays } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { CalendarRangeIcon } from "lucide-react"
+import { CalendarRangeIcon, ChevronDownIcon } from "lucide-react"
 import { parseAsString, useQueryStates } from "nuqs"
 import { useMemo, useState } from "react"
 import type { DateRange } from "react-day-picker"
-// O locale do calendário traz também os rótulos de navegação em português.
 import { ptBR as calendarioPtBR } from "react-day-picker/locale"
+import { Painel, PainelDescricao, PainelTitulo } from "@/components/painel-responsivo"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
@@ -22,23 +22,18 @@ import {
   normalizarPeriodo,
   type Periodo,
   periodoDoAtalho,
+  rotuloDoPeriodo,
 } from "@/lib/admin/regras/periodo"
 import { FaixaRolavel } from "../faixa-rolavel"
 
-/**
- * O período fica no endereço: `?de=2026-11-01&ate=2026-11-13`. `?data=` (um dia só) é o
- * que o gráfico da visão geral manda ao tocar num dia.
- */
 export const PARAMETROS_PERIODO = { de: parseAsString, ate: parseAsString, data: parseAsString }
 
 const naUrl = (data: Date) => format(data, "yyyy-MM-dd")
 const curta = (data: Date) => format(data, "dd/MM", { locale: ptBR })
 
-/** Período escolhido, lido do endereço. `null` até saber a hora local. */
 export function usePeriodo() {
   const agora = useAgora()
   const [datas, setDatas] = useQueryStates(PARAMETROS_PERIODO)
-  // Mesmo objeto enquanto as datas e a hora não mudam: as contas da tela não se repetem à toa.
   const periodo = useMemo(
     () =>
       agora
@@ -57,43 +52,110 @@ export function textoDoPeriodo(periodo: Periodo) {
   return `${intervalo} · ${dias === 1 ? "1 dia" : `${dias} dias`}`
 }
 
-/** Atalhos de período e um calendário para escolher as datas. */
-export function FiltroPeriodo() {
+function Atalhos({ aoEscolher, className }: { aoEscolher?: () => void; className?: string }) {
   const { agora, periodo, escolher } = usePeriodo()
+  return (
+    <ToggleGroup
+      type="single"
+      variant="segmento"
+      size="sm"
+      aria-label="Período"
+      value={periodo?.atalho ?? ""}
+      onValueChange={(valor) => {
+        if (agora && valor) {
+          escolher(periodoDoAtalho(valor as Atalho, agora))
+          aoEscolher?.()
+        }
+      }}
+      className={className}
+    >
+      {ATALHOS.map(({ id, rotulo }) => (
+        <ToggleGroupItem key={id} value={id} className="cursor-pointer max-md:min-h-11">
+          {rotulo}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  )
+}
+
+function CalendarioDoPeriodo({ meses, aoEscolher }: { meses: number; aoEscolher: () => void }) {
+  const { agora, periodo, escolher } = usePeriodo()
+  const [rascunho, setRascunho] = useState<DateRange | undefined>(
+    periodo ? { from: periodo.de, to: periodo.ate } : undefined,
+  )
+  if (!agora) return null
+  return (
+    <Calendar
+      mode="range"
+      locale={calendarioPtBR}
+      numberOfMonths={meses}
+      defaultMonth={rascunho?.from}
+      selected={rascunho}
+      disabled={{
+        before: subDays(startOfDay(agora), MAXIMO_DE_DIAS - 1),
+        after: agora,
+      }}
+      onSelect={(intervalo) => {
+        setRascunho(intervalo)
+        if (intervalo?.from && intervalo.to && intervalo.from !== intervalo.to) {
+          escolher({ de: intervalo.from, ate: intervalo.to })
+          aoEscolher()
+        }
+      }}
+    />
+  )
+}
+
+function FiltroEmFolha() {
+  const { periodo } = usePeriodo()
+  const [aberto, setAberto] = useState(false)
+  const fechar = () => setAberto(false)
+  return (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="w-full justify-between tabular-nums max-md:min-h-11"
+        onClick={() => setAberto(true)}
+      >
+        <span className="inline-flex items-center gap-2">
+          <CalendarRangeIcon data-icon="inline-start" />
+          {periodo ? rotuloDoPeriodo(periodo) : "Escolher datas"}
+        </span>
+        <ChevronDownIcon data-icon="inline-end" />
+      </Button>
+      <Painel aberto={aberto} aoMudar={setAberto}>
+        <div className="flex flex-col gap-4 overflow-y-auto p-4 pb-6">
+          <PainelTitulo className="text-base font-semibold">Período</PainelTitulo>
+          <PainelDescricao className="sr-only">
+            Escolha um atalho ou as datas no calendário.
+          </PainelDescricao>
+          <FaixaRolavel className="max-w-full">
+            <Atalhos aoEscolher={fechar} className="w-max flex-nowrap" />
+          </FaixaRolavel>
+          <div className="flex justify-center">
+            <CalendarioDoPeriodo meses={1} aoEscolher={fechar} />
+          </div>
+        </div>
+      </Painel>
+    </>
+  )
+}
+
+export function FiltroPeriodo({ emFolha = false }: { emFolha?: boolean }) {
+  const { periodo, agora } = usePeriodo()
   const telaGrande = useTelaGrande()
   const [aberto, setAberto] = useState(false)
-  const [rascunho, setRascunho] = useState<DateRange | undefined>()
+  if (emFolha && !telaGrande) return <FiltroEmFolha />
 
   return (
     <div className="flex flex-col items-start gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-      {/* Uma linha só: no celular estreito, o trilho rola de lado em vez de quebrar. */}
       <FaixaRolavel className="max-w-full">
-        <ToggleGroup
-          type="single"
-          variant="segmento"
-          size="sm"
-          aria-label="Período"
-          value={periodo?.atalho ?? ""}
-          onValueChange={(valor) => {
-            if (agora && valor) escolher(periodoDoAtalho(valor as Atalho, agora))
-          }}
-          className="w-max flex-nowrap"
-        >
-          {ATALHOS.map(({ id, rotulo }) => (
-            <ToggleGroupItem key={id} value={id} className="cursor-pointer max-md:min-h-11">
-              {rotulo}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
+        <Atalhos className="w-max flex-nowrap" />
       </FaixaRolavel>
 
-      <Popover
-        open={aberto}
-        onOpenChange={(abrir) => {
-          setAberto(abrir)
-          if (abrir && periodo) setRascunho({ from: periodo.de, to: periodo.ate })
-        }}
-      >
+      <Popover open={aberto} onOpenChange={setAberto}>
         <PopoverTrigger asChild>
           <Button
             type="button"
@@ -106,25 +168,8 @@ export function FiltroPeriodo() {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-auto p-0">
-          {agora && (
-            <Calendar
-              mode="range"
-              locale={calendarioPtBR}
-              numberOfMonths={telaGrande ? 2 : 1}
-              defaultMonth={rascunho?.from}
-              selected={rascunho}
-              disabled={{
-                before: subDays(startOfDay(agora), MAXIMO_DE_DIAS - 1),
-                after: agora,
-              }}
-              onSelect={(intervalo) => {
-                setRascunho(intervalo)
-                if (intervalo?.from && intervalo.to && intervalo.from !== intervalo.to) {
-                  escolher({ de: intervalo.from, ate: intervalo.to })
-                  setAberto(false)
-                }
-              }}
-            />
+          {agora && aberto && (
+            <CalendarioDoPeriodo meses={telaGrande ? 2 : 1} aoEscolher={() => setAberto(false)} />
           )}
         </PopoverContent>
       </Popover>

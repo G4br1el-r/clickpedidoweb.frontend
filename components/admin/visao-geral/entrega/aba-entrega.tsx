@@ -15,6 +15,7 @@ import type { Motoboy, Pedido } from "@/lib/admin/dados/tipos"
 import { porBairro, porMotoboy, reguaDeEntregas } from "@/lib/admin/regras/dashboard/entrega"
 import { SEM_MOTOBOY } from "@/lib/admin/regras/filtro-pedidos"
 import type { Periodo } from "@/lib/admin/regras/periodo"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { Indicador, Regua } from "../../regua"
 import { BaixarCsv } from "../exportar"
@@ -23,7 +24,6 @@ import { ListaDeFatias, Secao } from "../partes"
 
 const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
-/** Entrega: quantas saíram, quanto rendeu de taxa e como foi cada motoboy e cada bairro. */
 export function AbaEntrega({
   pedidos,
   periodo,
@@ -31,7 +31,6 @@ export function AbaEntrega({
 }: {
   pedidos: Pedido[]
   periodo: Periodo
-  /** Para dar nome a cada motoboy. */
   motoboys: Motoboy[]
 }) {
   const regua = useMemo(() => reguaDeEntregas(pedidos, periodo), [pedidos, periodo])
@@ -39,10 +38,11 @@ export function AbaEntrega({
   const bairros = useMemo(() => porBairro(pedidos, periodo), [pedidos, periodo])
   const concluidas = deMotoboy.reduce((soma, motoboy) => soma + motoboy.entregas, 0)
   const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
-  const nomeDe = (id: string) =>
+  const nomeDe = (id: string, filialId?: string) =>
     id === SEM_MOTOBOY
       ? "Sem motoboy"
-      : (motoboys.find((motoboy) => motoboy.id === id)?.nome ?? "Motoboy removido")
+      : (motoboys.find((motoboy) => motoboy.id === id && motoboy.filialId === filialId)?.nome ??
+        "Motoboy removido")
 
   return (
     <div className="flex flex-col gap-10">
@@ -74,8 +74,8 @@ export function AbaEntrega({
         <ListaDeFatias
           vazio="Nenhuma entrega concluída no período."
           itens={deMotoboy.map((motoboy) => ({
-            chave: motoboy.motoboyId,
-            nome: nomeDe(motoboy.motoboyId),
+            chave: chaveDaLinha({ id: motoboy.motoboyId, filialId: motoboy.filialId }),
+            nome: nomeDe(motoboy.motoboyId, motoboy.filialId),
             pedidos: motoboy.entregas,
             total: motoboy.taxas,
             percentual: concluidas ? (motoboy.entregas / concluidas) * 100 : 0,
@@ -126,12 +126,12 @@ export function AbaEntrega({
             <TableBody>
               {bairros.map((bairro) => (
                 <TableRow key={bairro.bairro}>
-                  <TableCell className="max-w-48 truncate">
+                  <TableCell className="max-w-48">
                     <Link
                       href={`/admin/pedidos?canal=entrega&bairro=${encodeURIComponent(bairro.bairro)}&${noPeriodo}`}
-                      className="font-medium underline-offset-4 hover:underline"
+                      className="alvo-toque relative block font-medium underline-offset-4 hover:underline"
                     >
-                      {bairro.bairro}
+                      <span className="block truncate">{bairro.bairro}</span>
                     </Link>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">{bairro.pedidos}</TableCell>

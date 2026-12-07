@@ -67,7 +67,6 @@ describe("AbaVendas", () => {
         .getAllByRole("columnheader")
         .map((celula) => celula.textContent),
     ).toEqual(["Dia", "19h", "20h"])
-    // 12/11/2026 é quinta: um pedido às 19h e outro às 20h.
     const quinta = within(mapa).getByRole("rowheader", { name: "Quinta" }).closest("tr")
     expect(
       within(quinta as HTMLElement)
@@ -86,9 +85,19 @@ describe("AbaVendas", () => {
     renderizar()
     const horas = regiao("Média por hora do dia").getAllByRole("listitem")
     expect(horas.map((hora) => hora.textContent?.replace(/\s/g, " "))).toEqual([
-      "19h1 pedido por diaR$ 60,00",
+      "19h1 pedido por dia · picoR$ 60,00",
       "20h1 pedido por diaR$ 25,00",
     ])
+  })
+
+  test("o mapa de calor usa a largura toda e traz a legenda da escala, de menos a mais", () => {
+    renderizar()
+    const mapa = regiao("Quando a loja vende")
+
+    expect(mapa.getByRole("table")).not.toHaveClass("max-w-3xl")
+    expect(mapa.getByText("Menos")).toBeInTheDocument()
+    expect(mapa.getByText("Mais")).toBeInTheDocument()
+    expect(mapa.getAllByTestId("legenda-calor-tom")).toHaveLength(5)
   })
 
   test("canais e origens levam para os pedidos já filtrados no período", () => {

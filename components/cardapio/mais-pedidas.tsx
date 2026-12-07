@@ -16,11 +16,9 @@ type MaisPedidasProps = {
   aoAbrir: (produto: Produto) => void
 }
 
-/** Rolagem horizontal: setas e trackpad no computador, arrastar com o dedo no celular. */
 export function MaisPedidas({ produtos, aoAbrir }: MaisPedidasProps) {
   const loja = useLoja()
   const [api, setApi] = useState<CarouselApi>()
-  // Arrastar com dois dedos no trackpad do notebook também passa os produtos.
   const [plugins] = useState(() => [WheelGesturesPlugin()])
   const [podeVoltar, setPodeVoltar] = useState(false)
   const [podeAvancar, setPodeAvancar] = useState(false)
@@ -89,7 +87,7 @@ export function MaisPedidas({ produtos, aoAbrir }: MaisPedidasProps) {
           {produtos.map((produto) => (
             <CarouselItem
               key={produto.id}
-              className="basis-[62%] pl-3 sm:basis-[40%] md:basis-[30%] md:pl-4 lg:basis-[24%]"
+              className="min-w-46 basis-[62%] pl-3 sm:basis-[40%] md:basis-[30%] md:pl-4 lg:basis-[24%]"
             >
               <ProdutoDestaque produto={produto} aoAbrir={() => aoAbrir(produto)} />
             </CarouselItem>

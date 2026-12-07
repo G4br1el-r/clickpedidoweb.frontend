@@ -191,4 +191,38 @@ describe("PaginaMotoboys: carregamento", () => {
     terminar()
     salvar.mockRestore()
   })
+
+  test("se os motoboys não carregam, mostra a falha e Tentar de novo recarrega", async () => {
+    const usuario = userEvent.setup()
+    const listar = vi
+      .spyOn(api().motoboys, "listar")
+      .mockRejectedValueOnce(new Error("Sem conexão"))
+    render(
+      <Provedores>
+        <PaginaMotoboys />
+      </Provedores>,
+    )
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar os motoboys",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(await screen.findByRole("row", { name: /Diego Ramos/ }, { timeout: 8000 })).toBeVisible()
+  })
+
+  test("a chave é o interruptor da casa e o aviso da troca desfaz", async () => {
+    const usuario = await abrir()
+    const chave = linha("Thiago Neves").getByRole("switch", { name: "Thiago Neves ativo" })
+    expect(chave).toHaveAttribute("data-slot", "interruptor")
+    expect(chave).toBeChecked()
+
+    await usuario.click(chave)
+    expect(await screen.findByText("Thiago Neves desativado.")).toBeInTheDocument()
+    expect(chave).not.toBeChecked()
+
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+    await waitFor(() => expect(chave).toBeChecked())
+    const [thiago] = (await api().motoboys.listar()).filter((item) => item.nome === "Thiago Neves")
+    expect(thiago.ativo).toBe(true)
+  })
 })

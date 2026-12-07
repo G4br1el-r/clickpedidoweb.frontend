@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "fonte",
+        "createdAt": "2026-12-05T23:35:59.452Z",
+        "reason": "falso positivo: nome 'fonte' é o mock de next/font no setup do vitest, não uma fonte renderizada"
+      }
+    ]
+  }
+}

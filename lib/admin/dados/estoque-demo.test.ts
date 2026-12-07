@@ -6,6 +6,20 @@ import { semearEstoque } from "./estoque-demo"
 const AGORA = new Date(2026, 10, 13, 20, 30)
 
 describe("semearEstoque", () => {
+  test("outra semente de filial semeia outros saldos, e a padrão não muda nada", async () => {
+    const catalogo = await carregarCatalogo("adega")
+    const saldos = (variacao?: { sal: number; volume: number }) =>
+      semearEstoque({
+        catalogo,
+        segmento: "adega",
+        agora: AGORA,
+        ...(variacao ? { variacao } : {}),
+      }).produtos.map((produto) => produto.estoque?.quantidade)
+
+    expect(saldos({ sal: 0, volume: 1 })).toEqual(saldos())
+    expect(saldos({ sal: 1, volume: 1 })).not.toEqual(saldos())
+  })
+
   test("o mesmo catálogo semeia sempre o mesmo estoque", async () => {
     const catalogo = await carregarCatalogo("adega")
     const um = semearEstoque({ catalogo, segmento: "adega", agora: AGORA })

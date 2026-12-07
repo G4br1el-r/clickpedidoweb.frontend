@@ -61,8 +61,10 @@ import {
   rotuloPagamento,
 } from "@/lib/admin/regras/rotulos"
 import { rotuloStatusComum } from "@/lib/admin/regras/status"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BarraDeLote } from "./barra-de-lote"
 import { type ColunaOrdenavel, useEstadoLista, usePedidoAberto } from "./estado-lista"
 import { FiltroFacetado, type OpcaoFacetada } from "./filtro-facetado"
@@ -107,6 +109,9 @@ const COLUNAS: ColumnDef<typeof recursos, Pedido>[] = [
     cell: ({ row }) => (
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-medium">{row.original.cliente.nome}</span>
+        <span className="flex">
+          <EtiquetaDeFilial filialId={row.original.filialId} />
+        </span>
         <span className="hidden text-xs text-muted-foreground tabular-nums md:inline">
           {formatarTelefone(row.original.cliente.telefone)}
         </span>
@@ -196,7 +201,7 @@ export function ListaPedidos({
 }) {
   const [estado, setEstado] = useEstadoLista()
   const [, abrirPedido] = usePedidoAberto()
-  const [selecionados, setSelecionados] = useState<ReadonlySet<number>>(new Set())
+  const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(new Set())
 
   const filtrados = useMemo(
     () =>
@@ -275,7 +280,7 @@ export function ListaPedidos({
     features: recursos,
     data: filtrados,
     columns: COLUNAS,
-    getRowId: (pedido) => String(pedido.id),
+    getRowId: chaveDaLinha,
     state: {
       sorting: ordenacao,
       pagination: { pageIndex: estado.pagina - 1, pageSize: POR_PAGINA },
@@ -299,15 +304,17 @@ export function ListaPedidos({
   })
 
   const paginaAtual = tabela.getRowModel().rows.map((linha) => linha.original)
-  const marcadosNaPagina = paginaAtual.filter((pedido) => selecionados.has(pedido.id)).length
+  const marcadosNaPagina = paginaAtual.filter((pedido) =>
+    selecionados.has(chaveDaLinha(pedido)),
+  ).length
   // Só conta quem ainda aparece na lista: um filtro novo não deixa pedido escondido marcado.
-  const marcados = filtrados.filter((pedido) => selecionados.has(pedido.id))
+  const marcados = filtrados.filter((pedido) => selecionados.has(chaveDaLinha(pedido)))
   const marcarPagina = (marcar: boolean) =>
     setSelecionados((atual) => {
       const novo = new Set(atual)
       for (const pedido of paginaAtual) {
-        if (marcar) novo.add(pedido.id)
-        else novo.delete(pedido.id)
+        if (marcar) novo.add(chaveDaLinha(pedido))
+        else novo.delete(chaveDaLinha(pedido))
       }
       return novo
     })
@@ -405,8 +412,14 @@ export function ListaPedidos({
             <EmptyMedia variant="icon">
               <SearchXIcon />
             </EmptyMedia>
-            <EmptyTitle>Nenhum pedido com esses filtros</EmptyTitle>
-            <EmptyDescription>Mude a busca, os filtros ou o período.</EmptyDescription>
+            <EmptyTitle>
+              {temFiltro ? "Nenhum pedido com esses filtros" : "Nenhum pedido neste período"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {temFiltro
+                ? "Mude a busca, os filtros ou o período."
+                : "Escolha outro período para ver mais pedidos."}
+            </EmptyDescription>
           </EmptyHeader>
           {temFiltro && (
             <EmptyContent>
@@ -496,7 +509,7 @@ export function ListaPedidos({
                 <TableRow
                   key={linha.id}
                   className="cursor-pointer"
-                  onClick={() => abrirPedido(linha.original.id)}
+                  onClick={() => abrirPedido(linha.original)}
                 >
                   {linha.getAllCells().map((celula) => {
                     const meta = celula.column.columnDef.meta as Meta | undefined
@@ -507,11 +520,11 @@ export function ListaPedidos({
                             {aoAvancarLote && (
                               <Checkbox
                                 aria-label={`Selecionar o pedido #${linha.original.numero}`}
-                                checked={selecionados.has(linha.original.id)}
+                                checked={selecionados.has(chaveDaLinha(linha.original))}
                                 onClick={(evento) => evento.stopPropagation()}
                                 onCheckedChange={() =>
                                   setSelecionados((atual) =>
-                                    alternarSelecao(atual, linha.original.id),
+                                    alternarSelecao(atual, chaveDaLinha(linha.original)),
                                   )
                                 }
                               />
@@ -523,7 +536,7 @@ export function ListaPedidos({
                               aria-label={`Abrir o pedido #${linha.original.numero}`}
                               onClick={(evento) => {
                                 evento.stopPropagation()
-                                abrirPedido(linha.original.id)
+                                abrirPedido(linha.original)
                               }}
                             >
                               #{linha.original.numero}

@@ -83,6 +83,7 @@ export type EnderecoEntrega = {
 
 export type Pedido = {
   id: number
+  filialId?: string
   /** Número mostrado para a loja e o cliente. Na lanchonete, recomeça todo mês. */
   numero: number
   token: string
@@ -125,6 +126,7 @@ export type Pedido = {
 
 export type Categoria = {
   id: string
+  filialId?: string
   nome: string
   ordem: number
   /** Visível no cardápio. */
@@ -158,6 +160,7 @@ export type UnidadeVenda = "un" | "kg"
 
 export type Produto = {
   id: string
+  filialId?: string
   categoriaId: string
   nome: string
   descricao: string
@@ -293,6 +296,7 @@ export type MovimentoControlado = {
 
 export type Mesa = {
   id: string
+  filialId?: string
   numero: number
   nome: string
   status: "livre" | "ocupada"
@@ -301,9 +305,22 @@ export type Mesa = {
   ocupadaEm?: string
 }
 
-export type Motoboy = { id: string; nome: string; telefone: string; ativo: boolean }
+export type Motoboy = {
+  id: string
+  filialId?: string
+  nome: string
+  telefone: string
+  ativo: boolean
+}
 
-export type Bairro = { id: string; cidade: string; nome: string; taxa: number; ativo: boolean }
+export type Bairro = {
+  id: string
+  filialId?: string
+  cidade: string
+  nome: string
+  taxa: number
+  ativo: boolean
+}
 
 /** Dia da semana: 0 = domingo. */
 export type HorarioFuncionamento = { dia: number; aberto: boolean; abre: string; fecha: string }

@@ -7,7 +7,7 @@ import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { reiniciarServidores } from "@/lib/admin/dados/consultas"
+import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import { useFarmacia } from "@/lib/admin/farmacia-estado"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaControlados } from "./pagina-controlados"
@@ -118,5 +118,27 @@ describe("PaginaControlados: carregamento", () => {
     expect(screen.getByRole("status", { name: "Gerando o arquivo do SNGPC" })).toBeInTheDocument()
     expect(await screen.findByText(/Arquivo do SNGPC gerado/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Exportar para o SNGPC" })).toBeEnabled()
+  })
+})
+
+describe("PaginaControlados: falha ao carregar", () => {
+  test("mostra a falha e Tentar de novo recarrega", async () => {
+    const usuario = userEvent.setup()
+    const listar = vi
+      .spyOn(servidorDo("farmacia").produtos, "listar")
+      .mockRejectedValueOnce(new Error("Sem conexão"))
+    render(
+      <Provedores>
+        <PaginaControlados />
+      </Provedores>,
+    )
+    expect(await screen.findByRole("alert", {}, { timeout: 8000 })).toHaveTextContent(
+      "Não deu para carregar os controlados",
+    )
+    listar.mockRestore()
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(
+      await screen.findByRole("table", { name: "Saldo por medicamento" }, { timeout: 8000 }),
+    ).toBeVisible()
   })
 })
