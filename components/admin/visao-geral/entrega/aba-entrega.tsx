@@ -1,6 +1,5 @@
 "use client"
 
-import { format } from "date-fns"
 import Link from "next/link"
 import { useMemo } from "react"
 import {
@@ -15,14 +14,13 @@ import type { Motoboy, Pedido } from "@/lib/admin/dados/tipos"
 import { porBairro, porMotoboy, reguaDeEntregas } from "@/lib/admin/regras/dashboard/entrega"
 import { SEM_MOTOBOY } from "@/lib/admin/regras/filtro-pedidos"
 import type { Periodo } from "@/lib/admin/regras/periodo"
+import { parametrosDoPeriodo } from "@/lib/admin/regras/periodo"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { Indicador, Regua } from "../../regua"
 import { BaixarCsv } from "../exportar"
 import { Numero } from "../numero"
 import { ListaDeFatias, Secao } from "../partes"
-
-const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
 export function AbaEntrega({
   pedidos,
@@ -37,7 +35,7 @@ export function AbaEntrega({
   const deMotoboy = useMemo(() => porMotoboy(pedidos, periodo), [pedidos, periodo])
   const bairros = useMemo(() => porBairro(pedidos, periodo), [pedidos, periodo])
   const concluidas = deMotoboy.reduce((soma, motoboy) => soma + motoboy.entregas, 0)
-  const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
+  const noPeriodo = parametrosDoPeriodo(periodo)
   const nomeDe = (id: string, filialId?: string) =>
     id === SEM_MOTOBOY
       ? "Sem motoboy"

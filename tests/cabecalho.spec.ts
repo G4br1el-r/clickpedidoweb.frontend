@@ -24,12 +24,12 @@ test.describe("cabeçalho e barra", () => {
     await verificarSemRolagemHorizontal(page)
   })
 
-  test("grudada: marca à esquerda, categorias no centro e ações à direita", async ({
+  test("grudada: marca e ações na primeira linha, categorias na segunda, de ponta a ponta", async ({
     page,
     viewport,
   }) => {
     const largura = viewport?.width ?? 0
-    test.skip(largura < 768, "três zonas só do tablet em diante")
+    test.skip(largura < 768, "duas linhas só do tablet em diante")
     await abrirCardapio(page)
     await page.evaluate(() => window.scrollTo(0, 900))
     const barra = page.getByTestId("barra-navegacao")
@@ -38,28 +38,27 @@ test.describe("cabeçalho e barra", () => {
 
     const sacola = await caixa(page.getByTestId("icone-sacola-fixo"))
     const chips = await caixa(barra.locator('[aria-current="true"]').locator(".."))
-    const acoes = await caixa(barra.getByRole("button", { name: /busca/i }))
+    const busca = await caixa(barra.getByRole("searchbox", { name: "Buscar no cardápio" }))
 
     const larguraMaxima = largura >= 1024 ? 1480 : 1120
     const borda = Math.max(0, (largura - larguraMaxima) / 2) + 24
     const folgaDireita = largura - (sacola.x + sacola.width)
     expect(Math.abs(folgaDireita - borda), "sacola na borda direita").toBeLessThanOrEqual(2)
 
-    expect(chips.x + chips.width, "categorias antes das ações").toBeLessThanOrEqual(acoes.x)
+    expect(chips.y, "categorias numa linha abaixo das ações").toBeGreaterThanOrEqual(
+      busca.y + busca.height - 1,
+    )
+    expect(chips.x, "categorias começam na borda esquerda").toBeLessThanOrEqual(borda)
 
-    const marca = barra.getByText("Casa da Pizza")
     if (largura >= 1280) {
-      const medida = await caixa(marca)
-      expect(Math.abs(medida.x - borda), "marca na borda esquerda").toBeLessThanOrEqual(48)
-      expect(medida.x + medida.width, "marca antes das categorias").toBeLessThanOrEqual(chips.x)
+      const marca = await caixa(barra.getByText("Casa da Pizza"))
+      expect(Math.abs(marca.x - borda), "marca na borda esquerda").toBeLessThanOrEqual(48)
+      expect(marca.y + marca.height, "marca acima das categorias").toBeLessThanOrEqual(chips.y + 1)
     } else {
-      await expect(marca, "sem espaço, a marca sai da barra").toBeHidden()
-    }
-    if (largura >= 1920) {
-      expect(
-        Math.abs(chips.x + chips.width / 2 - largura / 2),
-        "categorias no centro",
-      ).toBeLessThanOrEqual(4)
+      await expect(
+        barra.getByText("Casa da Pizza"),
+        "sem espaço, a marca sai da barra",
+      ).toBeHidden()
     }
   })
 
@@ -82,24 +81,32 @@ test.describe("cabeçalho e barra", () => {
     await expect(page.getByRole("dialog").getByText("Terça a domingo")).toBeVisible()
   })
 
-  test("a busca da barra grudada se recolhe sozinha 3 s depois de perder o foco", async ({
+  test("grudada: a busca já fica no campo da barra, sem clicar, e filtra na hora", async ({
     page,
+    viewport,
   }) => {
+    test.skip((viewport?.width ?? 0) < 768, "no celular a busca mora na barra de baixo")
     await abrirCardapio(page)
     await page.evaluate(() => window.scrollTo(0, 900))
-    await esperarParado(page.getByRole("button", { name: "Abrir busca" }))
-    await page.getByRole("button", { name: "Abrir busca" }).click()
     const barra = page.getByTestId("barra-navegacao")
-    const campo = barra.getByRole("searchbox", { name: "Buscar no cardápio" })
-    await campo.fill("cal")
-    await campo.blur()
-    await page.waitForTimeout(1500)
-    await expect(campo, "ainda aberta antes dos 3 s").toBeVisible()
-    await expect(campo).toHaveCount(0, { timeout: 3000 })
+    await expect(barra).toHaveAttribute("data-grudada", "true")
+    await esperarAnimacoes(page)
 
-    await expect(page.getByRole("button", { name: "Abrir busca, buscando cal" })).toBeVisible()
+    const campo = barra.getByRole("searchbox", { name: "Buscar no cardápio" })
+    await expect(campo, "o campo aparece sem precisar de clique").toBeVisible()
+    await expect(barra.getByRole("button", { name: /busca/i })).toHaveCount(0)
+    await expect(
+      barra.locator('[aria-current="true"]'),
+      "as categorias seguem à vista",
+    ).toBeVisible()
+
+    await campo.fill("cal")
     await expect(page.getByTestId("produto-calzone")).toBeVisible()
     await expect(page.getByTestId("produto-mussarela")).toHaveCount(0)
+    await expect(
+      barra.locator('[aria-current="true"]'),
+      "buscar não esconde as categorias",
+    ).toBeVisible()
   })
 
   test("Pedidos é um botão contornado sobre a foto", async ({ page }) => {
@@ -128,44 +135,22 @@ test.describe("cabeçalho e barra", () => {
     expect(cursores).toEqual(["pointer", "pointer", "pointer"])
   })
 
-  test("trocar categorias pela busca não mexe em nada: tudo no mesmo eixo", async ({
+  test("ao grudar, a barra não empurra a lista: o espaço dela no fluxo não muda", async ({
     page,
-    viewport,
   }) => {
-    test.skip((viewport?.width ?? 0) < 768, "no celular a lupa mora na barra de baixo")
     await abrirCardapio(page)
-    await page.evaluate(() => window.scrollTo(0, 900))
     const barra = page.getByTestId("barra-navegacao")
+    const antes = await caixa(barra)
+    await page.evaluate(() => window.scrollTo(0, 900))
     await expect(barra).toHaveAttribute("data-grudada", "true")
     await esperarAnimacoes(page)
-    const centro = (medida: { y: number; height: number }) => medida.y + medida.height / 2
+    const depois = await caixa(barra)
+    expect(depois.height, "a altura no fluxo não cresce ao grudar").toBe(antes.height)
 
-    const barraAntes = await caixa(barra)
-    const trilho = await caixa(barra.locator('[aria-current="true"]').locator(".."))
-    const lupa = await caixa(barra.getByRole("button", { name: "Abrir busca" }))
-    expect(
-      Math.abs(centro(trilho) - centro(lupa)),
-      "categorias no eixo dos botões",
-    ).toBeLessThanOrEqual(1)
-    expect(trilho.y, "categorias dentro da barra").toBeGreaterThanOrEqual(barraAntes.y)
-    expect(trilho.y + trilho.height, "categorias dentro da barra").toBeLessThanOrEqual(
-      barraAntes.y + barraAntes.height,
-    )
-
-    await esperarParado(barra.getByRole("button", { name: "Abrir busca" }))
-    await barra.getByRole("button", { name: "Abrir busca" }).click()
-    const campo = barra.getByRole("searchbox", { name: "Buscar no cardápio" })
-    await expect(campo).toBeVisible()
-    await esperarAnimacoes(page)
-
-    const barraDepois = await caixa(barra)
-    const fechar = await caixa(barra.getByRole("button", { name: "Fechar busca" }))
-    expect(barraDepois.height, "a barra não muda de altura").toBe(barraAntes.height)
-    expect(Math.abs(centro(fechar) - centro(lupa)), "os botões não se mexem").toBeLessThanOrEqual(1)
-    expect(
-      Math.abs(centro(await caixa(campo)) - centro(trilho)),
-      "busca no eixo das categorias",
-    ).toBeLessThanOrEqual(1)
+    const barraVisual = await caixa(barra.getByTestId("barra-navegacao-visual"))
+    const marcador = page.getByTestId("produto-calabresa")
+    await expect(marcador).toBeAttached()
+    expect(barraVisual.y, "a barra visível continua no topo").toBeLessThanOrEqual(1)
   })
 
   test("ao desgrudar, a marca e as ações saem sem criar rolagem lateral", async ({ page }) => {

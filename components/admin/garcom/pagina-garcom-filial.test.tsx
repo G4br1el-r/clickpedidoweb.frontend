@@ -89,8 +89,8 @@ describe("PaginaGarcom com uma filial ativa", { timeout: 15_000 }, () => {
     await servidorDa(CENTRO).mesas.criar({ numero: 77 })
     const { usuario, catalogo } = await abrirNa("pizzaria-zona-sul")
 
-    await usuario.click(await screen.findByRole("combobox", { name: "Mesa" }))
-    await usuario.click(await screen.findByRole("option", { name: /^Mesa 77\b/ }))
+    await usuario.click(await screen.findByRole("button", { name: /^(Escolher a mesa|Mesas? \d)/ }))
+    await usuario.click(await screen.findByRole("button", { name: /^Abrir Mesa 77\b/ }))
     const simples = (await servidorDa(ZONA_SUL).produtos.listar()).find(
       (produto) => produto.grupos.length === 0 && produto.ativo && produto.disponivel,
     )

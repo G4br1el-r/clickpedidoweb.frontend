@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaAgendamentos } from "./pagina-agendamentos"
 
@@ -222,8 +223,17 @@ describe("PaginaAgendamentos", () => {
     expect(linhas).toHaveLength(1)
     expect(linhas[0]).toHaveTextContent("01/12 11:00")
 
-    await usuario.click(screen.getByRole("combobox", { name: "Status" }))
-    await usuario.click(await screen.findByRole("option", { name: "Concluídos" }))
+    expect(screen.queryByRole("combobox", { name: "Status" })).not.toBeInTheDocument()
+    expect(screen.getByRole("combobox", { name: "Período" })).toBeInTheDocument()
+    await usuario.clear(screen.getByRole("searchbox", { name: "Buscar na agenda" }))
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    await usuario.click(await screen.findByRole("checkbox", { name: /^Concluído, \d+$/ }))
+    await usuario.click(screen.getByRole("button", { name: /^Ver \d+ atendimentos?$/ }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    expect(
+      screen.getByRole("button", { name: "Tirar o filtro Status: Concluído" }),
+    ).toBeInTheDocument()
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar na agenda" }), "zuleica")
     expect(screen.queryByRole("row", { name: /Zuleica Prado/ })).not.toBeInTheDocument()
     expect(screen.getByText("Nenhum atendimento encontrado.")).toBeInTheDocument()
   })
@@ -317,6 +327,7 @@ describe("PaginaAgendamentos: ações em lote na lista", () => {
     const usuario = await abrirLista()
     await usuario.click(await screen.findByRole("checkbox", { name: "Selecionar Bruna Alves" }))
     await usuario.click(screen.getByRole("checkbox", { name: "Selecionar Carla Dias" }))
+    expect(useRodapeReservado.getState().reservas).toBe(1)
     expect(screen.getByRole("region", { name: "Ações em lote" })).toHaveTextContent(
       "2 atendimentos selecionados",
     )

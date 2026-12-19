@@ -10,18 +10,24 @@ import {
 import { useTheme } from "next-themes"
 import type { CSSProperties } from "react"
 import { Toaster, type ToasterProps } from "sonner"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 
 const DESLOCAMENTO_PX = 16
+const ALTURA_DA_BARRA_NO_RODAPE_PX = 96
+const ALTURA_DA_BARRA_NO_CELULAR_PX = 136
 
 export function PainelToaster(props: ToasterProps) {
   const { resolvedTheme } = useTheme()
+  const reservado = useRodapeReservado((estado) => estado.reservas > 0)
+  const acima = (altura: number) =>
+    reservado ? { bottom: DESLOCAMENTO_PX + altura } : DESLOCAMENTO_PX
 
   return (
     <Toaster
       theme={resolvedTheme === "dark" ? "dark" : "light"}
       position="bottom-right"
-      offset={DESLOCAMENTO_PX}
-      mobileOffset={DESLOCAMENTO_PX}
+      offset={acima(ALTURA_DA_BARRA_NO_RODAPE_PX)}
+      mobileOffset={acima(ALTURA_DA_BARRA_NO_CELULAR_PX)}
       className="toaster group"
       icons={{
         success: <CircleCheckIcon data-icon="sucesso" className="size-4 text-(--sucesso)" />,

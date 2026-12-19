@@ -10,7 +10,8 @@ import { useFila } from "@/lib/admin/dados/consultas"
 import { useMesas } from "@/lib/admin/dados/consultas-mesas"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Mesa, Pedido } from "@/lib/admin/dados/tipos"
-import { estadoDaMesa } from "@/lib/admin/regras/mesas"
+import { rotuloDoGrupo } from "@/lib/admin/regras/comandas"
+import { agruparMesas, type CartaoDeMesa, estadoDaMesa } from "@/lib/admin/regras/mesas"
 import { temModulo } from "@/lib/admin/segmentos-painel"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import type { Filial } from "@/lib/filiais/tipos"
@@ -18,10 +19,12 @@ import { emReais, formatoMoeda, plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { RadarAoVivo } from "../entrega/atualizando"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { BlocoEntrando, ItemEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
 import { ComandaMesa } from "./comanda-mesa"
 import { EsqueletoMesas, GRADE_DE_MESAS } from "./esqueleto-mesas"
+import { JuntarMesas } from "./juntar-mesas"
 import { NovaMesa } from "./nova-mesa"
 
 /** "25 min" ou "1 h 05". */
@@ -34,19 +37,28 @@ function tempoDesde(inicio: string, agora: Date) {
 const nomePadrao = (mesa: Mesa) => mesa.nome === `Mesa ${String(mesa.numero).padStart(2, "0")}`
 
 function CartaoMesa({
-  mesa,
-  comanda,
+  cartao: { principal: mesa, membros },
+  comandas,
   agora,
   aoAbrir,
 }: {
-  mesa: Mesa
-  comanda: Pedido | undefined
+  cartao: CartaoDeMesa
+  comandas: Pedido[]
   agora: Date | null
   aoAbrir: () => void
 }) {
   const ocupada = mesa.status === "ocupada"
-  const estado = estadoDaMesa(mesa, comanda)
-  const itens = comanda?.itens.reduce((soma, item) => soma + item.quantidade, 0) ?? 0
+  const estado = estadoDaMesa(mesa, comandas)
+  const [comanda] = comandas
+  const juntas = membros.length > 1
+  const titulo = juntas
+    ? `Mesas ${rotuloDoGrupo(membros.map((item) => item.numero))}`
+    : `Mesa ${mesa.numero}`
+  const total = comandas.reduce((soma, atual) => soma + atual.total, 0)
+  const itens = comandas.reduce(
+    (soma, atual) => soma + atual.itens.reduce((parcial, item) => parcial + item.quantidade, 0),
+    0,
+  )
   return (
     <button
       type="button"
@@ -64,7 +76,7 @@ function CartaoMesa({
     >
       <span className="flex items-center gap-2">
         <span id={`mesa-${chaveDaLinha(mesa)}`} className="text-[15px] font-semibold">
-          Mesa {mesa.numero}
+          {titulo}
         </span>
         <span
           className={cn(
@@ -77,16 +89,20 @@ function CartaoMesa({
         </span>
       </span>
       <span id={`mesa-${chaveDaLinha(mesa)}-detalhes`} className="sr-only">
-        {[estado.rotulo, mesa.clienteNome, comanda ? emReais(comanda.total) : null]
+        {[estado.rotulo, mesa.clienteNome, comanda ? emReais(total) : null]
           .filter(Boolean)
           .join(", ")}
       </span>
-      {!nomePadrao(mesa) && (
+      {!juntas && !nomePadrao(mesa) && (
         <span className="-mt-1 truncate text-xs text-muted-foreground">{mesa.nome}</span>
       )}
       {ocupada ? (
         <>
-          <span className="truncate text-sm font-medium">{mesa.clienteNome}</span>
+          <span className="truncate text-sm font-medium">
+            {comandas.length > 1
+              ? plural(comandas.length, "comanda", "comandas")
+              : mesa.clienteNome}
+          </span>
           <span className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground tabular-nums">
             {mesa.ocupadaEm && agora && <span>{tempoDesde(mesa.ocupadaEm, agora)}</span>}
             {mesa.ocupadaEm && agora && comanda?.mesa?.garcom && <span aria-hidden="true">·</span>}
@@ -98,7 +114,7 @@ function CartaoMesa({
                 {plural(itens, "item", "itens")}
               </span>
               <NumberFlow
-                value={comanda.total}
+                value={total}
                 locales="pt-BR"
                 format={formatoMoeda}
                 className="text-[15px] font-semibold tabular-nums"
@@ -116,14 +132,14 @@ function CartaoMesa({
 function GradeDeMesas({
   rotulo,
   mesas,
-  comandaDa,
+  comandasDa,
   agora,
   semMovimento,
   aoAbrir,
 }: {
   rotulo: string
   mesas: Mesa[]
-  comandaDa: (mesa: Mesa) => Pedido | undefined
+  comandasDa: (mesa: Mesa) => Pedido[]
   agora: Date | null
   semMovimento: boolean
   aoAbrir: (mesa: Mesa) => void
@@ -132,18 +148,18 @@ function GradeDeMesas({
     <ul aria-label={rotulo} className={GRADE_DE_MESAS}>
       {/* As mesas entram em sequência na primeira vez; mesa criada ou excluída entra e sai. */}
       <AnimatePresence>
-        {mesas.map((mesa, indice) => (
+        {agruparMesas(mesas).map((cartao, indice) => (
           <ItemEntrando
-            key={chaveDaLinha(mesa)}
+            key={chaveDaLinha(cartao.principal)}
             como="li"
             indice={indice}
             layout={semMovimento ? false : "position"}
           >
             <CartaoMesa
-              mesa={mesa}
-              comanda={comandaDa(mesa)}
+              cartao={cartao}
+              comandas={comandasDa(cartao.principal)}
               agora={agora}
-              aoAbrir={() => aoAbrir(mesa)}
+              aoAbrir={() => aoAbrir(cartao.principal)}
             />
           </ItemEntrando>
         ))}
@@ -171,7 +187,12 @@ function GrupoDaFilial({
 /** Mesas do salão: grade de livres e ocupadas e a comanda de cada uma. */
 export function PaginaMesas() {
   const { escopo } = useEscopoDoAdmin()
-  const { data: todas, isFetching: sincronizandoMesas } = useMesas()
+  const {
+    data: todas,
+    isFetching: sincronizandoMesas,
+    isError: mesasFalharam,
+    refetch: recarregarMesas,
+  } = useMesas()
   const { data: fila, isFetching: sincronizandoFila } = useFila()
   const semMovimento = useReducedMotion() ?? false
   const agora = useAgora(30_000)
@@ -186,13 +207,13 @@ export function PaginaMesas() {
   const comandas = new Map(
     (fila ?? []).filter((pedido) => pedido.tipo === "mesa").map((p) => [chaveDaLinha(p), p]),
   )
-  const comandaDa = (mesa: Mesa) =>
-    mesa.pedidoAtivoId
-      ? comandas.get(chaveDaLinha({ id: mesa.pedidoAtivoId, filialId: mesa.filialId }))
-      : undefined
+  const comandasDa = (mesa: Mesa) =>
+    (mesa.pedidosAtivosIds ?? (mesa.pedidoAtivoId ? [mesa.pedidoAtivoId] : []))
+      .map((id) => comandas.get(chaveDaLinha({ id, filialId: mesa.filialId })))
+      .filter((comanda) => comanda !== undefined)
   const ocupadas = mesas?.filter((mesa) => mesa.status === "ocupada").length ?? 0
   const naCozinha =
-    mesas?.filter((mesa) => estadoDaMesa(mesa, comandaDa(mesa)).tom === "preparo").length ?? 0
+    mesas?.filter((mesa) => estadoDaMesa(mesa, comandasDa(mesa)).tom === "preparo").length ?? 0
   const aberta = mesas?.find((mesa) => chaveDaLinha(mesa) === abertaChave) ?? null
   const abrir = (mesa: Mesa) => setAbertaChave(chaveDaLinha(mesa))
 
@@ -219,12 +240,20 @@ export function PaginaMesas() {
               ativo={Boolean(mesas) && (sincronizandoMesas || sincronizandoFila)}
               rotulo="Sincronizando as mesas"
             />
+            {!escopo.consolidado && mesas && (
+              <JuntarMesas mesas={mesas} filialId={escopo.ativa?.id} />
+            )}
             <NovaMesa />
           </>
         }
       />
 
-      {!mesas ? (
+      {!mesas && mesasFalharam ? (
+        <FalhaAoCarregar
+          titulo="Não deu para carregar as mesas"
+          aoTentar={() => recarregarMesas()}
+        />
+      ) : !mesas ? (
         <EsqueletoMesas />
       ) : mesas.length === 0 ? (
         <BlocoEntrando>
@@ -246,7 +275,7 @@ export function PaginaMesas() {
             key={filial.id}
             filial={filial}
             mesas={mesas.filter((mesa) => mesa.filialId === filial.id)}
-            comandaDa={comandaDa}
+            comandasDa={comandasDa}
             agora={agora}
             semMovimento={semMovimento}
             aoAbrir={abrir}
@@ -256,7 +285,7 @@ export function PaginaMesas() {
         <GradeDeMesas
           rotulo="Mesas"
           mesas={mesas}
-          comandaDa={comandaDa}
+          comandasDa={comandasDa}
           agora={agora}
           semMovimento={semMovimento}
           aoAbrir={abrir}

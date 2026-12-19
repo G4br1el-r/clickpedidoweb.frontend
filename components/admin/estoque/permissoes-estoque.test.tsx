@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -23,11 +24,13 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        <ProvedorDeTela tela="estoque">{children}</ProvedorDeTela>
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          <ProvedorDeTela tela="estoque">{children}</ProvedorDeTela>
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 

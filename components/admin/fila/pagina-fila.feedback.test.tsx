@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import { usePreferenciasFila } from "@/lib/admin/preferencias-fila"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaFila } from "./pagina-fila"
@@ -54,6 +55,8 @@ function telaGrande() {
 }
 
 beforeEach(async () => {
+  localStorage.clear()
+  useExibicaoDePedidos.setState(useExibicaoDePedidos.getInitialState(), true)
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(2026, 10, 13, 20, 30))
   await clear()

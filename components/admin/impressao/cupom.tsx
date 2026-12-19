@@ -60,7 +60,8 @@ export function Cupom({
         <p className="text-center text-sm font-bold">Pedido #{pedido.numero}</p>
         <p className="text-center">
           {rotuloCanal(pedido.tipo)}
-          {pedido.mesa ? ` ${pedido.mesa.numero}` : ""} ·{" "}
+          {pedido.mesa ? ` ${pedido.mesa.grupo ?? pedido.mesa.numero}` : ""}
+          {pedido.mesa?.nomeComanda ? ` · ${pedido.mesa.nomeComanda}` : ""} ·{" "}
           {format(new Date(pedido.criadoEm), "dd/MM/yyyy HH:mm")}
         </p>
         <hr className="border-dashed border-black" />

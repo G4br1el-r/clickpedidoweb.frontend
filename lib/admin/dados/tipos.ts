@@ -92,7 +92,15 @@ export type Pedido = {
   status: StatusPedido
   cliente: { nome: string; telefone: string }
   endereco?: EnderecoEntrega
-  mesa?: { id: string; numero: number; garcom?: string }
+  mesa?: {
+    id: string
+    numero: number
+    garcom?: string
+    /** Mesas juntadas: os números do grupo, como em "4+5+6". */
+    grupo?: string
+    /** Nome da comanda quando a mesa tem mais de uma, como "Casal A". */
+    nomeComanda?: string
+  }
   itens: ItemPedido[]
   subtotal: number
   desconto: number
@@ -300,7 +308,11 @@ export type Mesa = {
   numero: number
   nome: string
   status: "livre" | "ocupada"
+  /** Mesas juntadas: todas com o mesmo id formam um grupo. */
+  grupoId?: string
   pedidoAtivoId?: number
+  /** Todas as comandas abertas da mesa (ou do grupo), da mais antiga à mais nova. */
+  pedidosAtivosIds?: number[]
   clienteNome?: string
   ocupadaEm?: string
 }

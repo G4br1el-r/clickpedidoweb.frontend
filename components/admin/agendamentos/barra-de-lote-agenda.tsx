@@ -21,6 +21,7 @@ import {
   textoDoLoteAgenda,
   textoDosParadosAgenda,
 } from "@/lib/admin/regras/lote-agenda"
+import { useReservarRodape } from "@/lib/admin/rodape-reservado"
 import { plural } from "@/lib/formato"
 import { BotaoAcao } from "../acao-protegida"
 import { BotaoCarregando } from "../movimento/botao-carregando"
@@ -48,6 +49,7 @@ export function BarraDeLoteAgenda({
   ocupada = null,
 }: Props) {
   const [perguntando, setPerguntando] = useState(false)
+  useReservarRodape(selecionados.length > 0)
   const { avancaveis, cancelaveis, parados } = divisaoDoLoteAgenda(selecionados)
   const quantosCancelaveis = plural(cancelaveis.length, "atendimento", "atendimentos")
   return (

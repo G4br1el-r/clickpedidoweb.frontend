@@ -38,6 +38,12 @@ export function ehCampoDeTexto(alvo: EventTarget | null): boolean {
   return TAGS_DE_CAMPO.includes(alvo.tagName) || alvo.isContentEditable === true
 }
 
+const SOBREPOSTOS = "[role=dialog], [role=menu], [role=listbox], [role=alertdialog]"
+
+export function ehSobreposto(alvo: EventTarget | null): boolean {
+  return alvo instanceof Element && alvo.closest(SOBREPOSTOS) !== null
+}
+
 export type EntradaDeTecla = {
   tecla: string
   agora: number
@@ -73,4 +79,10 @@ export function interpretarTecla({
   if (tecla === TECLA_DE_AJUDA) return { tipo: "ajuda" }
   if (tecla === TECLA_DE_BUSCA) return { tipo: "busca" }
   return NENHUMA
+}
+
+const SISTEMA_DA_APPLE = /mac|iphone|ipad|ipod/i
+
+export function teclasDaPaleta(plataforma: string): string {
+  return SISTEMA_DA_APPLE.test(plataforma) ? "⌘ K" : "Ctrl K"
 }

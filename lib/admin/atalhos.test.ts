@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest"
-import { ATALHOS_DE_IR, ehCampoDeTexto, interpretarTecla, moduloDoAtalho } from "./atalhos"
+import {
+  ATALHOS_DE_IR,
+  ehCampoDeTexto,
+  ehSobreposto,
+  interpretarTecla,
+  moduloDoAtalho,
+  teclasDaPaleta,
+} from "./atalhos"
 
 const SEM_ESPERA = null
 const AGORA = 10_000
@@ -7,6 +14,18 @@ const DENTRO_DA_JANELA = 500
 const FORA_DA_JANELA = 5_000
 
 const base = { agora: AGORA, aguardandoDesde: SEM_ESPERA, emCampo: false, comModificador: false }
+
+describe("ehSobreposto", () => {
+  test("o que está dentro de janela, menu ou lista aberta conta como sobreposto", () => {
+    const janela = document.createElement("div")
+    janela.setAttribute("role", "dialog")
+    const botao = document.createElement("button")
+    janela.append(botao)
+    expect(ehSobreposto(botao)).toBe(true)
+    expect(ehSobreposto(document.createElement("button"))).toBe(false)
+    expect(ehSobreposto(null)).toBe(false)
+  })
+})
 
 describe("ehCampoDeTexto", () => {
   test("campos de digitação e áreas editáveis contam como campo", () => {
@@ -90,5 +109,19 @@ describe("atalhos de ir", () => {
   test("o módulo conhece a própria letra", () => {
     expect(moduloDoAtalho("fila")).toBe("f")
     expect(moduloDoAtalho("equipe")).toBe("u")
+  })
+})
+
+describe("teclasDaPaleta", () => {
+  test("no Mac, ⌘ K", () => {
+    expect(teclasDaPaleta("MacIntel")).toBe("⌘ K")
+    expect(teclasDaPaleta("macOS")).toBe("⌘ K")
+    expect(teclasDaPaleta("iPad")).toBe("⌘ K")
+  })
+
+  test("nos outros sistemas, ou sem saber, Ctrl K", () => {
+    expect(teclasDaPaleta("Win32")).toBe("Ctrl K")
+    expect(teclasDaPaleta("Linux x86_64")).toBe("Ctrl K")
+    expect(teclasDaPaleta("")).toBe("Ctrl K")
   })
 })

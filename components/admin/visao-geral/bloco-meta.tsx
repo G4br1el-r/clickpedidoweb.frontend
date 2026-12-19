@@ -48,6 +48,7 @@ function FormularioMeta({
         decimalScale={2}
         value={valor ?? ""}
         onValueChange={({ floatValue }) => setValor(floatValue)}
+        onFocus={(evento: React.FocusEvent<HTMLInputElement>) => evento.target.select()}
         className="h-9 w-44 tabular-nums"
         autoFocus
       />

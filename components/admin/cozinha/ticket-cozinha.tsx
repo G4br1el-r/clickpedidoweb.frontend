@@ -3,10 +3,13 @@
 import { AlertTriangleIcon, ClockIcon } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
 import type { ItemPedido, Pedido } from "@/lib/admin/dados/tipos"
+import { rotuloDaMesa } from "@/lib/admin/regras/comandas"
 import { itensDaCozinha, minutosNaCozinha, urgenciaNaCozinha } from "@/lib/admin/regras/cozinha"
 import type { Urgencia } from "@/lib/admin/regras/fila"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { cn } from "@/lib/utils"
+import { ContagemParaSair } from "../exibicao/contagem-para-sair"
+import { FaixaDeStatus } from "../exibicao/faixa-de-status"
 import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Traco } from "../traco"
@@ -33,7 +36,7 @@ const DEPOIS_DE_PRONTO: Partial<Record<Pedido["tipo"], string>> = {
 }
 
 const origem = (pedido: Pedido) =>
-  pedido.mesa ? `Mesa ${pedido.mesa.numero}` : pedido.tipo === "entrega" ? "Entrega" : "Retirada"
+  pedido.mesa ? rotuloDaMesa(pedido) : pedido.tipo === "entrega" ? "Entrega" : "Retirada"
 
 function Itens({
   itens,
@@ -78,11 +81,15 @@ export function TicketCozinha({
   agora,
   ocupado,
   aoAvancar,
+  aoAbrir,
+  segundosDosProntos,
 }: {
   pedido: Pedido
   agora: Date
   ocupado: boolean
+  segundosDosProntos?: number
   aoAvancar: () => void
+  aoAbrir: () => void
 }) {
   const semMovimento = useReducedMotion()
   const { atuais, anteriores } = itensDaCozinha(pedido)
@@ -94,6 +101,7 @@ export function TicketCozinha({
 
   return (
     <motion.article
+      data-status={pedido.status}
       // O mesmo id em todas as colunas: ao avançar, o ticket anda até a coluna seguinte.
       layoutId={semMovimento ? undefined : `ticket-cozinha-${chaveDaLinha(pedido)}`}
       initial={semMovimento ? false : { opacity: 0, y: 8 }}
@@ -104,19 +112,24 @@ export function TicketCozinha({
       }}
       aria-label={`${origem(pedido)} · #${pedido.numero}`}
       data-urgencia={nivel}
+      onClick={(evento) => {
+        if ((evento.target as HTMLElement).closest("button, a")) return
+        aoAbrir()
+      }}
       className={cn(
-        "flex flex-col gap-3 rounded-xl bg-card p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04)] ring-1 transition-[box-shadow] duration-200",
+        "flex cursor-pointer flex-col gap-3 overflow-hidden rounded-xl bg-card p-3 shadow-[0_1px_2px_rgb(0_0_0/0.04)] ring-1 transition-[box-shadow] duration-200",
         ANEL_URGENCIA[nivel],
       )}
     >
-      <header className="flex items-center gap-2">
-        <span className="text-base font-semibold">{origem(pedido)}</span>
-        <span className="text-sm text-muted-foreground tabular-nums">#{pedido.numero}</span>
+      <FaixaDeStatus pedido={pedido} agora={agora} className="-mx-3 -mt-3" />
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="text-2xl leading-none font-bold tabular-nums">#{pedido.numero}</span>
+        <span className="text-base font-medium">{origem(pedido)}</span>
         <EtiquetaDeFilial filialId={pedido.filialId} />
         {!pronto && (
           <span
             className={cn(
-              "ml-auto flex items-center gap-1 rounded-md text-sm whitespace-nowrap tabular-nums",
+              "ml-auto flex items-center gap-1 rounded-md text-base font-medium whitespace-nowrap tabular-nums",
               ESTILO_TEMPO[nivel],
             )}
           >
@@ -128,7 +141,7 @@ export function TicketCozinha({
       </header>
 
       <div className="-mt-1.5 flex flex-col text-[13px] text-muted-foreground">
-        <span className="font-medium text-foreground">{pedido.cliente.nome}</span>
+        <span>{pedido.cliente.nome}</span>
         {pedido.mesa?.garcom && <span>Garçom: {pedido.mesa.garcom}</span>}
       </div>
 
@@ -145,11 +158,24 @@ export function TicketCozinha({
         </div>
       )}
 
+      <button
+        type="button"
+        onClick={aoAbrir}
+        className="sr-only focus-visible:not-sr-only focus-visible:self-start focus-visible:rounded-md focus-visible:px-2 focus-visible:py-1 focus-visible:text-xs focus-visible:ring-2 focus-visible:ring-ring/50"
+      >
+        Detalhes de #{pedido.numero}
+      </button>
+
       <footer className="border-t border-border/70 pt-3">
         {pronto ? (
           <span className="flex items-center gap-2 text-sm font-medium">
             <Traco tom="pronto" />
             {DEPOIS_DE_PRONTO[pedido.tipo]}
+            {segundosDosProntos !== undefined && (
+              <span className="ml-auto">
+                <ContagemParaSair prontoEm={pedido.atualizadoEm} segundos={segundosDosProntos} />
+              </span>
+            )}
           </span>
         ) : (
           <BotaoCarregando

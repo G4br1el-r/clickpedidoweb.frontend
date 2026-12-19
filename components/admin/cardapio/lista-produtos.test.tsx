@@ -74,6 +74,15 @@ describe("PaginaCardapio", { timeout: 15_000 }, () => {
     for (const nome of nomes) expect(nome?.toLowerCase()).toContain("carne")
   })
 
+  test("categoria e situação moram na folha de filtros, fora dela só a busca", async () => {
+    renderizar()
+    await linha("Pastel de Carne")
+
+    expect(screen.queryByRole("combobox", { name: "Categoria" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("radio", { name: /Esgotados/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Filtros" })).toBeInTheDocument()
+  })
+
   test("esgotar pela chave mostra o selo e entra no filtro de esgotados", async () => {
     const usuario = userEvent.setup()
     renderizar()
@@ -82,7 +91,10 @@ describe("PaginaCardapio", { timeout: 15_000 }, () => {
     await usuario.click(pastel.getByRole("switch", { name: "Disponível" }))
     expect(await pastel.findByText("Esgotado")).toBeInTheDocument()
 
-    await usuario.click(screen.getByRole("radio", { name: /Esgotados/ }))
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    await usuario.click(screen.getByRole("checkbox", { name: /^Esgotados, 2$/ }))
+    await usuario.click(screen.getByRole("button", { name: "Ver 2 produtos" }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     // A Água Mineral já nasce esgotada: a demonstração do estoque começa com ela zerada.
     const produtosNaLista = screen.getAllByRole("listitem", { name: /.+/ })
     expect(produtosNaLista.map((item) => item.getAttribute("aria-label"))).toEqual([
@@ -136,6 +148,25 @@ describe("PaginaCardapio", { timeout: 15_000 }, () => {
     expect(preco).toHaveValue("R$ 12,50")
   })
 
+  test("o aviso do preço salvo tem Desfazer, que volta o preço anterior", async () => {
+    const usuario = userEvent.setup()
+    const doPastel = async () =>
+      (await servidorDo("lanchonete").produtos.listar()).find((p) => p.nome === "Pastel de Carne")
+    const original = (await doPastel())?.preco
+    renderizar()
+    const pastel = await linha("Pastel de Carne")
+    const preco = pastel.getByRole("textbox", { name: "Preço" })
+    const antes = (preco as HTMLInputElement).value
+
+    await usuario.clear(preco)
+    await usuario.type(preco, "12,50{Enter}")
+    await screen.findByText("Pastel de Carne: R$ 12,50")
+    await usuario.click(screen.getByRole("button", { name: "Desfazer" }))
+
+    await waitFor(() => expect(preco).toHaveValue(antes))
+    expect((await doPastel())?.preco).toBe(original)
+  })
+
   test("o preço salvo se confirma na própria linha", async () => {
     const usuario = userEvent.setup()
     renderizar()
@@ -146,6 +177,24 @@ describe("PaginaCardapio", { timeout: 15_000 }, () => {
     await usuario.type(preco, "13{Enter}")
     // O aviso já está na linha (vazio) para o leitor de tela anunciar quando muda.
     await waitFor(() => expect(pastel.getByRole("status")).toHaveTextContent("Salvo"))
+  })
+
+  test("ordenar por menor preço reorganiza cada categoria e vai para o endereço", async () => {
+    const usuario = userEvent.setup()
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    renderizar(aoMudar)
+    await linha("Pastel de Carne")
+
+    await usuario.click(screen.getByRole("combobox", { name: "Ordenar" }))
+    await usuario.click(await screen.findByRole("option", { name: "Menor preço" }))
+
+    const pasteis = screen.getByRole("region", { name: /^Pastéis/ })
+    const precos = within(pasteis)
+      .getAllByRole("textbox", { name: "Preço" })
+      .map((campo) => (campo as HTMLInputElement).value)
+    expect(precos.at(0)).toBe("R$ 9,00")
+    expect(precos.at(-1)).toBe("R$ 15,00")
+    expect(aoMudar.mock.lastCall?.[0].searchParams.get("ordem")).toBe("menor-preco")
   })
 
   test("o cabeçalho da categoria diz quantos produtos ela tem", async () => {
@@ -176,6 +225,22 @@ describe("PaginaCardapio", { timeout: 15_000 }, () => {
     expect(
       screen.queryByRole("listitem", { name: "Pastel de Carne (Cópia)" }),
     ).not.toBeInTheDocument()
+  })
+
+  test("cardápio sem produto nenhum convida a criar o primeiro, sem falar em filtro", async () => {
+    const usuario = userEvent.setup()
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    vi.spyOn(servidorDo("lanchonete").produtos, "listar").mockResolvedValue([])
+    renderizar(aoMudar)
+
+    expect(
+      await screen.findByText("Nenhum produto cadastrado ainda", {}, { timeout: 8000 }),
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Nenhum produto com esses filtros")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Limpar filtros" })).not.toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Criar o primeiro produto" }))
+    expect(aoMudar.mock.lastCall?.[0].searchParams.get("produto")).toBe("novo")
   })
 
   test("editar abre o formulário pelo endereço", async () => {

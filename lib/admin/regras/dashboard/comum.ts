@@ -6,7 +6,9 @@ import type { Periodo } from "../periodo"
 export const ehValido = (pedido: Pedido) =>
   pedido.status !== "cancelado" && pedido.status !== "aguardando-pagamento"
 
-export const reais = (valor: number) => Math.round(valor * 100) / 100
+const CENTAVOS_POR_REAL = 100
+
+export const reais = (valor: number) => Math.round(valor * CENTAVOS_POR_REAL) / CENTAVOS_POR_REAL
 
 export const soma = (pedidos: Pedido[]) =>
   reais(pedidos.reduce((total, pedido) => total + pedido.total, 0))

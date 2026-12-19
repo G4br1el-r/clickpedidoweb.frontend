@@ -1,3 +1,4 @@
+import Link from "next/link"
 import type { ReactNode } from "react"
 import { cn } from "@/lib/utils"
 
@@ -5,16 +6,28 @@ export function Indicador({
   rotulo,
   children,
   detalhe,
+  link,
 }: {
   rotulo: string
   children: ReactNode
   detalhe?: ReactNode
+  link?: { href: string; rotulo: string }
 }) {
   return (
     <div data-indicador="" className="flex min-w-0 flex-col gap-1.5 py-4">
       <dt className="text-[13px] text-muted-foreground">{rotulo}</dt>
       <dd className="text-lg leading-none font-semibold tracking-[-0.025em] tabular-nums min-[400px]:text-[22px] sm:text-2xl lg:text-[28px]">
-        {children}
+        {link ? (
+          <Link
+            href={link.href}
+            className="alvo-toque relative underline-offset-4 decoration-1 hover:underline"
+          >
+            {children}
+            <span className="sr-only">, {link.rotulo}</span>
+          </Link>
+        ) : (
+          children
+        )}
       </dd>
       {detalhe && <dd className="text-xs text-muted-foreground">{detalhe}</dd>}
     </div>

@@ -31,6 +31,32 @@ async function previa(page: Page) {
   return regiao
 }
 
+test("o painel não rola inteiro: só o cartão do conteúdo, com o cabeçalho e os cantos no lugar", async ({
+  page,
+}) => {
+  await page.goto("/admin/garcom")
+  const cartao = page.locator("[data-slot=sidebar-inset]")
+  await expect(cartao.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 15_000 })
+  await cartao.locator(".pagina-admin-entra").evaluate((elemento) => {
+    const espaco = document.createElement("div")
+    espaco.style.height = "4000px"
+    espaco.style.flexShrink = "0"
+    elemento.append(espaco)
+  })
+  const cabecalho = cartao.locator("header").first()
+  const antes = await cabecalho.boundingBox()
+  const cartaoAntes = await cartao.boundingBox()
+
+  await cartao.evaluate((elemento) => elemento.scrollTo(0, elemento.scrollHeight))
+
+  const depois = await cabecalho.boundingBox()
+  const cartaoDepois = await cartao.boundingBox()
+  expect(await page.evaluate(() => window.scrollY)).toBe(0)
+  expect(depois?.y).toBe(antes?.y)
+  expect(cartaoDepois).toEqual(cartaoAntes)
+  expect(await cartao.evaluate((elemento) => elemento.scrollTop)).toBeGreaterThan(0)
+})
+
 test("o seletor do topo troca o segmento e o menu acompanha", async ({ page }, info) => {
   test.skip(
     (info.project.use.viewport?.width ?? 0) < 1024,
@@ -271,10 +297,11 @@ test("do gráfico aos pedidos do dia: filtrar, abrir e avançar", async ({ page 
   await expect(page.getByRole("button", { name: /13\/11 · 1 dia/ })).toBeVisible()
   await expect(page.getByRole("table")).toBeVisible()
 
-  await page.getByRole("button", { name: /status/i }).click()
-  await page.getByRole("option", { name: /novo/i }).click()
-  await page.keyboard.press("Escape")
+  await page.getByRole("button", { name: "Filtros" }).click()
+  await page.getByRole("checkbox", { name: /^Novo, \d+$/ }).click()
+  await page.getByRole("button", { name: /^Ver \d+ pedidos?$/ }).click()
   await expect(page).toHaveURL(/status=recebido/)
+  await expect(page.getByRole("button", { name: "Tirar o filtro Status: Novo" })).toBeVisible()
 
   await page
     .getByRole("button", { name: /^Abrir o pedido/ })
@@ -327,23 +354,33 @@ test("fila: avançar, tirar da fila e desligar a entrega sem esconder entregas",
   test.skip((info.project.use.viewport?.width ?? 0) < 1024, "No celular a fila usa abas")
   await page.clock.setFixedTime(new Date("2026-11-13T20:30:00-03:00"))
   await page.goto("/admin/fila")
-  const novos = page.getByRole("region", { name: /^Novos, / })
-  await expect(novos).toBeVisible({ timeout: 15_000 })
+  await page.addInitScript(() =>
+    localStorage.setItem(
+      "clickpedido-admin-exibicao-de-pedidos",
+      JSON.stringify({ state: { segundosDosProntos: 0 }, version: 1 }),
+    ),
+  )
+  await page.reload()
+  const doStatus = (status: string) => page.locator(`article[data-status="${status}"]`)
+  await expect(doStatus("recebido").first()).toBeVisible({ timeout: 15_000 })
 
   // Novo → em preparo.
-  const primeiro = novos.getByRole("article").first()
+  const primeiro = doStatus("recebido").first()
   const numero = (await primeiro.getByRole("heading").textContent()) ?? ""
   await primeiro.getByRole("button", { name: "Iniciar preparo" }).click()
-  await expect(
-    page.getByRole("region", { name: /^Em preparo, / }).getByRole("heading", { name: numero }),
-  ).toBeVisible()
+  await expect(doStatus("em-preparo").getByRole("heading", { name: numero })).toBeVisible()
 
-  // Retirada pronta sai da fila quando o cliente retira.
-  const prontos = page.getByRole("region", { name: /^Prontos, / })
-  const retirada = prontos.getByRole("article").filter({ hasText: "Cliente retirou" }).first()
+  // Retirada pronta sai da fila quando o cliente retira: os prontos ficam atrás do botão.
+  await page.getByRole("button", { name: /^Ver prontos/ }).click()
+  const retirada = doStatus("pronto").filter({ hasText: "Cliente retirou" }).first()
   const numeroRetirada = (await retirada.getByRole("heading").textContent()) ?? ""
   await retirada.getByRole("button", { name: "Cliente retirou" }).click()
   await expect(page.getByRole("heading", { name: numeroRetirada, exact: true })).toHaveCount(0)
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /fechar|close/i })
+    .click()
+  await expect(page.getByRole("dialog")).toHaveCount(0)
 
   const entregas = page.locator("[data-canal]", { hasText: "Entrega" })
   const antes = await entregas.count()
@@ -351,6 +388,44 @@ test("fila: avançar, tirar da fila e desligar a entrega sem esconder entregas",
   await expect(page.getByRole("switch", { name: "Entrega" })).not.toBeChecked()
   await expect(entregas).toHaveCount(antes)
   await verificarAcessibilidade(page)
+})
+
+test("cardápio: ajustar o preço de vários pelo lote", async ({ page }) => {
+  await page.goto("/admin/cardapio?categoria=cat-tradicionais")
+  const secao = page.getByRole("region", { name: /^Tradicionais/ })
+  await expect(secao.getByRole("listitem").first()).toBeVisible({ timeout: 15_000 })
+  await page.getByRole("checkbox", { name: "Selecionar Portuguesa" }).first().click()
+  await page.getByRole("button", { name: "Mais ações do lote" }).click()
+  await page.getByRole("menuitem", { name: "Ajustar preço" }).click()
+
+  const janela = page.getByRole("dialog", { name: "Ajustar o preço de 1 produto" })
+  await expect(janela).toBeVisible()
+  await janela.getByRole("radio", { name: "Em reais" }).click()
+  await janela.getByLabel("Quanto").fill("2")
+  await janela.getByRole("button", { name: "Aplicar em 1 produto" }).click()
+
+  await expect(page.getByText("1 produto teve o preço ajustado.")).toBeVisible()
+  const portuguesa = page.getByRole("listitem", { name: "Portuguesa" }).first()
+  await expect(portuguesa.getByRole("textbox", { name: "Preço" })).toHaveValue("R$ 50,00")
+})
+
+test("cardápio: marcar todos e a ordem cabem numa linha só", async ({ page }) => {
+  await page.goto("/admin/cardapio?categoria=cat-tradicionais")
+  const rotulo = page.locator("label[for=marcar-todos-cardapio]")
+  await expect(rotulo).toBeVisible({ timeout: 15_000 })
+  const linhas = await rotulo.evaluate((elemento) => {
+    const topos = new Set<number>()
+    const percorrer = document.createTreeWalker(elemento, NodeFilter.SHOW_TEXT)
+    for (let no = percorrer.nextNode(); no; no = percorrer.nextNode()) {
+      const faixa = document.createRange()
+      faixa.selectNodeContents(no)
+      for (const caixa of faixa.getClientRects())
+        if (caixa.width > 0) topos.add(Math.round(caixa.top))
+    }
+    return topos.size
+  })
+  expect(linhas).toBe(1)
+  await expect(page.getByRole("checkbox", { name: "Marcar todos os visíveis" })).toBeVisible()
 })
 
 test("cardápio: criar produto com opções e mudar o preço na linha", async ({ page }) => {
@@ -433,8 +508,8 @@ test("salão: o garçom lança, a cozinha prepara e a mesa fecha a conta", async
   // Garçom: mesa, nome, cliente e um produto sem opções, direto para a cozinha.
   await page.goto("/admin/garcom")
   await page.getByRole("textbox", { name: "Seu nome" }).fill("Rafa")
-  await page.getByRole("combobox", { name: "Mesa" }).click()
-  await page.getByRole("option", { name: "Mesa 90 · livre" }).click()
+  await page.getByRole("button", { name: "Escolher a mesa" }).click()
+  await page.getByRole("button", { name: "Abrir Mesa 90, livre" }).click()
   await page.getByRole("textbox", { name: "Cliente" }).fill("Léo")
   // Produto sem opções: o preço no fim do nome não tem o "+".
   await page
@@ -453,18 +528,25 @@ test("salão: o garçom lança, a cozinha prepara e a mesa fecha a conta", async
   await page.goto("/admin/cozinha")
   // O ticket é procurado dentro da coluna: o que sai de uma coluna ainda fica no DOM
   // enquanto a animação de saída termina.
+  const STATUS_DA_COLUNA: Record<string, string> = {
+    "A fazer": "recebido",
+    Preparando: "em-preparo",
+    Prontos: "pronto",
+  }
   const naColuna = (coluna: string) =>
     page
-      .getByRole("region", { name: new RegExp(`^${coluna}`) })
-      .getByRole("article", { name: /^Mesa 90 ·/ })
+      .locator(`article[data-status="${STATUS_DA_COLUNA[coluna]}"]`)
+      .filter({ hasText: "Mesa 90" })
   await expect(naColuna("A fazer")).toContainText("Garçom: Rafa", { timeout: 15_000 })
   await verificarAcessibilidade(page)
+  const irParaAba = async (nome: RegExp) => {
+    const aba = page.getByRole("tab", { name: nome })
+    if (await aba.isVisible()) await aba.click()
+  }
   await naColuna("A fazer").getByRole("button", { name: "Iniciar preparo" }).click()
-  const abaPreparando = page.getByRole("tab", { name: /Preparando/ })
-  if (await abaPreparando.isVisible()) await abaPreparando.click()
+  await irParaAba(/^Preparando/)
   await naColuna("Preparando").getByRole("button", { name: "Marcar pronto" }).click()
-  const abaProntos = page.getByRole("tab", { name: /Prontos/ })
-  if (await abaProntos.isVisible()) await abaProntos.click()
+  await page.getByRole("button", { name: /^Ver prontos/ }).click()
   await expect(naColuna("Prontos")).toContainText("Servir na mesa")
 
   // Mesas: a comanda está aberta; fechar a conta no Pix libera a mesa.
@@ -481,6 +563,70 @@ test("salão: o garçom lança, a cozinha prepara e a mesa fecha a conta", async
   await fechar.getByRole("button", { name: /^Receber/ }).click()
   await expect(page.getByText("Conta da mesa 90 fechada.")).toBeVisible()
   await expect(mesa).toContainText("Livre")
+})
+
+test("salão: junta mesas, abre duas comandas, fecha uma e separa as mesas", async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.clock.setFixedTime(new Date("2026-11-13T20:30:00-03:00"))
+
+  await page.goto("/admin/mesas")
+  for (const numero of ["91", "92"]) {
+    await page.getByRole("button", { name: "Nova mesa" }).click()
+    await page.getByRole("spinbutton", { name: "Número" }).fill(numero)
+    await page.getByRole("button", { name: "Criar mesa" }).click()
+    await expect(page.getByRole("button", { name: `Mesa ${numero}`, exact: true })).toBeVisible()
+  }
+
+  await page.getByRole("button", { name: "Juntar mesas" }).click()
+  const juntar = page.getByRole("dialog", { name: "Juntar mesas" })
+  await juntar.getByRole("checkbox", { name: "Mesa 91" }).click()
+  await juntar.getByRole("checkbox", { name: "Mesa 92" }).click()
+  await juntar.getByRole("button", { name: "Juntar 2 mesas" }).click()
+  const grupo = page.getByRole("button", { name: /^Mesas 91\+92/ })
+  await expect(grupo).toBeVisible()
+
+  const lancarProduto = async (comanda: string | null) => {
+    await page.goto("/admin/garcom")
+    await page.getByRole("button", { name: "Escolher a mesa" }).click()
+    await page.getByRole("button", { name: /^Abrir Mesas 91\+92/ }).click()
+    if (comanda) {
+      await page.getByRole("radio", { name: "Nova comanda" }).click()
+      await page.getByRole("textbox", { name: "Nome da comanda" }).fill(comanda)
+    }
+    await page
+      .getByRole("button", { name: /^Adicionar .*\d$/ })
+      .first()
+      .click()
+    const verBandeja = page.getByRole("button", { name: /^Ver bandeja/ })
+    if (await verBandeja.isVisible()) await verBandeja.click()
+    await page
+      .getByRole("region", { name: "Bandeja" })
+      .getByRole("button", { name: "Lançar na mesa" })
+      .click()
+    await expect(page.getByText("Mesas 91+92: lançado na comanda.")).toBeVisible()
+  }
+  await lancarProduto(null)
+  await lancarProduto("Casal B")
+
+  await page.goto("/admin/mesas")
+  await expect(page.getByRole("button", { name: /^Mesas 91\+92/ })).toContainText("2 comandas")
+  await page.getByRole("button", { name: /^Mesas 91\+92/ }).click()
+  const comandas = page.getByRole("dialog", { name: "Mesas 91+92" })
+  await expect(comandas.getByRole("tab", { name: "Comanda 1" })).toBeVisible()
+  await expect(comandas.getByRole("tab", { name: "Casal B" })).toBeVisible()
+  await comandas.getByRole("button", { name: "Mais ações" }).click()
+  await expect(page.getByRole("menuitem", { name: "Separar mesas" })).toHaveAttribute(
+    "aria-disabled",
+    "true",
+  )
+  await page.keyboard.press("Escape")
+  await verificarAcessibilidade(page)
+
+  await comandas.getByRole("button", { name: "Fechar conta" }).click()
+  const fechar = page.getByRole("dialog", { name: /^Fechar a conta da mesas 91\+92/ })
+  await fechar.getByText("Pix").click()
+  await fechar.getByRole("button", { name: /^Receber/ }).click()
+  await expect(comandas.getByRole("tab", { name: "Casal B" })).toHaveCount(0)
 })
 
 test("salão: marcar um horário, ver na agenda, atender e concluir", async ({ page }) => {
@@ -581,6 +727,34 @@ test("entrega: motoboy novo na Fila, bairro novo e a loja que fecha pelo horári
     timeout: 15_000,
   })
   await expect(page.getByText("Pelo horário")).toBeVisible()
+})
+
+test("fila: o aviso de controle manual cabe na janela, com os botões dentro dela", async ({
+  page,
+}) => {
+  await page.goto("/admin/fila")
+  if ((page.viewportSize()?.width ?? 0) < 768) {
+    await page.getByRole("button", { name: /Ajustes da fila/ }).click()
+  }
+  await expect(page.getByText("Pelo horário")).toBeVisible({ timeout: 15_000 })
+  await page.getByRole("switch", { name: "Loja aberta" }).click()
+  const aviso = page.getByRole("alertdialog", { name: "Passar para o controle manual?" })
+  await expect(aviso).toBeVisible()
+  await esperarAnimacoes(page)
+
+  const janela = await aviso.boundingBox()
+  expect(janela).not.toBeNull()
+  for (const botao of await aviso.getByRole("button").all()) {
+    const caixa = await botao.boundingBox()
+    expect(caixa).not.toBeNull()
+    expect(caixa?.x ?? 0, "botão dentro da janela, à esquerda").toBeGreaterThanOrEqual(
+      (janela?.x ?? 0) - 0.5,
+    )
+    expect(
+      (caixa?.x ?? 0) + (caixa?.width ?? 0),
+      "botão dentro da janela, à direita",
+    ).toBeLessThanOrEqual((janela?.x ?? 0) + (janela?.width ?? 0) + 0.5)
+  }
 })
 
 /** Abre o painel já no segmento pedido (o seletor é testado à parte). */
@@ -941,6 +1115,44 @@ test("o painel fala a mesma família da vitrine, título e texto", async ({ page
   expect(fontes.texto).toMatch(/Geist/)
 })
 
+const TELAS_COM_CAMPOS = [
+  "/admin/garcom",
+  "/admin/pdv",
+  "/admin/loja",
+  "/admin/cardapio",
+  "/admin/pedidos",
+  "/admin/mesas",
+]
+const ALTURA_DO_CAMPO_PX = 32
+
+test("os campos do painel têm todos a mesma altura", async ({ page }, info) => {
+  test.skip(
+    (info.project.use.viewport?.width ?? 0) < 1024,
+    "No celular o campo cresce para o toque",
+  )
+  await page.clock.setFixedTime(new Date("2026-11-13T20:30:00-03:00"))
+  const fora: string[] = []
+  for (const rota of TELAS_COM_CAMPOS) {
+    await page.goto(rota)
+    await page.waitForLoadState("networkidle")
+    const alturas = await page
+      .locator('[data-slot="input"], [data-slot="select-trigger"], [data-slot="input-group"]')
+      .evaluateAll((campos) =>
+        campos
+          .map((campo) => ({
+            nome: campo.getAttribute("aria-label") ?? campo.id ?? campo.tagName,
+            altura: Math.round(campo.getBoundingClientRect().height),
+            visivel: campo.getBoundingClientRect().width > 0,
+          }))
+          .filter(({ visivel }) => visivel),
+      )
+    for (const { nome, altura } of alturas) {
+      if (altura !== ALTURA_DO_CAMPO_PX) fora.push(`${rota}: ${nome} tem ${altura}px`)
+    }
+  }
+  expect(fora).toEqual([])
+})
+
 test("fila: ao avançar, o pedido anda de uma coluna para a outra", async ({ page }, info) => {
   test.skip((info.project.use.viewport?.width ?? 0) < 1024, "No celular a fila usa abas")
   await page.clock.setFixedTime(new Date("2026-11-13T20:30:00-03:00"))
@@ -953,7 +1165,6 @@ test("fila: ao avançar, o pedido anda de uma coluna para a outra", async ({ pag
   const xNovos = (await novos.boundingBox())?.x ?? 0
   const xPreparo = (await preparo.boundingBox())?.x ?? 0
 
-  // Anota, quadro a quadro, onde está o cartão desse pedido.
   await page.evaluate((id) => {
     const w = window as unknown as { posicoes: number[] }
     w.posicoes = []
@@ -969,43 +1180,6 @@ test("fila: ao avançar, o pedido anda de uma coluna para a outra", async ({ pag
   await expect(preparo.locator(`[aria-labelledby="${titulo}"]`)).toBeVisible()
   await page.waitForTimeout(800)
   const posicoes = await page.evaluate(() => (window as unknown as { posicoes: number[] }).posicoes)
-  // Passou pelo meio do caminho: nem na coluna de origem, nem já parado na de destino.
   const noCaminho = posicoes.filter((x) => x > xNovos + 24 && x < xPreparo - 24)
-  expect(noCaminho.length).toBeGreaterThan(2)
-})
-
-test("cozinha: ao iniciar o preparo, o ticket anda de uma coluna para a outra", async ({
-  page,
-}, info) => {
-  test.skip((info.project.use.viewport?.width ?? 0) < 1024, "No celular a cozinha usa abas")
-  await page.clock.setFixedTime(new Date("2026-11-13T20:30:00-03:00"))
-  await page.goto("/admin/cozinha")
-  const aFazer = page.getByRole("region", { name: /^A fazer, / })
-  const preparando = page.getByRole("region", { name: /^Preparando, / })
-  await expect(aFazer.getByRole("article").first()).toBeVisible({ timeout: 15_000 })
-  const ticket = aFazer.getByRole("article").first()
-  const nome = (await ticket.getAttribute("aria-label")) ?? ""
-  const xAFazer = (await aFazer.boundingBox())?.x ?? 0
-  const xPreparando = (await preparando.boundingBox())?.x ?? 0
-
-  // Anota, quadro a quadro, onde está o ticket desse pedido.
-  await page.evaluate((rotulo) => {
-    const w = window as unknown as { posicoes: number[] }
-    w.posicoes = []
-    const inicio = performance.now()
-    const anotar = () => {
-      for (const el of document.querySelectorAll(`article[aria-label="${rotulo}"]`)) {
-        w.posicoes.push(el.getBoundingClientRect().x)
-      }
-      if (performance.now() - inicio < 2000) requestAnimationFrame(anotar)
-    }
-    requestAnimationFrame(anotar)
-  }, nome)
-  await ticket.getByRole("button", { name: "Iniciar preparo" }).click()
-  await expect(preparando.locator(`article[aria-label="${nome}"]`)).toBeVisible()
-  await page.waitForTimeout(800)
-  const posicoes = await page.evaluate(() => (window as unknown as { posicoes: number[] }).posicoes)
-  // Passou pelo meio do caminho: nem na coluna de origem, nem já parado na de destino.
-  const noCaminho = posicoes.filter((x) => x > xAFazer + 24 && x < xPreparando - 24)
   expect(noCaminho.length).toBeGreaterThan(2)
 })

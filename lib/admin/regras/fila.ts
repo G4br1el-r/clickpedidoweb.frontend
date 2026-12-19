@@ -3,6 +3,7 @@ import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais } from "@/lib/formato"
 import type { Pedido, StatusPedido } from "../dados/tipos"
 import { type SegmentoPainelId, temModulo } from "../segmentos-painel"
+import { maisAntigoPrimeiro, prontoAindaNaTela } from "./exibicao"
 import { rotuloPagamento } from "./rotulos"
 
 export type ColunaFila = { id: string; titulo: string; status: StatusPedido; pedidos: Pedido[] }
@@ -60,6 +61,30 @@ export function colunasDaFila(
   }))
 }
 
+/** O quadro sem os prontos que já passaram do tempo escolhido: eles saem da tela, não do sistema. */
+export function colunasVisiveisDaFila(
+  colunas: ColunaFila[],
+  agora: Date,
+  segundosDosProntos: number,
+): ColunaFila[] {
+  return colunas.map((coluna) => ({
+    ...coluna,
+    pedidos:
+      coluna.status === "pronto"
+        ? coluna.pedidos.filter((pedido) =>
+            prontoAindaNaTela(pedido.atualizadoEm, agora, segundosDosProntos),
+          )
+        : coluna.pedidos,
+  }))
+}
+
+/** O quadro numa lista só, do mais antigo ao mais novo (a tabela). */
+export const listaDaFila = (colunas: ColunaFila[]): Pedido[] =>
+  maisAntigoPrimeiro(
+    colunas.flatMap((coluna) => coluna.pedidos),
+    inicio,
+  )
+
 /** A partir de quantos minutos desde a criação o pedido está atrasado (a fila fica vermelha). */
 export const MINUTOS_DE_ATRASO = 40
 
@@ -102,4 +127,57 @@ export function resumoDaFila(pedidos: Pedido[], segmento: SegmentoPainelId, agor
     aguardandoPagamento: pedidos.filter((pedido) => pedido.status === "aguardando-pagamento")
       .length,
   }
+}
+
+const STATUS_ENCERRADOS: StatusPedido[] = ["concluido", "cancelado"]
+
+function semRepetir(pedidos: Pedido[]): Pedido[] {
+  return [...new Map(pedidos.map((pedido) => [chaveDaLinha(pedido), pedido])).values()]
+}
+
+const encerradoHoje = (pedido: Pedido, agora: Date) =>
+  STATUS_ENCERRADOS.includes(pedido.status) && isSameDay(new Date(pedido.atualizadoEm), agora)
+
+/** O que anda na operação mais o que se encerrou hoje, do pedido mais novo ao mais antigo. */
+export function pedidosDeHoje(pedidos: Pedido[], agora: Date): Pedido[] {
+  return semRepetir(pedidos)
+    .filter((pedido) => !STATUS_ENCERRADOS.includes(pedido.status) || encerradoHoje(pedido, agora))
+    .sort((a, b) => criado(b) - criado(a))
+}
+
+export type ContagemDeStatus = { status: StatusPedido; titulo: string; total: number }
+
+/**
+ * Um número para cada etapa, para bater o olho: o que espera pagamento, cada coluna do
+ * quadro e o que se encerrou hoje (concluídos e cancelados).
+ */
+export function contagemPorStatus(
+  pedidos: Pedido[],
+  segmento: SegmentoPainelId,
+  agora: Date,
+): ContagemDeStatus[] {
+  const unicos = semRepetir(pedidos)
+  const contar = (filtro: (pedido: Pedido) => boolean) => unicos.filter(filtro).length
+  return [
+    {
+      status: "aguardando-pagamento",
+      titulo: "Aguardando pagamento",
+      total: contar((pedido) => pedido.status === "aguardando-pagamento"),
+    },
+    ...colunasDaFila(unicos, segmento, agora).map(({ status, titulo, pedidos: da }) => ({
+      status,
+      titulo,
+      total: da.length,
+    })),
+    {
+      status: "concluido",
+      titulo: "Concluídos hoje",
+      total: contar((pedido) => pedido.status === "concluido" && encerradoHoje(pedido, agora)),
+    },
+    {
+      status: "cancelado",
+      titulo: "Cancelados hoje",
+      total: contar((pedido) => pedido.status === "cancelado" && encerradoHoje(pedido, agora)),
+    },
+  ]
 }

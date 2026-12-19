@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
@@ -17,12 +18,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -47,17 +50,30 @@ beforeEach(async () => {
   useSegmentoAtual.setState({ segmento: "farmacia", hidratado: true })
 })
 
+async function filtrarPelaFolha(
+  usuario: ReturnType<typeof userEvent.setup>,
+  opcao: string,
+  resultado: RegExp,
+) {
+  await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+  await usuario.click(screen.getByRole("checkbox", { name: opcao }))
+  await usuario.click(screen.getByRole("button", { name: resultado }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+}
+
 const lotes = () => within(screen.getByRole("table", { name: "Lotes" }))
 
 describe("PaginaValidade", () => {
   test("resume vencidos, o que vence logo e o estoque baixo", async () => {
-    await abrir()
+    const usuario = await abrir()
     expect(screen.getByRole("heading", { level: 1, name: "Lotes e validade" })).toBeInTheDocument()
-    expect(screen.getByRole("radio", { name: "Todos 24" })).toBeChecked()
-    expect(screen.getByRole("radio", { name: "Vencidos 2" })).toBeInTheDocument()
-    expect(screen.getByRole("radio", { name: "Vencem em 30 dias 4" })).toBeInTheDocument()
-    expect(screen.getByRole("radio", { name: "Vencem em 90 dias 4" })).toBeInTheDocument()
-    expect(screen.getByRole("radio", { name: "Estoque baixo 5" })).toBeInTheDocument()
+    expect(screen.queryByRole("radiogroup", { name: "Situação do lote" })).not.toBeInTheDocument()
+    expect(lotes().getAllByRole("row").slice(1)).toHaveLength(24)
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    expect(screen.getByRole("checkbox", { name: "Vencidos, 2" })).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Vencem em 30 dias, 4" })).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Vencem em 90 dias, 4" })).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Estoque baixo, 5" })).toBeInTheDocument()
   })
 
   test("o mais perto de vencer vem primeiro, e a insulina avisa a geladeira", async () => {
@@ -78,9 +94,15 @@ describe("PaginaValidade", () => {
     expect(insulina.querySelector("[data-traco]")).toHaveAttribute("data-tom", "preparo")
   })
 
+  test("busca pelo produto ou pelo código do lote", async () => {
+    const usuario = await abrir()
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar lote" }), "DP25K09")
+    await waitFor(() => expect(lotes().getAllByRole("row")).toHaveLength(2))
+  })
+
   test("filtra pela situação", async () => {
     const usuario = await abrir()
-    await usuario.click(screen.getByRole("radio", { name: "Vencidos 2" }))
+    await filtrarPelaFolha(usuario, "Vencidos, 2", /^Ver 2 lotes$/)
     // Os lotes que saem do filtro desaparecem com um fade curto; depois sobram só os vencidos.
     await waitFor(() => expect(lotes().getAllByRole("row")).toHaveLength(3))
     const linhas = lotes().getAllByRole("row").slice(1)
@@ -88,6 +110,18 @@ describe("PaginaValidade", () => {
       "DP25K09",
       "CF25M01",
     ])
+  })
+})
+
+describe("PaginaValidade: filtro sem resultado", () => {
+  test("a busca que não acha lote avisa, e Limpar filtros traz a lista de volta", async () => {
+    const usuario = await abrir()
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar lote" }), "zzz")
+
+    expect(await screen.findByText("Nenhum lote com esses filtros")).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Limpar filtros" }))
+
+    expect(screen.getByRole("searchbox", { name: "Buscar lote" })).toHaveValue("")
   })
 })
 
@@ -107,7 +141,7 @@ describe("PaginaValidade: carregamento e lote", () => {
   test("separa todos os vencidos para descarte de uma vez e dá para desfazer", async () => {
     const usuario = await abrir()
     expect(screen.queryByRole("region", { name: "Ações em lote" })).not.toBeInTheDocument()
-    await usuario.click(screen.getByRole("radio", { name: "Vencidos 2" }))
+    await filtrarPelaFolha(usuario, "Vencidos, 2", /^Ver 2 lotes$/)
     await waitFor(() => expect(lotes().getAllByRole("row")).toHaveLength(3))
     await usuario.click(
       screen.getByRole("checkbox", { name: "Selecionar todos os lotes da lista" }),
@@ -144,7 +178,7 @@ describe("PaginaValidade: carregamento e lote", () => {
 
   test("o que foi separado continua separado ao voltar para a página", async () => {
     const usuario = await abrir()
-    await usuario.click(screen.getByRole("radio", { name: "Vencidos 2" }))
+    await filtrarPelaFolha(usuario, "Vencidos, 2", /^Ver 2 lotes$/)
     await waitFor(() => expect(lotes().getAllByRole("row")).toHaveLength(3))
     await usuario.click(
       screen.getByRole("checkbox", { name: "Selecionar todos os lotes da lista" }),
@@ -160,7 +194,7 @@ describe("PaginaValidade: carregamento e lote", () => {
 
   test("devolve ao distribuidor os que vencem em 30 dias", async () => {
     const usuario = await abrir()
-    await usuario.click(screen.getByRole("radio", { name: "Vencem em 30 dias 4" }))
+    await filtrarPelaFolha(usuario, "Vencem em 30 dias, 4", /^Ver 4 lotes$/)
     await waitFor(() => expect(lotes().getAllByRole("row")).toHaveLength(5))
     await usuario.click(
       screen.getByRole("checkbox", { name: "Selecionar todos os lotes da lista" }),

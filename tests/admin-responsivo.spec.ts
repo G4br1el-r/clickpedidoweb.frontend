@@ -1,6 +1,11 @@
 import { expect, type Page, test } from "@playwright/test"
 import { esperarAnimacoes, verificarSemRolagemHorizontal } from "./apoio"
-import { botoesCortados, controlesPequenos } from "./apoio-responsivo"
+import {
+  botoesCortados,
+  controlesPequenos,
+  exemplosCortados,
+  titulosCortadosNoCabecalho,
+} from "./apoio-responsivo"
 
 /** Sexta, 13/11/2026, 20:30: os pedidos de demonstração saem sempre iguais. */
 const AGORA = new Date("2026-11-13T20:30:00-03:00")
@@ -86,6 +91,16 @@ test.describe("painel: toda tela cabe e se toca em qualquer tamanho", () => {
       await abrir(page, tela)
       const cortados = await botoesCortados(page)
       expect(cortados).toEqual([])
+    })
+
+    test(`${tela.titulo}: o título do cabeçalho não sai cortado`, async ({ page }) => {
+      await abrir(page, tela)
+      expect(await titulosCortadosNoCabecalho(page)).toEqual([])
+    })
+
+    test(`${tela.titulo}: o texto de exemplo dos campos cabe inteiro`, async ({ page }) => {
+      await abrir(page, tela)
+      expect(await exemplosCortados(page)).toEqual([])
     })
 
     test(`${tela.titulo}: em tela de toque, todo controle tem 44 px para o dedo`, async ({

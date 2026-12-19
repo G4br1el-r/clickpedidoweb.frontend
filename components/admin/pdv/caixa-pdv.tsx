@@ -5,6 +5,7 @@ import { BanknoteIcon, CreditCardIcon, QrCodeIcon, Trash2Icon, XIcon } from "luc
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useState } from "react"
 import { NumericFormat } from "react-number-format"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +29,8 @@ import {
   type Desconto,
   type Escolhas,
   type ItemVenda,
+  pesoEmQuilos,
+  QUANTIDADE_MAXIMA_NA_LINHA,
   totaisDaVenda,
   troco,
 } from "@/lib/admin/regras/pdv"
@@ -54,11 +57,6 @@ const dinheiro = {
   decimalScale: 2,
 }
 
-/**
- * Linha da caixa: o que a tela mostra e as escolhas que vão para o servidor. Do cardápio,
- * o preço é só uma prévia (o servidor recalcula); o avulso (`produtoId: null`) leva o
- * preço digitado.
- */
 export type ItemCaixa = ItemVenda & { escolhas: Escolhas }
 
 export type EstadoCaixa = {
@@ -81,10 +79,8 @@ export const CAIXA_VAZIA: EstadoCaixa = {
   concluida: true,
 }
 
-/** O último toque: que linha mudou e o que dizer. `vez` faz o realce voltar a cada toque. */
 export type AvisoCaixa = { chave: string; texto: string; vez: number }
 
-/** A linha que um toque criou ou fez crescer (PDV e Garçom). */
 export function linhaQueMudou<T extends { chave: string; quantidade: number }>(
   antes: T[],
   depois: T[],
@@ -95,7 +91,6 @@ export function linhaQueMudou<T extends { chave: string; quantidade: number }>(
   })
 }
 
-/** Tecla de atalho, no mesmo desenho em todo o PDV. */
 export function Tecla({ children, className }: { children: string; className?: string }) {
   return (
     <kbd
@@ -109,10 +104,6 @@ export function Tecla({ children, className }: { children: string; className?: s
   )
 }
 
-/**
- * Quantidade da linha: enquanto digita, o campo pode ficar vazio; ao sair dele vazio
- * (ou com algo inválido), volta para 1.
- */
 function CampoQuantidade({
   quantidade,
   aoMudar,
@@ -131,7 +122,7 @@ function CampoQuantidade({
       type="number"
       aria-label="Quantidade"
       min={1}
-      max={999}
+      max={QUANTIDADE_MAXIMA_NA_LINHA}
       value={editando ? texto : quantidade}
       onFocus={() => {
         setTexto(String(quantidade))
@@ -140,7 +131,7 @@ function CampoQuantidade({
       onChange={(evento) => {
         setTexto(evento.target.value)
         const numero = valido(evento.target.value)
-        if (numero !== null) aoMudar(Math.min(Math.max(numero, 1), 999))
+        if (numero !== null) aoMudar(Math.min(Math.max(numero, 1), QUANTIDADE_MAXIMA_NA_LINHA))
       }}
       onBlur={() => {
         if (valido(texto) === null) aoMudar(1)
@@ -160,7 +151,6 @@ function Linha({ rotulo, children }: { rotulo: string; children: React.ReactNode
   )
 }
 
-/** Venda vazia: diz o que fazer e mostra os atalhos. */
 function VendaVazia() {
   return (
     <div className="flex flex-col items-center gap-1.5 rounded-xl border border-dashed border-border px-4 py-7 text-center">
@@ -180,7 +170,6 @@ function VendaVazia() {
   )
 }
 
-/** Caixa do PDV: itens, desconto, pagamento com troco e o botão de fechar a venda. */
 export function CaixaPdv({
   estado,
   mudar,
@@ -241,7 +230,6 @@ export function CaixaPdv({
         )}
       </div>
 
-      {/* O que o último toque fez, para quem usa leitor de tela. */}
       <p role="status" className="sr-only">
         {aviso?.texto}
       </p>
@@ -262,7 +250,6 @@ export function CaixaPdv({
                 transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
                 className="relative flex flex-col gap-2 py-3"
               >
-                {/* Realce do toque: a linha que acabou de mudar acende e apaga sozinha. */}
                 {aviso?.chave === item.chave && (
                   <motion.span
                     key={aviso.vez}
@@ -276,6 +263,11 @@ export function CaixaPdv({
                 <div className="flex items-start gap-2">
                   <div className="flex min-w-0 flex-1 flex-col">
                     <span className="text-sm font-medium">{item.nome}</span>
+                    {item.pesoGramas && (
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {pesoEmQuilos(item.pesoGramas)}
+                      </span>
+                    )}
                     {item.opcoes.map((opcao) => (
                       <span key={opcao} className="text-xs text-muted-foreground">
                         {opcao}
@@ -286,18 +278,20 @@ export function CaixaPdv({
                   <span className="pt-px text-sm font-semibold tabular-nums">
                     {emReais(item.precoUnitario * item.quantidade)}
                   </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="-mt-0.5 -mr-1 text-muted-foreground"
-                    aria-label={`Remover ${item.nome}`}
-                    onClick={() =>
-                      mudar({ itens: estado.itens.filter((outro) => outro.chave !== item.chave) })
-                    }
-                  >
-                    <XIcon />
-                  </Button>
+                  <Dica texto={`Remover ${item.nome}`}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="-mt-0.5 -mr-1 text-muted-foreground"
+                      aria-label={`Remover ${item.nome}`}
+                      onClick={() =>
+                        mudar({ itens: estado.itens.filter((outro) => outro.chave !== item.chave) })
+                      }
+                    >
+                      <XIcon />
+                    </Button>
+                  </Dica>
                 </div>
                 <div className="flex items-center gap-2">
                   <CampoQuantidade
@@ -306,7 +300,6 @@ export function CaixaPdv({
                   />
                   <span className="text-xs text-muted-foreground">×</span>
                   {item.produtoId ? (
-                    // Do cardápio: o preço é calculado (balcão, adicionais e grátis), não digitado.
                     <span className="flex flex-col leading-tight">
                       <span className="text-sm tabular-nums">{emReais(item.precoUnitario)}</span>
                       <span className="text-[11px] text-muted-foreground">Preço do cardápio</span>
@@ -406,7 +399,6 @@ export function CaixaPdv({
 
       <FieldSet className="gap-2">
         <FieldLegend variant="label">Pagamento</FieldLegend>
-        {/* Controle segmentado: a forma escolhida vira a etiqueta branca no trilho. */}
         <RadioGroup
           value={estado.pagamento ?? ""}
           onValueChange={(valor) => mudar({ pagamento: valor as Pagamento, recebido: undefined })}

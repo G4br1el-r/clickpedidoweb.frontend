@@ -41,7 +41,6 @@ import {
   SidebarMenuSub,
   SidebarMenuSubButton,
   SidebarMenuSubItem,
-  SidebarRail,
 } from "@/components/ui/sidebar"
 import { useAcesso, useSecoesPermitidas } from "@/lib/admin/acesso"
 import { temMaisAbaixo } from "@/lib/admin/borda-de-rolagem"
@@ -49,6 +48,7 @@ import { useConfig } from "@/lib/admin/config"
 import { GRUPOS, type GrupoSecoes, normalizar } from "@/lib/admin/secoes"
 import { buscarModulo } from "@/lib/admin/segmentos-painel"
 import { Cadeado, ComMotivoDeBloqueio } from "./acao-protegida"
+import { BlocoUsuario } from "./bloco-usuario"
 import { useBloqueioDeConfig } from "./bloqueio-de-config"
 import { liberarPro } from "./campos"
 import { MarcaLoja } from "./marca-loja"
@@ -329,12 +329,12 @@ export function BarraLateralAdmin() {
         data-borda={rodapeComBorda}
         className="border-t border-transparent transition-colors duration-150 data-[borda=true]:border-border/70"
       >
+        <BlocoUsuario />
         <p className="flex items-center gap-2 px-2 pb-1 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
           <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-(--tom-preparo)" />
           Protótipo · salvo neste navegador
         </p>
       </SidebarFooter>
-      <SidebarRail />
     </Sidebar>
   )
 }

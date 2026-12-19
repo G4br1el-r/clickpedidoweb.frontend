@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, test, vi } from "vitest"
-import { useProtecaoDeSaida } from "./protecao-de-saida"
+import { useFecharComConfirmacao, useProtecaoDeSaida } from "./protecao-de-saida"
 
 function Tela({
   sujo,
@@ -87,5 +87,65 @@ describe("useProtecaoDeSaida", () => {
 
     expect(aoNavegar).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+})
+
+function Formulario({ aoFechar }: { aoFechar: () => void }) {
+  const { tentarFechar, confirmacao } = useFecharComConfirmacao(aoFechar)
+  return (
+    <>
+      <button type="button" onClick={tentarFechar}>
+        Fechar
+      </button>
+      {confirmacao}
+    </>
+  )
+}
+
+function FormularioSujo({ aoFechar }: { aoFechar: () => void }) {
+  const { tentarFechar, marcarSujo, confirmacao } = useFecharComConfirmacao(aoFechar)
+  marcarSujo(true)
+  return (
+    <>
+      <button type="button" onClick={tentarFechar}>
+        Fechar
+      </button>
+      {confirmacao}
+    </>
+  )
+}
+
+describe("useFecharComConfirmacao", () => {
+  test("sem mudanças, fecha direto", async () => {
+    const aoFechar = vi.fn()
+    render(<Formulario aoFechar={aoFechar} />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Fechar" }))
+
+    expect(aoFechar).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  test("com mudanças, pergunta antes; Continuar editando mantém aberto", async () => {
+    const aoFechar = vi.fn()
+    render(<FormularioSujo aoFechar={aoFechar} />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Fechar" }))
+    const dialogo = screen.getByRole("alertdialog", { name: "Descartar as mudanças?" })
+    expect(dialogo).toHaveTextContent("Se fechar agora, essas mudanças se perdem.")
+
+    await userEvent.click(screen.getByRole("button", { name: "Continuar editando" }))
+    expect(aoFechar).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  test("com mudanças, Descartar fecha", async () => {
+    const aoFechar = vi.fn()
+    render(<FormularioSujo aoFechar={aoFechar} />)
+
+    await userEvent.click(screen.getByRole("button", { name: "Fechar" }))
+    await userEvent.click(screen.getByRole("button", { name: "Descartar" }))
+
+    expect(aoFechar).toHaveBeenCalledOnce()
   })
 })

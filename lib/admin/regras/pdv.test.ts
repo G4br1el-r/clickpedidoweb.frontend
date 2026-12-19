@@ -4,7 +4,9 @@ import {
   adicionarItem,
   bloqueioDaVenda,
   descontoPassaDoSubtotal,
+  digitarPeso,
   errosDasEscolhas,
+  pesoEmQuilos,
   precoComOpcoes,
   precoDeBalcao,
   resumoDasOpcoes,
@@ -221,5 +223,33 @@ describe("troco", () => {
   test("troco quando sobra, falta quando não chega", () => {
     expect(troco(45, 50)).toEqual({ troco: 5, falta: 0 })
     expect(troco(45, 40)).toEqual({ troco: 0, falta: 5 })
+  })
+})
+
+describe("digitarPeso", () => {
+  test("cada dígito entra pela direita, em gramas, como na balança", () => {
+    expect(digitarPeso(0, "6")).toBe(6)
+    expect(digitarPeso(6, "0")).toBe(60)
+    expect(digitarPeso(60, "0")).toBe(600)
+    expect(digitarPeso(600, "5")).toBe(6005)
+  })
+
+  test("apagar tira o último dígito e limpar zera", () => {
+    expect(digitarPeso(6005, "apagar")).toBe(600)
+    expect(digitarPeso(6, "apagar")).toBe(0)
+    expect(digitarPeso(6005, "limpar")).toBe(0)
+  })
+
+  test("não passa do peso máximo da balança", () => {
+    expect(digitarPeso(29_999, "9")).toBe(29_999)
+    expect(digitarPeso(3000, "0")).toBe(30_000)
+  })
+})
+
+describe("pesoEmQuilos", () => {
+  test("mostra sempre três casas, como o visor da balança", () => {
+    expect(pesoEmQuilos(0)).toBe("0,000 kg")
+    expect(pesoEmQuilos(600)).toBe("0,600 kg")
+    expect(pesoEmQuilos(12_345)).toBe("12,345 kg")
   })
 })

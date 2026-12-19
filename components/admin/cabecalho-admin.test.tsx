@@ -1,6 +1,8 @@
+import "fake-indexeddb/auto"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, test } from "vitest"
+import { beforeEach, describe, expect, test, vi } from "vitest"
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { usePaleta } from "@/lib/admin/paleta"
@@ -16,14 +18,38 @@ beforeEach(() => {
 
 const renderizar = () =>
   render(
-    <TooltipProvider>
-      <SidebarProvider>
-        <CabecalhoAdmin trilha={[{ titulo: "Cardápio", modulo: "cardapio" }]} />
-      </SidebarProvider>
-    </TooltipProvider>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TooltipProvider>
+        <SidebarProvider>
+          <CabecalhoAdmin trilha={[{ titulo: "Cardápio", modulo: "cardapio" }]} />
+        </SidebarProvider>
+      </TooltipProvider>
+    </QueryClientProvider>,
   )
 
 describe("CabecalhoAdmin", () => {
+  test("o botão da paleta aparece em toda tela e anuncia a tecla do sistema", () => {
+    vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel")
+    renderizar()
+    const botao = screen.getByRole("button", { name: "Abrir a paleta de comandos" })
+    expect(botao).not.toHaveClass("max-sm:hidden")
+    expect(botao).toHaveAttribute("aria-keyshortcuts", "Meta+K")
+  })
+
+  test("no celular, o tema fica só na paleta para sobrar espaço ao título", () => {
+    renderizar()
+    expect(screen.getByRole("button", { name: "Alternar tema claro e escuro" })).toHaveClass(
+      "max-sm:hidden",
+    )
+  })
+
+  test("tem o sino da central de avisos", async () => {
+    renderizar()
+    expect(await screen.findByRole("button", { name: /^Avisos/ })).toBeInTheDocument()
+  })
+
   test("a trilha usa o nome do módulo no segmento escolhido", () => {
     useSegmentoAtual.setState({ segmento: "farmacia", hidratado: true })
     renderizar()

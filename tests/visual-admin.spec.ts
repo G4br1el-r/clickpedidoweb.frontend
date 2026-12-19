@@ -1,10 +1,28 @@
-import { expect, test } from "@playwright/test"
+import { expect, type Page, test } from "@playwright/test"
 import { esperarAnimacoes } from "./apoio"
 
 /** Sexta, 13/11/2026, 20:30: os pedidos de demonstração saem sempre iguais. */
 const AGORA = new Date("2026-11-13T20:30:00-03:00")
+const LARGURA_DO_COMPUTADOR = 1920
+const ALTURA_PARA_A_SECAO_INTEIRA = 2400
 
 test.use({ timezoneId: "America/Sao_Paulo" })
+
+/**
+ * O painel rola só o miolo, então a página nunca passa da janela e o `fullPage` sozinho corta o
+ * que fica abaixo da dobra. A janela cresce até caber o miolo inteiro e volta depois da foto.
+ */
+async function fotoDoPainelInteiro(page: Page, nome: string) {
+  const janela = page.viewportSize()
+  if (!janela) throw new Error("Sem tamanho de janela para a foto do painel")
+  const altura = await page
+    .locator("[data-slot=sidebar-inset]")
+    .evaluate((miolo) => miolo.scrollHeight + window.innerHeight - miolo.clientHeight)
+  await page.setViewportSize({ width: janela.width, height: Math.max(janela.height, altura) })
+  await esperarAnimacoes(page)
+  await expect(page).toHaveScreenshot(nome, { fullPage: true })
+  await page.setViewportSize(janela)
+}
 
 /** Cada teste começa com o painel de fábrica. */
 test.beforeEach(async ({ page }) => {
@@ -13,6 +31,10 @@ test.beforeEach(async ({ page }) => {
     localStorage.removeItem("clickpedido-admin")
     localStorage.removeItem("clickpedido-admin-segmento")
     localStorage.removeItem("clickpedido-admin-metas")
+    localStorage.setItem(
+      "clickpedido-admin-exibicao-de-pedidos",
+      JSON.stringify({ state: { segundosDosProntos: 0 }, version: 1 }),
+    )
   })
 })
 
@@ -29,7 +51,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.getByRole("article").first()).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-farmacia-receitas-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-farmacia-receitas-${tema}.png`)
   })
 
   test(`painel farmácia: lotes e validade (${tema})`, async ({ page }) => {
@@ -44,7 +66,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.getByRole("table", { name: "Lotes" })).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-farmacia-validade-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-farmacia-validade-${tema}.png`)
   })
 
   test(`painel: visão geral (${tema})`, async ({ page }) => {
@@ -55,7 +77,7 @@ for (const tema of ["light", "dark"] as const) {
     // A foto esconde o cursor dos campos com um estilo; antes da hidratação, o React o vê como diferença.
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-visao-geral-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-visao-geral-${tema}.png`)
   })
 
   for (const aba of [
@@ -80,9 +102,7 @@ for (const tema of ["light", "dark"] as const) {
       await expect(page.getByRole("region", { name: bloco })).toBeVisible({ timeout: 15_000 })
       await page.waitForLoadState("networkidle")
       await esperarAnimacoes(page)
-      await expect(page).toHaveScreenshot(`painel-visao-geral-${aba}-${tema}.png`, {
-        fullPage: true,
-      })
+      await fotoDoPainelInteiro(page, `painel-visao-geral-${aba}-${tema}.png`)
     })
   }
 
@@ -104,9 +124,7 @@ for (const tema of ["light", "dark"] as const) {
       await expect(page.getByRole("region", { name: bloco })).toBeVisible({ timeout: 15_000 })
       await page.waitForLoadState("networkidle")
       await esperarAnimacoes(page)
-      await expect(page).toHaveScreenshot(`painel-visao-geral-${aba}-${tema}.png`, {
-        fullPage: true,
-      })
+      await fotoDoPainelInteiro(page, `painel-visao-geral-${aba}-${tema}.png`)
     })
   }
 
@@ -128,7 +146,40 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.getByRole("table")).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-pedidos-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-pedidos-${tema}.png`)
+  })
+
+  test(`painel: detalhes do pedido pago em andamento (${tema})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" })
+    await page.goto("/admin/pedidos?status=em-preparo")
+    await expect(page.getByRole("table")).toBeVisible({ timeout: 15_000 })
+    await page
+      .getByRole("button", { name: /^Abrir o pedido #/ })
+      .first()
+      .click()
+    const detalhes = page.getByRole("dialog")
+    await detalhes.getByRole("button", { name: "Marcar como pago" }).click()
+    await expect(detalhes.getByRole("button", { name: "Marcar como pago" })).toBeHidden()
+    await page.addStyleTag({ content: "[data-sonner-toaster] { display: none !important; }" })
+    await page.mouse.move(0, 0)
+    await expect(detalhes.getByRole("button", { name: "Cancelar pedido" })).toBeVisible()
+    await esperarAnimacoes(page)
+    await expect(detalhes).toHaveScreenshot(`painel-pedido-detalhes-${tema}.png`)
+  })
+
+  test(`painel: menu do lote de pedidos (${tema})`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" })
+    await page.goto("/admin/pedidos?status=em-preparo")
+    await expect(page.getByRole("table")).toBeVisible({ timeout: 15_000 })
+    await page
+      .getByRole("checkbox", { name: /^Selecionar o pedido #/ })
+      .first()
+      .click()
+    await page.getByRole("button", { name: "Mais ações do lote" }).click()
+    const menu = page.getByRole("menu")
+    await expect(menu.getByRole("menuitem", { name: "Baixar CSV da seleção" })).toBeVisible()
+    await esperarAnimacoes(page)
+    await expect(menu).toHaveScreenshot(`painel-pedidos-menu-do-lote-${tema}.png`)
   })
 
   test(`painel: fila (${tema})`, async ({ page }) => {
@@ -137,7 +188,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.locator("article").first()).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-fila-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-fila-${tema}.png`)
   })
 
   test(`painel: PDV (${tema})`, async ({ page }) => {
@@ -177,7 +228,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.locator("article").first()).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-cozinha-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-cozinha-${tema}.png`)
   })
 
   test(`painel: mesas e comanda (${tema})`, async ({ page }) => {
@@ -187,7 +238,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(ocupada.first()).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-mesas-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-mesas-${tema}.png`)
 
     await ocupada.first().click()
     await expect(page.getByRole("list", { name: "Itens da comanda" })).toBeVisible()
@@ -222,7 +273,7 @@ for (const tema of ["light", "dark"] as const) {
     })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-agenda-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-agenda-${tema}.png`)
 
     await page.getByRole("button", { name: "Novo agendamento" }).click()
     const janela = page.getByRole("dialog", { name: "Novo agendamento" })
@@ -240,13 +291,13 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.getByRole("row").nth(1)).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-motoboys-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-motoboys-${tema}.png`)
 
     await page.goto("/admin/bairros")
     await expect(page.getByRole("table", { name: "Bairros" })).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-bairros-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-bairros-${tema}.png`)
 
     await page.goto("/admin/loja")
     await expect(page.getByRole("textbox", { name: "Nome da loja" })).toBeVisible({
@@ -254,7 +305,7 @@ for (const tema of ["light", "dark"] as const) {
     })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-loja-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-loja-${tema}.png`)
   })
 
   test(`painel: estoque e contagem (${tema})`, async ({ page }) => {
@@ -263,7 +314,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.getByRole("table", { name: "Estoque" })).toBeVisible({ timeout: 15_000 })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-estoque-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-estoque-${tema}.png`)
 
     const primeira = page.getByRole("table", { name: "Estoque" }).getByRole("row").nth(1)
     // A régua fica acima da tabela: em tela baixa, a linha chega rolando a página para baixo.
@@ -312,6 +363,23 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page).toHaveScreenshot(`painel-combo-adega-${tema}.png`)
   })
 
+  test(`painel: linhas do cardápio (${tema})`, async ({ page }) => {
+    const largura = page.viewportSize()?.width ?? LARGURA_DO_COMPUTADOR
+    await page.setViewportSize({ width: largura, height: ALTURA_PARA_A_SECAO_INTEIRA })
+    await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" })
+    await page.goto("/admin/cardapio?categoria=cat-tradicionais")
+    const secao = page.getByRole("region", { name: /^Tradicionais/ })
+    const linhas = secao.getByRole("listitem")
+    await expect(linhas.first()).toBeVisible({ timeout: 15_000 })
+    await page.addStyleTag({ content: "[data-sonner-toaster]{display:none!important}" })
+    await linhas.nth(0).getByRole("switch").nth(1).click()
+    await linhas.nth(1).getByRole("switch").nth(0).click()
+    await expect(linhas.nth(0).getByRole("switch").nth(1)).not.toBeChecked()
+    await page.mouse.move(0, 0)
+    await esperarAnimacoes(page)
+    await expect(secao).toHaveScreenshot(`painel-cardapio-linhas-${tema}.png`)
+  })
+
   test(`painel: cardápio e formulário (${tema})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: tema, reducedMotion: "reduce" })
     await page.goto("/admin/cardapio?categoria=cat-tradicionais")
@@ -325,7 +393,7 @@ for (const tema of ["light", "dark"] as const) {
     })
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-cardapio-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-cardapio-${tema}.png`)
 
     await page.getByRole("button", { name: "Editar" }).first().click()
     const formulario = page.getByRole("dialog")
@@ -341,7 +409,7 @@ for (const tema of ["light", "dark"] as const) {
     await expect(page.getByRole("link", { name: /Identidade/ }).first()).toBeVisible()
     await page.waitForLoadState("networkidle")
     await esperarAnimacoes(page)
-    await expect(page).toHaveScreenshot(`painel-configuracoes-${tema}.png`, { fullPage: true })
+    await fotoDoPainelInteiro(page, `painel-configuracoes-${tema}.png`)
 
     await page.goto("/admin/configuracoes/identidade")
     await expect(page.getByRole("textbox", { name: "Nome da loja" })).toBeVisible({

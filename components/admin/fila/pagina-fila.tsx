@@ -1,9 +1,7 @@
 "use client"
 
-import NumberFlow from "@number-flow/react"
 import { startOfDay } from "date-fns"
-import { BellRingIcon, InboxIcon } from "lucide-react"
-import { AnimatePresence } from "motion/react"
+import { BellRingIcon, InboxIcon, TvIcon } from "lucide-react"
 import { useEffect, useEffectEvent, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -17,7 +15,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useAgora } from "@/hooks/use-agora"
 import { useLarguraDoElemento } from "@/hooks/use-largura-do-elemento"
 import type { Acao } from "@/lib/acesso/tipos"
@@ -32,16 +30,25 @@ import {
   useSimularPedido,
 } from "@/lib/admin/dados/consultas"
 import { useEscopoDoAdmin, useListaEmEscopo } from "@/lib/admin/dados/escopo"
-import type { Pedido, SomAlerta } from "@/lib/admin/dados/tipos"
+import type { Pedido, SomAlerta, StatusPedido } from "@/lib/admin/dados/tipos"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import {
   usePreferenciasCarregadas,
   usePreferenciasFila,
   useSomDoAparelho,
 } from "@/lib/admin/preferencias-fila"
 import { resumoDosAjustes } from "@/lib/admin/regras/ajustes-fila"
-import { type ColunaFila, colunasDaFila, novosPedidos, resumoDaFila } from "@/lib/admin/regras/fila"
+import {
+  colunasDaFila,
+  colunasVisiveisDaFila,
+  contagemPorStatus,
+  listaDaFila,
+  novosPedidos,
+  pedidosDeHoje,
+  resumoDaFila,
+} from "@/lib/admin/regras/fila"
 import { lojaAbertaAgora } from "@/lib/admin/regras/loja"
-import { rotuloStatus, tomDoStatus } from "@/lib/admin/regras/status"
+import { rotuloStatus } from "@/lib/admin/regras/status"
 import { temModulo } from "@/lib/admin/segmentos-painel"
 import { tocarAlerta } from "@/lib/admin/som"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
@@ -50,13 +57,16 @@ import { ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
 import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoCartoes } from "../esqueletos"
-import { FaixaRolavel } from "../faixa-rolavel"
+import { BarraDeExibicao } from "../exibicao/barra-de-exibicao"
+import { ExibicaoDePedidos } from "../exibicao/exibicao-de-pedidos"
+import { FaixaDeKpis } from "../faixa-de-kpis"
 import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { useImpressaoDePedidos } from "../impressao/impressao-de-pedidos"
 import { Interruptor } from "../interruptor"
+import { ListaDoDia } from "../lista-do-dia"
+import { ModoTelevisao } from "../modo-televisao"
 import { DetalhesPedido } from "../pedidos/detalhes-pedido"
 import { usePedidoAberto } from "../pedidos/estado-lista"
-import { Traco } from "../traco"
 import { AjustesDaFila } from "./ajustes-da-fila"
 import { CartaoFila } from "./cartao-fila"
 import { ChaveDaLoja } from "./chave-da-loja"
@@ -150,71 +160,9 @@ function useChegadas(pedidos: Pedido[] | undefined, aoChegar: (chegaram: Pedido[
   return novos
 }
 
-function Coluna({
-  coluna,
-  agora,
-  motoboys,
-  novos,
-  emAndamento,
-  aoAvancar,
-  aoAbrir,
-  aoImprimir,
-  comTitulo,
-}: {
-  coluna: ColunaFila
-  agora: Date
-  motoboys: ReturnType<typeof useMotoboys>["data"]
-  novos: ReadonlySet<string>
-  emAndamento: string | undefined
-  aoAvancar: (pedido: Pedido) => void
-  aoAbrir: (pedido: Pedido) => void
-  aoImprimir: (pedido: Pedido) => void
-  comTitulo: boolean
-}) {
-  return (
-    <section
-      aria-label={`${coluna.titulo}, ${coluna.pedidos.length}`}
-      // Coluna sem bandeja: os cartões ficam direto na folha, e um fio separa as colunas.
-      className="flex min-w-0 flex-col gap-2.5 lg:px-3 lg:first:pl-0 lg:last:pr-0"
-    >
-      {comTitulo && (
-        <h2 className="flex items-center gap-2 pb-1 text-sm font-semibold">
-          <Traco tom={tomDoStatus(coluna.status)} />
-          {coluna.titulo}
-          <span className="ml-auto text-[13px] font-medium text-muted-foreground tabular-nums">
-            <NumberFlow value={coluna.pedidos.length} />
-          </span>
-        </h2>
-      )}
-      {coluna.pedidos.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-3 py-8 text-center text-[13px] text-muted-foreground">
-          Nenhum pedido aqui.
-        </p>
-      ) : (
-        <AnimatePresence initial={false}>
-          {coluna.pedidos.map((pedido) => (
-            <CartaoFila
-              key={chaveDaLinha(pedido)}
-              pedido={pedido}
-              agora={agora}
-              motoboys={motoboys ?? []}
-              novo={novos.has(chaveDaLinha(pedido))}
-              ocupado={emAndamento === chaveDaLinha(pedido)}
-              aoAvancar={() => aoAvancar(pedido)}
-              aoAbrir={() => aoAbrir(pedido)}
-              aoImprimir={() => aoImprimir(pedido)}
-            />
-          ))}
-        </AnimatePresence>
-      )}
-    </section>
-  )
-}
-
 /**
  * Largura mínima de uma coluna do quadro. Abaixo disso o cartão não leva o botão principal e as
- * ações de impressão lado a lado: o quadro vira abas, que dão o cartão inteiro a cada coluna.
- * Conta a largura do conteúdo (com a barra lateral aberta, um tablet de 768 px sobra pouco), não a da janela.
+ * ações de impressão lado a lado: o quadro vira abas.
  */
 const LARGURA_MINIMA_DA_COLUNA = 170
 
@@ -234,6 +182,12 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
   const { data: concluidos = [] } = usePedidos(hoje ? { concluidosEm: hoje } : undefined, {
     ativo: Boolean(hoje),
   })
+  const { data: cancelados = [] } = usePedidos(hoje ? { status: ["cancelado"] } : undefined, {
+    ativo: Boolean(hoje),
+  })
+  const [vista, setVista] = useState<"andamento" | "hoje">("andamento")
+  const [statusEscolhido, setStatusEscolhido] = useState<StatusPedido | null>(null)
+  const [modoTv, setModoTv] = useState(false)
   const avancar = useAvancarPedido()
   const definirEntrega = useDefinirEntrega()
   const simularPedido = useSimularPedido()
@@ -288,9 +242,72 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
 
   const colunas = fila && agora ? colunasDaFila(fila, segmento, agora) : null
   const resumo = fila && agora ? resumoDaFila([...fila, ...concluidos], segmento, agora) : null
+  const todosDeHoje = fila && agora ? [...fila, ...concluidos, ...cancelados] : null
+  const kpis = todosDeHoje && agora ? contagemPorStatus(todosDeHoje, segmento, agora) : null
+  const listaDeHoje =
+    todosDeHoje && agora
+      ? pedidosDeHoje(todosDeHoje, agora).filter(
+          (pedido) => statusEscolhido === null || pedido.status === statusEscolhido,
+        )
+      : []
+  const escolherStatus = (status: StatusPedido) => {
+    setVista("hoje")
+    setStatusEscolhido((atual) => (atual === status ? null : status))
+  }
   const temEntrega = temModulo(segmento, "motoboys")
   const emAndamento =
     avancar.isPending && avancar.variables ? chaveDaLinha(avancar.variables) : undefined
+
+  const segundosDosProntos = useExibicaoDePedidos((estado) => estado.segundosDosProntos)
+  const modoDaTv = useExibicaoDePedidos((estado) => estado.modoDaTv)
+  const colunasVisiveis =
+    colunas && agora ? colunasVisiveisDaFila(colunas, agora, segundosDosProntos) : null
+  const lista = colunasVisiveis ? listaDaFila(colunasVisiveis) : []
+  const quadro = (naTv: boolean) =>
+    filaComFalha && !fila ? (
+      <FalhaAoCarregar titulo="Não deu para carregar a fila" aoTentar={recarregarFila} />
+    ) : !colunasVisiveis || !agora ? (
+      <EsqueletoCartoes quantidade={4} rotulo="Carregando a fila" />
+    ) : (
+      <ExibicaoDePedidos
+        colunas={colunasVisiveis.filter((coluna) => coluna.status !== "pronto")}
+        emFila
+        prontos={colunasVisiveis.find((coluna) => coluna.status === "pronto")?.pedidos}
+        pedidos={lista}
+        emColunas={
+          largura !== null && largura >= (colunasVisiveis.length - 1) * LARGURA_MINIMA_DA_COLUNA
+        }
+        vazioDaColuna={() => "Nenhum pedido aqui."}
+        agora={agora}
+        naTv={naTv}
+        aoAbrir={aoAbrir}
+        vazio={
+          <Empty className="border">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <InboxIcon />
+              </EmptyMedia>
+              <EmptyTitle>Nenhum pedido em andamento</EmptyTitle>
+              <EmptyDescription>Os pedidos novos aparecem aqui sozinhos.</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
+        renderCard={(pedido) => (
+          <CartaoFila
+            key={chaveDaLinha(pedido)}
+            segundosDosProntos={segundosDosProntos}
+            pedido={pedido}
+            agora={agora}
+            motoboys={motoboys ?? []}
+            novo={novos.has(chaveDaLinha(pedido))}
+            ocupado={emAndamento === chaveDaLinha(pedido)}
+            aoAvancar={() => aoAvancar(pedido)}
+            aoAbrir={() => aoAbrir(pedido)}
+            aoImprimir={() => impressao.imprimir(pedido)}
+          />
+        )}
+      />
+    )
 
   return (
     <div ref={raiz} className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
@@ -310,7 +327,32 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
                 .join(" · ")
             : "Carregando a fila…"
         }
+        acoes={
+          <Button type="button" variant="outline" size="sm" onClick={() => setModoTv(true)}>
+            <TvIcon data-icon="inline-start" />
+            Modo televisão
+          </Button>
+        }
       />
+
+      {kpis && <FaixaDeKpis itens={kpis} escolhido={statusEscolhido} aoEscolher={escolherStatus} />}
+
+      <ToggleGroup
+        type="single"
+        variant="segmento"
+        size="sm"
+        aria-label="Mostrar"
+        value={vista}
+        onValueChange={(valor) => {
+          if (!valor) return
+          setVista(valor as "andamento" | "hoje")
+          if (valor === "andamento") setStatusEscolhido(null)
+        }}
+        className="self-start"
+      >
+        <ToggleGroupItem value="andamento">Em andamento</ToggleGroupItem>
+        <ToggleGroupItem value="hoje">Todos de hoje</ToggleGroupItem>
+      </ToggleGroup>
 
       <AjustesDaFila
         resumo={resumoDosAjustes({
@@ -394,71 +436,22 @@ export function PaginaFila({ intervaloSimulacao = 60_000 }: { intervaloSimulacao
         )}
       </AjustesDaFila>
 
-      {filaComFalha && !fila ? (
-        <FalhaAoCarregar titulo="Não deu para carregar a fila" aoTentar={recarregarFila} />
-      ) : !colunas || !agora ? (
-        <EsqueletoCartoes quantidade={4} rotulo="Carregando a fila" />
-      ) : colunas.every((coluna) => coluna.pedidos.length === 0) ? (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <InboxIcon />
-            </EmptyMedia>
-            <EmptyTitle>Nenhum pedido em andamento</EmptyTitle>
-            <EmptyDescription>Os pedidos novos aparecem aqui sozinhos.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : largura !== null && largura >= colunas.length * LARGURA_MINIMA_DA_COLUNA ? (
-        <div
-          className="grid items-stretch divide-x divide-border/70"
-          style={{ gridTemplateColumns: `repeat(${colunas.length}, minmax(0, 1fr))` }}
+      {modoTv ? (
+        <ModoTelevisao
+          titulo="Fila de pedidos"
+          aoSair={() => setModoTv(false)}
+          semRolagem={modoDaTv !== "rolar"}
         >
-          {colunas.map((coluna) => (
-            <Coluna
-              key={coluna.id}
-              coluna={coluna}
-              agora={agora}
-              motoboys={motoboys}
-              novos={novos}
-              emAndamento={emAndamento}
-              aoAvancar={aoAvancar}
-              aoAbrir={aoAbrir}
-              aoImprimir={impressao.imprimir}
-              comTitulo
-            />
-          ))}
-        </div>
+          <BarraDeExibicao naTv />
+          {quadro(true)}
+        </ModoTelevisao>
+      ) : vista === "hoje" ? (
+        <ListaDoDia pedidos={listaDeHoje} aoAbrir={aoAbrir} />
       ) : (
-        <Tabs defaultValue={colunas[0].id}>
-          <FaixaRolavel>
-            <TabsList className="w-max min-w-full justify-start">
-              {colunas.map((coluna) => (
-                <TabsTrigger key={coluna.id} value={coluna.id} className="gap-1.5">
-                  <Traco tom={tomDoStatus(coluna.status)} className="h-3" />
-                  {coluna.titulo}
-                  <span className="text-xs tabular-nums text-muted-foreground">
-                    {coluna.pedidos.length}
-                  </span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </FaixaRolavel>
-          {colunas.map((coluna) => (
-            <TabsContent key={coluna.id} value={coluna.id}>
-              <Coluna
-                coluna={coluna}
-                agora={agora}
-                motoboys={motoboys}
-                novos={novos}
-                emAndamento={emAndamento}
-                aoAvancar={aoAvancar}
-                aoAbrir={aoAbrir}
-                aoImprimir={impressao.imprimir}
-                comTitulo={false}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
+        <>
+          <BarraDeExibicao naTv={false} />
+          {quadro(false)}
+        </>
       )}
 
       <DetalhesPedido />

@@ -1,6 +1,16 @@
 import { describe, expect, test } from "vitest"
 import type { Pedido, StatusPedido, TipoPedido } from "../dados/tipos"
-import { colunasDaFila, novosPedidos, resumoDaFila, textoCobranca, urgencia } from "./fila"
+import {
+  colunasDaFila,
+  colunasVisiveisDaFila,
+  contagemPorStatus,
+  listaDaFila,
+  novosPedidos,
+  pedidosDeHoje,
+  resumoDaFila,
+  textoCobranca,
+  urgencia,
+} from "./fila"
 import { AGORA_DE_TESTE as AGORA, PEDIDOS_DE_TESTE } from "./pedidos-de-teste"
 
 const base = PEDIDOS_DE_TESTE[2]
@@ -70,6 +80,36 @@ describe("colunasDaFila", () => {
   })
 })
 
+describe("colunasVisiveisDaFila e listaDaFila", () => {
+  const prontoHa = (segundos: number) => ({
+    ...pedido(13, "pronto", 35, "mesa"),
+    atualizadoEm: new Date(AGORA.getTime() - segundos * 1000).toISOString(),
+  })
+  const fila = (...extras: Pedido[]) => [...FILA.filter((p) => p.id !== 13), ...extras]
+  const colunas = (pronto: Pedido) => colunasDaFila(fila(pronto), "pizzaria", AGORA)
+
+  test("o pronto sai da coluna quando passa o tempo escolhido", () => {
+    const ids = (segundos: number) =>
+      colunasVisiveisDaFila(colunas(prontoHa(100)), AGORA, segundos)[2].pedidos.map((p) => p.id)
+
+    expect(ids(90)).toEqual([])
+    expect(ids(120)).toEqual([13])
+    expect(ids(0)).toEqual([13])
+  })
+
+  test("as outras colunas não mudam", () => {
+    const visiveis = colunasVisiveisDaFila(colunas(prontoHa(100)), AGORA, 90)
+
+    expect(visiveis.map((coluna) => coluna.pedidos.length)).toEqual([2, 1, 0, 1])
+  })
+
+  test("a lista única vem do mais antigo ao mais novo", () => {
+    const lista = listaDaFila(colunasVisiveisDaFila(colunas(prontoHa(10)), AGORA, 90))
+
+    expect(lista.map((item) => item.id)).toEqual([14, 13, 12, 11, 10])
+  })
+})
+
 describe("urgencia", () => {
   test("âmbar a partir de 25 minutos e vermelho a partir de 40", () => {
     expect(urgencia(pedido(1, "recebido", 24), AGORA)).toBe("normal")
@@ -135,5 +175,54 @@ describe("resumoDaFila", () => {
       concluidosHoje: 1,
       aguardandoPagamento: 1,
     })
+  })
+})
+
+describe("contagemPorStatus", () => {
+  const todos = [...FILA, pedido(17, "cancelado", 30), pedido(18, "cancelado", 60 * 30)]
+
+  test("conta todos os status: o que anda na fila e o que se encerrou hoje", () => {
+    const contagem = contagemPorStatus(todos, "pizzaria", AGORA).map(
+      ({ titulo, total }) => [titulo, total] as const,
+    )
+
+    expect(contagem).toEqual([
+      ["Aguardando pagamento", 1],
+      ["Novos", 2],
+      ["Em preparo", 1],
+      ["Prontos", 1],
+      ["A caminho", 1],
+      ["Concluídos hoje", 1],
+      ["Cancelados hoje", 1],
+    ])
+  })
+
+  test("sem entrega no segmento, não tem 'A caminho'", () => {
+    const titulos = contagemPorStatus([], "salao", AGORA).map(({ titulo }) => titulo)
+
+    expect(titulos).toEqual([
+      "Aguardando pagamento",
+      "Agendados",
+      "Em atendimento",
+      "Concluídos hoje",
+      "Cancelados hoje",
+    ])
+  })
+
+  test("o mesmo pedido que aparece em duas leituras conta uma vez", () => {
+    const duplicado = [...FILA, ...FILA]
+
+    expect(
+      contagemPorStatus(duplicado, "pizzaria", AGORA).find((item) => item.titulo === "Novos"),
+    ).toMatchObject({ total: 2 })
+  })
+})
+
+describe("pedidosDeHoje", () => {
+  test("junta o que anda na fila com o que se encerrou hoje, do mais novo ao mais antigo, sem repetir", () => {
+    const ontem = pedido(19, "concluido", 60 * 30)
+    const lista = pedidosDeHoje([...FILA, ...FILA, ontem], AGORA)
+
+    expect(lista.map(({ id }) => id)).toEqual([16, 10, 11, 12, 13, 14, 15])
   })
 })

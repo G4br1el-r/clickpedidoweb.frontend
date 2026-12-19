@@ -5,8 +5,8 @@ import { MotionConfig } from "motion/react"
 import { usePathname } from "next/navigation"
 import { ThemeProvider } from "next-themes"
 import { type ReactNode, useEffect, useState } from "react"
+import { ProvedorDeDicas } from "@/components/dica"
 import { Toaster } from "@/components/ui/sonner"
-import { TooltipProvider } from "@/components/ui/tooltip"
 import { useFilialCarregada } from "@/lib/filial-da-vitrine"
 import { useLojaAtual } from "@/lib/loja-atual"
 import { useSacola } from "@/lib/sacola"
@@ -39,11 +39,11 @@ export function Provedores({ children }: { children: ReactNode }) {
     >
       <QueryClientProvider client={queryClient}>
         <MotionConfig reducedMotion="user">
-          <TooltipProvider delayDuration={300}>
+          <ProvedorDeDicas>
             <TemaDaLoja />
             {children}
             {!noPainel && <Toaster />}
-          </TooltipProvider>
+          </ProvedorDeDicas>
         </MotionConfig>
       </QueryClientProvider>
     </ThemeProvider>

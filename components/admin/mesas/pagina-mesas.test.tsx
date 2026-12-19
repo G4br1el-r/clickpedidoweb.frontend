@@ -90,6 +90,26 @@ afterEach(() => {
 })
 
 describe("PaginaMesas", () => {
+  test("se a carga das mesas falha, mostra o erro e Tentar de novo traz a grade", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    await api().mesas.criar({ numero: 61 })
+    vi.spyOn(api().mesas, "listar").mockRejectedValueOnce(new Error("sem rede"))
+    render(
+      <Provedores>
+        <PaginaMesas />
+      </Provedores>,
+    )
+
+    const alerta = await screen.findByRole("alert", {}, { timeout: 8000 })
+    expect(alerta).toHaveTextContent("Não deu para carregar as mesas")
+    expect(screen.queryByRole("status", { name: /Carregando/ })).not.toBeInTheDocument()
+
+    await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
+    expect(await cartao(61)).toHaveTextContent("Livre")
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
   test("a grade mostra a mesa ocupada com cliente, tempo, garçom e total", async () => {
     await mesaOcupada()
     await abrir()

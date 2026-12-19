@@ -87,15 +87,17 @@ export function AmpliarFoto({ src, nome, descricao, children, className }: Ampli
             className="h-auto max-h-[76dvh] w-full object-cover"
           />
           <DialogClose asChild>
-            <Button
-              type="button"
-              variant="secondary"
-              size="toque"
-              aria-label="Fechar foto"
-              className="absolute top-3 right-3 rounded-full bg-background/90"
-            >
-              <XIcon />
-            </Button>
+            <Dica texto="Fechar foto">
+              <Button
+                type="button"
+                variant="secondary"
+                size="toque"
+                aria-label="Fechar foto"
+                className="absolute top-3 right-3 rounded-full bg-background/90"
+              >
+                <XIcon />
+              </Button>
+            </Dica>
           </DialogClose>
         </div>
         <div className="px-1 text-white">

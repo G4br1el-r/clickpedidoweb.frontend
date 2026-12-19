@@ -1,6 +1,7 @@
 import { act, render, screen } from "@testing-library/react"
 import { toast } from "sonner"
 import { beforeEach, describe, expect, test } from "vitest"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 import { useSacola } from "@/lib/sacola"
 import { PainelToaster } from "./painel-toaster"
 
@@ -21,6 +22,7 @@ function lista() {
 beforeEach(() => {
   toast.dismiss()
   useSacola.setState({ ...useSacola.getInitialState(), hidratada: true }, true)
+  useRodapeReservado.setState(useRodapeReservado.getInitialState(), true)
 })
 
 describe("PainelToaster", () => {
@@ -40,6 +42,16 @@ describe("PainelToaster", () => {
     await screen.findByText("Com itens")
 
     expect(lista()?.style.getPropertyValue("--offset-bottom")).toBe("16px")
+  })
+
+  test("com uma barra de lote no rodapé, o aviso sobe para não cobrir a barra", async () => {
+    act(() => useRodapeReservado.setState({ reservas: 1 }))
+    render(<PainelToaster />)
+    act(() => void toast("Por cima"))
+    await screen.findByText("Por cima")
+
+    expect(lista()?.style.getPropertyValue("--offset-bottom")).toBe("112px")
+    expect(lista()?.style.getPropertyValue("--mobile-offset-bottom")).toBe("152px")
   })
 
   test("o botão de ação tem os cantos do painel e área de toque de 44 px", async () => {

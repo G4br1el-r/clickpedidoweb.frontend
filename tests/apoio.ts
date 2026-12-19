@@ -52,14 +52,20 @@ export async function esperarParado(alvo: Locator) {
 
 export async function esperarAnimacoes(page: Page) {
   await page.waitForFunction(
-    () =>
-      document
-        .getAnimations()
-        .every(
-          (animacao) =>
-            animacao.playState !== "running" ||
-            animacao.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
-        ),
+    () => {
+      const agora = Number(document.timeline.currentTime)
+      const animacoes = document.getAnimations()
+      for (const animacao of animacoes) {
+        if (animacao.playState === "running" && Number(animacao.startTime) > agora) {
+          animacao.startTime = agora
+        }
+      }
+      return animacoes.every(
+        (animacao) =>
+          animacao.playState !== "running" ||
+          animacao.effect?.getTiming().iterations === Number.POSITIVE_INFINITY,
+      )
+    },
     undefined,
     { timeout: 5000 },
   )
@@ -178,8 +184,6 @@ export async function abrirCheckout(page: Page) {
 }
 
 export async function abrirSacola(page: Page): Promise<Locator> {
-  const coluna = page.getByTestId("coluna-sacola")
-  if (await coluna.isVisible()) return coluna.getByTestId("painel-coluna-sacola")
   const barra = page.getByTestId("barra-sacola")
   const fixo = page.getByTestId("icone-sacola-fixo")
   const gatilho = (await barra.isVisible())

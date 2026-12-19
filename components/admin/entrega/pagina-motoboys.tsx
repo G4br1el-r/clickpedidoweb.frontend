@@ -3,9 +3,11 @@
 import { useIsMutating } from "@tanstack/react-query"
 import { BikeIcon, MessageCircleIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useMemo, useState } from "react"
 import { PatternFormat } from "react-number-format"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -53,6 +55,17 @@ import {
 } from "@/lib/admin/dados/consultas-entrega"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Motoboy } from "@/lib/admin/dados/tipos"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
+import {
+  AGORA_DO_MOTOBOY,
+  type AgoraMotoboy,
+  camposDosFiltrosDeMotoboys,
+  filtrarMotoboys,
+  motoboysEmRota,
+  SITUACOES_DO_MOTOBOY,
+  type SituacaoMotoboy,
+  VISOES_PRONTAS_DE_MOTOBOYS,
+} from "@/lib/admin/regras/filtro-motoboys"
 import { entregasDoDia } from "@/lib/admin/regras/loja"
 import { formatarTelefone, linkWhatsApp } from "@/lib/admin/regras/mensagens"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
@@ -69,6 +82,10 @@ import {
   SeletorDeFilialDoCadastro,
   useFilialDoCadastro,
 } from "../filial-do-cadastro"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
+import { VazioDoFiltro } from "../filtros/vazio-do-filtro"
 import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
@@ -167,18 +184,20 @@ function Excluir({ motoboy, aoExcluir }: { motoboy: Motoboy; aoExcluir: () => vo
   return (
     <AlertDialog>
       <ComMotivoDeBloqueio motivo={motivo}>
-        <AlertDialogTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className={ALVO_DE_TOQUE}
-            aria-label={`Excluir ${motoboy.nome}`}
-            disabled={bloqueado}
-          >
-            {bloqueado ? <Cadeado /> : <Trash2Icon />}
-          </Button>
-        </AlertDialogTrigger>
+        <Dica texto={`Excluir ${motoboy.nome}`}>
+          <AlertDialogTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className={ALVO_DE_TOQUE}
+              aria-label={`Excluir ${motoboy.nome}`}
+              disabled={bloqueado}
+            >
+              {bloqueado ? <Cadeado /> : <Trash2Icon />}
+            </Button>
+          </AlertDialogTrigger>
+        </Dica>
       </ComMotivoDeBloqueio>
       <AlertDialogContent>
         <AlertDialogHeader>
@@ -286,23 +305,31 @@ function LinhaDoMotoboy({
             </a>
           </Button>
           <ComMotivoDeBloqueio motivo={edicao.motivo}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className={ALVO_DE_TOQUE}
-              aria-label={`Editar ${motoboy.nome}`}
-              disabled={edicao.bloqueado}
-              onClick={aoEditar}
-            >
-              {edicao.bloqueado ? <Cadeado /> : <PencilIcon />}
-            </Button>
+            <Dica texto={`Editar ${motoboy.nome}`}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className={ALVO_DE_TOQUE}
+                aria-label={`Editar ${motoboy.nome}`}
+                disabled={edicao.bloqueado}
+                onClick={aoEditar}
+              >
+                {edicao.bloqueado ? <Cadeado /> : <PencilIcon />}
+              </Button>
+            </Dica>
           </ComMotivoDeBloqueio>
           <Excluir motoboy={motoboy} aoExcluir={excluirComDesfazer} />
         </div>
       </TableCell>
     </LinhaAnimada>
   )
+}
+
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  situacao: parseAsArrayOf(parseAsStringLiteral(SITUACOES_DO_MOTOBOY)).withDefault([]),
+  agora: parseAsArrayOf(parseAsStringLiteral(AGORA_DO_MOTOBOY)).withDefault([]),
 }
 
 /** Motoboys da loja: quem está ativo, quantas entregas fez hoje e o atalho do WhatsApp. */
@@ -331,6 +358,26 @@ export function PaginaMotoboys() {
     [filiais, deHoje, agora],
   )
   const ativos = motoboys?.filter((motoboy) => motoboy.ativo).length ?? 0
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
+  const emRota = useMemo(() => motoboysEmRota(deHoje), [deHoje])
+  const filtrosDaLista = useMemo(
+    () => ({ busca: filtros.busca, situacoes: filtros.situacao, agora: filtros.agora }),
+    [filtros.busca, filtros.situacao, filtros.agora],
+  )
+  const visiveis = useMemo(
+    () => filtrarMotoboys(motoboys ?? [], emRota, filtrosDaLista),
+    [motoboys, emRota, filtrosDaLista],
+  )
+  const campos = useMemo(
+    () => camposDosFiltrosDeMotoboys(motoboys ?? [], emRota, filtrosDaLista),
+    [motoboys, emRota, filtrosDaLista],
+  )
+  const valores: ValoresDosFiltros = { situacao: filtros.situacao, agora: filtros.agora }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      situacao: novos.situacao?.length ? (novos.situacao as SituacaoMotoboy[]) : null,
+      agora: novos.agora?.length ? (novos.agora as AgoraMotoboy[]) : null,
+    })
 
   return (
     <div className="flex w-full max-w-4xl flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
@@ -375,7 +422,28 @@ export function PaginaMotoboys() {
           </EmptyContent>
         </Empty>
       ) : (
-        <BlocoEntrando className="flex flex-col">
+        <BlocoEntrando className="flex flex-col gap-3">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <BuscaDaLista
+                rotulo="Buscar motoboy"
+                placeholder="Nome ou telefone"
+                valor={filtros.busca}
+                aoMudar={(busca) => setFiltros({ busca: busca || null })}
+                className="flex-1 sm:w-72 sm:flex-none"
+              />
+              <FiltrosDaLista
+                tela="motoboys"
+                campos={campos}
+                valores={valores}
+                aoMudar={mudarFiltros}
+                resultados={visiveis.length}
+                rotuloResultados={(quantos) => plural(quantos, "motoboy", "motoboys")}
+                visoesProntas={VISOES_PRONTAS_DE_MOTOBOYS}
+              />
+            </div>
+            <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
+          </div>
           <BarraAtualizando
             ativa={isFetching || mutando}
             rotulo="Atualizando os motoboys"
@@ -397,7 +465,7 @@ export function PaginaMotoboys() {
             </TableHeader>
             <TableBody>
               <AnimatePresence initial={false}>
-                {motoboys.map((motoboy) => (
+                {visiveis.map((motoboy) => (
                   <LinhaDoMotoboy
                     key={chaveDaLinha(motoboy)}
                     motoboy={motoboy}
@@ -412,6 +480,13 @@ export function PaginaMotoboys() {
               </AnimatePresence>
             </TableBody>
           </Table>
+          {visiveis.length === 0 && (
+            <VazioDoFiltro
+              titulo="Nenhum motoboy com esses filtros"
+              descricao="A busca olha o nome e o telefone. Mude a busca ou os filtros."
+              aoLimpar={() => setFiltros(null)}
+            />
+          )}
         </BlocoEntrando>
       )}
 

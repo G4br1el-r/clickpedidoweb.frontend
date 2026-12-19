@@ -8,8 +8,10 @@ import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import { usePreferenciasFila } from "@/lib/admin/preferencias-fila"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
+import { colunaDoQuadro } from "../exibicao/coluna-de-teste"
 import { PaginaFila } from "./pagina-fila"
 
 // Impressora: a fronteira com o navegador. O teste confere quantas vezes o cupom foi mandado.
@@ -44,10 +46,11 @@ function renderizar(intervaloSimulacao = 60_000) {
   )
 }
 
-const coluna = async (nome: string) =>
-  within(await screen.findByRole("region", { name: new RegExp(`^${nome}`) }, { timeout: 8000 }))
+const coluna = (nome: string) => colunaDoQuadro(nome)
 
 beforeEach(async () => {
+  localStorage.clear()
+  useExibicaoDePedidos.setState(useExibicaoDePedidos.getInitialState(), true)
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(2026, 10, 13, 20, 30))
   await clear()
@@ -79,9 +82,12 @@ describe("PaginaFila", () => {
     const cartoes = novos.getAllByRole("article")
     expect(cartoes.length).toBeGreaterThan(0)
     expect(screen.getByRole("region", { name: `Novos, ${cartoes.length}` })).toBeInTheDocument()
-    for (const nome of ["Em preparo", "Prontos", "A caminho"]) {
+    for (const nome of ["Em preparo", "A caminho"]) {
       expect(await coluna(nome)).toBeTruthy()
     }
+    expect(screen.queryByRole("region", { name: /^Prontos/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Ver prontos/ })).toBeInTheDocument()
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument()
   })
 
   test("com pouca largura de conteúdo (tablet com a lateral aberta), vira abas em vez de colunas espremidas", async () => {
@@ -90,7 +96,29 @@ describe("PaginaFila", () => {
     } as DOMRect)
     renderizar()
     expect(await screen.findByRole("tab", { name: /Novos/ })).toBeInTheDocument()
-    expect(screen.getAllByRole("tab")).toHaveLength(4)
+    expect(screen.getAllByRole("tab")).toHaveLength(3)
+  })
+
+  test("no celular, as colunas viram abas com a contagem", async () => {
+    renderizar()
+    const aba = await screen.findByRole("tab", { name: /Novos/ }, { timeout: 8000 })
+    expect(aba).toHaveAttribute("aria-selected", "true")
+    expect(screen.getByRole("tab", { name: /Em preparo/ })).toBeInTheDocument()
+  })
+
+  test("a tabela mostra os mesmos pedidos em linhas e abre o pedido ao clicar", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    renderizar()
+    await coluna("Novos")
+    const cartoes = screen.getAllByRole("article").length
+
+    await usuario.click(screen.getByRole("radio", { name: "Tabela" }))
+
+    const tabela = screen.getByRole("table", { name: "Pedidos" })
+    expect(within(tabela).getAllByRole("row")).toHaveLength(cartoes + 1)
+    await usuario.click(within(tabela).getAllByRole("button", { name: /^Abrir pedido #/ })[0])
+    expect(await screen.findByRole("dialog", {}, { timeout: 8000 })).toBeInTheDocument()
   })
 
   test("avançar leva o cartão para a próxima coluna", async () => {
@@ -105,13 +133,6 @@ describe("PaginaFila", () => {
     expect(
       await (await coluna("Em preparo")).findByRole("heading", { name: numero }),
     ).toBeInTheDocument()
-  })
-
-  test("no celular, as colunas viram abas com a contagem", async () => {
-    renderizar()
-    const aba = await screen.findByRole("tab", { name: /Novos/ }, { timeout: 8000 })
-    expect(aba).toHaveAttribute("aria-selected", "true")
-    expect(screen.getByRole("tab", { name: /Em preparo/ })).toBeInTheDocument()
   })
 
   test("pedido novo chega com destaque e toca o alerta", async () => {
@@ -343,5 +364,56 @@ describe("PaginaFila no açougue", () => {
         /^Retirar (dom|seg|ter|qua|qui|sex|sáb)\., \d{2}\/\d{2}$/,
       ),
     ).toBeInTheDocument()
+  })
+
+  test("no topo, um número para cada status, batendo com as colunas", async () => {
+    telaGrande()
+    renderizar()
+    const novos = await coluna("Novos")
+    const total = novos.getAllByRole("article").length
+
+    const faixa = within(await screen.findByRole("region", { name: "Resumo por status" }))
+    expect(faixa.getByRole("button", { name: `Novos ${total}` })).toBeInTheDocument()
+    for (const titulo of ["Aguardando pagamento", "Concluídos hoje", "Cancelados hoje"]) {
+      expect(
+        faixa.getByRole("button", { name: new RegExp(`^${titulo} \\d+$`) }),
+      ).toBeInTheDocument()
+    }
+  })
+
+  test("'Todos de hoje' lista tudo, até o que já foi concluído, e abre o pedido ao clicar", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    renderizar()
+    await coluna("Novos")
+
+    await usuario.click(screen.getByRole("radio", { name: "Todos de hoje" }))
+
+    const lista = await screen.findByRole("list", { name: "Pedidos de hoje" }, { timeout: 8000 })
+    const linhas = within(lista).getAllByRole("listitem")
+    expect(linhas.length).toBeGreaterThan(0)
+    expect(lista).toHaveTextContent(/Concluído|Entregue|Retirado/)
+
+    await usuario.click(within(linhas[0]).getByRole("button", { name: /^Abrir pedido #/ }))
+    expect(await screen.findByRole("dialog", {}, { timeout: 8000 })).toBeInTheDocument()
+  })
+
+  test("modo televisão: sem os números, só os pedidos paginados, com saída pelo botão", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    renderizar()
+    await coluna("Novos")
+
+    await usuario.click(screen.getByRole("button", { name: "Modo televisão" }))
+
+    const tela = within(screen.getByRole("region", { name: "Modo televisão" }))
+    expect(tela.queryByRole("region", { name: "Resumo por status" })).not.toBeInTheDocument()
+    expect(tela.queryByRole("region", { name: /^Novos, \d+$/ })).not.toBeInTheDocument()
+    expect(tela.getAllByRole("article").length).toBeGreaterThan(0)
+    expect(tela.getByRole("radio", { name: "Paginar" })).toBeChecked()
+    expect(tela.queryByRole("switch", { name: "Alerta sonoro" })).not.toBeInTheDocument()
+
+    await usuario.click(tela.getByRole("button", { name: "Sair do modo televisão" }))
+    expect(screen.queryByRole("region", { name: "Modo televisão" })).not.toBeInTheDocument()
   })
 })

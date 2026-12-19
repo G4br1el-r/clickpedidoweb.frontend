@@ -20,6 +20,7 @@ import { zodResolver } from "@hookform/resolvers/zod"
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  CopyIcon,
   CopyPlusIcon,
   GripVerticalIcon,
   ImageUpIcon,
@@ -40,6 +41,7 @@ import {
 } from "react-hook-form"
 import { NumericFormat } from "react-number-format"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -91,6 +93,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import {
   useCategorias,
+  useCopiarProduto,
   useProdutos,
   useReplicarOpcoes,
   useSalvarProduto,
@@ -100,11 +103,18 @@ import type { Produto } from "@/lib/admin/dados/tipos"
 import { prepararFoto } from "@/lib/admin/imagem"
 import { opcaoDoProduto } from "@/lib/admin/regras/cardapio"
 import { camposDoProduto, esquemaProduto } from "@/lib/admin/regras/esquema-produto"
+import { ordemNoFimDaCategoria } from "@/lib/admin/regras/lote-cardapio"
 import { temRecurso } from "@/lib/admin/segmentos-painel"
+import type { FilialId } from "@/lib/filiais/tipos"
 import { useBloqueio } from "../acao-protegida"
 import { SeletorDeFilialDoCadastro, useFilialDoCadastro } from "../filial-do-cadastro"
 import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
+import {
+  type ProtecaoDoFormulario,
+  useAvisarSujo,
+  useFecharComConfirmacao,
+} from "../protecao-de-saida"
 import { Traco } from "../traco"
 import { EsqueletoFormularioProduto } from "./esqueletos-cardapio"
 import { useProdutoAberto } from "./pagina-cardapio"
@@ -391,48 +401,56 @@ function GrupoDeOpcoes({
       className="flex flex-col gap-3 rounded-xl bg-foreground/[0.03] p-3"
     >
       <div className="flex items-center gap-1">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Arrastar para reordenar"
-          className="cursor-grab touch-none"
-          {...ordenavel.attributes}
-          {...ordenavel.listeners}
-        >
-          <GripVerticalIcon />
-        </Button>
+        <Dica texto="Arrastar para reordenar">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Arrastar para reordenar"
+            className="cursor-grab touch-none"
+            {...ordenavel.attributes}
+            {...ordenavel.listeners}
+          >
+            <GripVerticalIcon />
+          </Button>
+        </Dica>
         <span className="text-sm font-medium">Grupo {numero}</span>
         <div className="ml-auto flex">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Subir grupo"
-            disabled={indice === 0}
-            onClick={() => aoMover(indice - 1)}
-          >
-            <ArrowUpIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Descer grupo"
-            disabled={indice === total - 1}
-            onClick={() => aoMover(indice + 1)}
-          >
-            <ArrowDownIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Remover grupo"
-            onClick={aoRemover}
-          >
-            <Trash2Icon />
-          </Button>
+          <Dica texto="Subir grupo">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Subir grupo"
+              disabled={indice === 0}
+              onClick={() => aoMover(indice - 1)}
+            >
+              <ArrowUpIcon />
+            </Button>
+          </Dica>
+          <Dica texto="Descer grupo">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Descer grupo"
+              disabled={indice === total - 1}
+              onClick={() => aoMover(indice + 1)}
+            >
+              <ArrowDownIcon />
+            </Button>
+          </Dica>
+          <Dica texto="Remover grupo">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Remover grupo"
+              onClick={aoRemover}
+            >
+              <Trash2Icon />
+            </Button>
+          </Dica>
         </div>
       </div>
 
@@ -506,15 +524,17 @@ function GrupoDeOpcoes({
                 id={`${prefixo}-preco-${posicao}`}
               />
             </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`Remover opção ${posicao + 1}`}
-              onClick={() => itens.remove(posicao)}
-            >
-              <XIcon />
-            </Button>
+            <Dica texto={`Remover opção ${posicao + 1}`}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={`Remover opção ${posicao + 1}`}
+                onClick={() => itens.remove(posicao)}
+              >
+                <XIcon />
+              </Button>
+            </Dica>
             {nomeDoProduto(valoresDosItens?.[posicao]?.produtoId) && (
               <span className="flex w-full items-center gap-1 text-xs text-muted-foreground">
                 <LinkIcon className="size-3" aria-hidden="true" />
@@ -568,7 +588,21 @@ function GrupoDeOpcoes({
   )
 }
 
-function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFechar: () => void }) {
+type DepoisDeSalvar = "fechar" | "criar-outro" | "usar-na-categoria"
+
+const ID_DO_MOTIVO_DE_DUPLICAR = "motivo-de-duplicar"
+
+function Formulario({
+  produto,
+  aoFechar,
+  aoAbrir,
+  aoCancelar,
+  aoMudarSujo,
+}: {
+  produto: Produto | undefined
+  aoFechar: () => void
+  aoAbrir: (id: string, filialId?: FilialId) => void
+} & ProtecaoDoFormulario) {
   const { segmento: segmentoDoEscopo, filiais } = useEscopoDoAdmin()
   const cadastro = useFilialDoCadastro(produto?.filialId)
   const { filialId } = cadastro
@@ -585,13 +619,15 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
     [todosOsProdutos, filialId],
   )
   const salvar = useSalvarProduto(filialId)
+  const copiar = useCopiarProduto(filialId)
+  const [depoisDeSalvar, setDepoisDeSalvar] = useState<DepoisDeSalvar>("fechar")
   const replicar = useReplicarOpcoes(filialId)
   const esquema = useMemo(() => esquemaProduto(segmento), [segmento])
   const [enviandoFoto, setEnviandoFoto] = useState(false)
   const acaoDoSalvar = produto ? "editar" : "criar"
   const { bloqueado: somenteLeitura } = useBloqueio(acaoDoSalvar)
 
-  const { control, handleSubmit, watch, setValue, formState } = useForm<Valores>({
+  const { control, handleSubmit, watch, setValue, formState, reset, setFocus } = useForm<Valores>({
     resolver: zodResolver(esquema) as never,
     defaultValues: valoresIniciais(produto),
   })
@@ -601,6 +637,7 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const erros = formState.errors
+  useAvisarSujo(formState.isDirty, aoMudarSujo)
   const imagem = watch("imagem")
   const oferta = watch("oferta")
 
@@ -611,62 +648,89 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
     if (de >= 0 && para >= 0) grupos.move(de, para)
   }
 
-  const enviar = handleSubmit((valores) => {
-    if (!cadastro.pronto) return
-    const categoriaMudou = produto?.categoriaId !== valores.categoriaId
-    const ordem =
-      produto && !categoriaMudou
-        ? produto.ordem
-        : Math.max(
-            0,
-            ...produtos
-              .filter((item) => item.categoriaId === valores.categoriaId)
-              .map((item) => item.ordem),
-          ) + 1
-    const salvo: Produto = {
-      id: produto?.id ?? novoId("prod"),
-      categoriaId: valores.categoriaId,
-      nome: valores.nome.trim(),
-      descricao: valores.descricao.trim(),
-      preco: valores.preco,
-      ...(valores.oferta && valores.precoOriginal ? { precoOriginal: valores.precoOriginal } : {}),
-      ...(campos.precoBalcao && valores.precoBalcao ? { precoBalcao: valores.precoBalcao } : {}),
-      ...(valores.custo !== undefined ? { custo: valores.custo } : {}),
-      ...(valores.imagem ? { imagem: valores.imagem } : {}),
-      ativo: valores.ativo,
-      disponivel: valores.disponivel,
-      destaque: valores.destaque,
-      oferta: valores.oferta,
-      ordem,
-      unidade: campos.unidade ? (valores.unidade ?? "un") : "un",
-      ...(campos.duracao && valores.duracaoMin ? { duracaoMin: valores.duracaoMin } : {}),
-      ...(campos.video && valores.videoUrl ? { videoUrl: valores.videoUrl } : {}),
-      // O que este formulário não edita continua como estava.
-      ...(produto?.medicamento ? { medicamento: produto.medicamento } : {}),
-      ...(produto?.estoque ? { estoque: produto.estoque } : {}),
-      grupos: campos.grupos
-        ? (valores.grupos ?? []).map((grupo, indiceGrupo) => ({
-            ...grupo,
-            nome: grupo.nome.trim(),
-            ordem: indiceGrupo + 1,
-            itens: grupo.itens.map((item, indiceItem) => ({
-              ...item,
-              nome: item.nome.trim(),
-              // O esquema já troca vazio por 0; aqui é só para o tipo.
-              precoAdicional: item.precoAdicional ?? 0,
-              ordem: indiceItem + 1,
-            })),
-          }))
-        : [],
-    }
-    salvar.mutate(salvo, {
-      onSuccess: () => {
-        toast.success("Produto salvo.")
-        aoFechar()
+  const enviar = (depois: DepoisDeSalvar) =>
+    handleSubmit((valores) => {
+      if (!cadastro.pronto) return
+      const categoriaMudou = produto?.categoriaId !== valores.categoriaId
+      const ordem =
+        produto && !categoriaMudou
+          ? produto.ordem
+          : ordemNoFimDaCategoria(produtos, valores.categoriaId)
+      const salvo: Produto = {
+        id: produto?.id ?? novoId("prod"),
+        categoriaId: valores.categoriaId,
+        nome: valores.nome.trim(),
+        descricao: valores.descricao.trim(),
+        preco: valores.preco,
+        ...(valores.oferta && valores.precoOriginal
+          ? { precoOriginal: valores.precoOriginal }
+          : {}),
+        ...(campos.precoBalcao && valores.precoBalcao ? { precoBalcao: valores.precoBalcao } : {}),
+        ...(valores.custo !== undefined ? { custo: valores.custo } : {}),
+        ...(valores.imagem ? { imagem: valores.imagem } : {}),
+        ativo: valores.ativo,
+        disponivel: valores.disponivel,
+        destaque: valores.destaque,
+        oferta: valores.oferta,
+        ordem,
+        unidade: campos.unidade ? (valores.unidade ?? "un") : "un",
+        ...(campos.duracao && valores.duracaoMin ? { duracaoMin: valores.duracaoMin } : {}),
+        ...(campos.video && valores.videoUrl ? { videoUrl: valores.videoUrl } : {}),
+        // O que este formulário não edita continua como estava.
+        ...(produto?.medicamento ? { medicamento: produto.medicamento } : {}),
+        ...(produto?.estoque ? { estoque: produto.estoque } : {}),
+        grupos: campos.grupos
+          ? (valores.grupos ?? []).map((grupo, indiceGrupo) => ({
+              ...grupo,
+              nome: grupo.nome.trim(),
+              ordem: indiceGrupo + 1,
+              itens: grupo.itens.map((item, indiceItem) => ({
+                ...item,
+                nome: item.nome.trim(),
+                // O esquema já troca vazio por 0; aqui é só para o tipo.
+                precoAdicional: item.precoAdicional ?? 0,
+                ordem: indiceItem + 1,
+              })),
+            }))
+          : [],
+      }
+      setDepoisDeSalvar(depois)
+      salvar.mutate(salvo, {
+        onSuccess: () => {
+          if (depois === "fechar") {
+            toast.success("Produto salvo.")
+            aoFechar()
+            return
+          }
+          if (depois === "usar-na-categoria") {
+            reset(valores)
+            usarNaCategoria(salvo.id, "Produto salvo e opções copiadas")
+            return
+          }
+          toast.success("Produto salvo. Pode criar o próximo.")
+          reset({ ...valoresIniciais(undefined), categoriaId: valores.categoriaId })
+          requestAnimationFrame(() => setFocus("nome"))
+        },
+        onError: (erro) => toast.error(erro.message),
+      })
+    })
+
+  const usarNaCategoria = (id: string, inicio = "Opções copiadas") =>
+    replicar.mutate(id, {
+      onSuccess: (quantos) => toast.success(`${inicio} para ${quantos} produtos.`),
+      onError: (erro) => toast.error(erro.message),
+    })
+
+  const duplicar = () => {
+    if (!produto) return
+    copiar.mutate(produto.id, {
+      onSuccess: (copia) => {
+        toast.success("Cópia criada.")
+        aoAbrir(copia.id, copia.filialId)
       },
       onError: (erro) => toast.error(erro.message),
     })
-  })
+  }
 
   const escolherFoto = async (arquivo: File | undefined) => {
     if (!arquivo) return
@@ -683,7 +747,7 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
   const faltando = formState.submitCount > 0 ? contarErros(erros) : 0
 
   return (
-    <form onSubmit={enviar} noValidate className="flex min-h-0 flex-1 flex-col">
+    <form onSubmit={enviar("fechar")} noValidate className="flex min-h-0 flex-1 flex-col">
       {somenteLeitura && (
         <p
           role="status"
@@ -985,20 +1049,20 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
                       <AlertDialogTitle>Usar estas opções na categoria toda?</AlertDialogTitle>
                       <AlertDialogDescription>
                         Os outros produtos da categoria passam a ter exatamente estes grupos. As
-                        opções que eles têm hoje são substituídas. Salve antes, se mudou algo aqui.
+                        opções que eles têm hoje são substituídas.
+                        {formState.isDirty && " As mudanças deste produto são salvas antes."}
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                       <AlertDialogCancel>Voltar</AlertDialogCancel>
                       <AlertDialogAction
                         onClick={() =>
-                          replicar.mutate(produto.id, {
-                            onSuccess: (quantos) =>
-                              toast.success(`Opções copiadas para ${quantos} produtos.`),
-                          })
+                          formState.isDirty
+                            ? enviar("usar-na-categoria")()
+                            : usarNaCategoria(produto.id)
                         }
                       >
-                        Usar na categoria
+                        {formState.isDirty ? "Salvar e usar na categoria" : "Usar na categoria"}
                       </AlertDialogAction>
                     </AlertDialogFooter>
                   </AlertDialogContent>
@@ -1066,16 +1130,55 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
               : `Confira ${faltando} campos antes de salvar.`}
           </p>
         )}
-        <div className="flex gap-2">
-          <Button type="button" variant="outline" className="flex-1 max-md:h-11" onClick={aoFechar}>
+        {produto && formState.isDirty && (
+          <p id={ID_DO_MOTIVO_DE_DUPLICAR} className="text-xs text-muted-foreground">
+            Salve as mudanças antes de duplicar.
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          {produto ? (
+            <BotaoCarregando
+              type="button"
+              variant="ghost"
+              acao="criar"
+              className="max-sm:order-first max-sm:basis-full max-md:h-11"
+              carregando={copiar.isPending}
+              disabled={formState.isDirty}
+              aria-describedby={formState.isDirty ? ID_DO_MOTIVO_DE_DUPLICAR : undefined}
+              rotuloCarregando="Duplicando"
+              onClick={duplicar}
+            >
+              <CopyIcon aria-hidden="true" />
+              Duplicar
+            </BotaoCarregando>
+          ) : (
+            <BotaoCarregando
+              type="button"
+              variant="outline"
+              acao="criar"
+              className="max-sm:order-first max-sm:basis-full sm:flex-1 max-md:h-11"
+              carregando={salvar.isPending && depoisDeSalvar === "criar-outro"}
+              disabled={!cadastro.pronto || salvar.isPending}
+              rotuloCarregando="Salvando produto"
+              onClick={enviar("criar-outro")}
+            >
+              Salvar e criar outro
+            </BotaoCarregando>
+          )}
+          <Button
+            type="button"
+            variant="outline"
+            className="flex-1 max-md:h-11"
+            onClick={aoCancelar}
+          >
             Cancelar
           </Button>
           <BotaoCarregando
             type="submit"
             acao={acaoDoSalvar}
             className="flex-1 max-md:h-11"
-            carregando={salvar.isPending}
-            disabled={!cadastro.pronto}
+            carregando={salvar.isPending && depoisDeSalvar === "fechar"}
+            disabled={!cadastro.pronto || salvar.isPending}
             rotuloCarregando="Salvando produto"
           >
             Salvar produto
@@ -1088,7 +1191,7 @@ function Formulario({ produto, aoFechar }: { produto: Produto | undefined; aoFec
 
 /** Formulário do produto num painel: largo no computador, tela cheia no celular. */
 export function FormularioProduto() {
-  const { produto: aberto, filial, fechar } = useProdutoAberto()
+  const { produto: aberto, filial, abrir, fechar } = useProdutoAberto()
   const telaGrande = useTelaGrande()
   const { data: produtos, isPending } = useProdutos()
   const produto =
@@ -1096,6 +1199,7 @@ export function FormularioProduto() {
       ? produtos?.find((item) => item.id === aberto && (!filial || item.filialId === filial))
       : undefined
   const pronto = aberto === "novo" || Boolean(produto)
+  const { tentarFechar, marcarSujo, confirmacao } = useFecharComConfirmacao(fechar)
 
   // Produto apagado ou de outro segmento: fecha em vez de abrir um formulário vazio.
   useEffect(() => {
@@ -1103,7 +1207,7 @@ export function FormularioProduto() {
   }, [aberto, produtos, produto, fechar])
 
   return (
-    <Sheet open={aberto !== null} onOpenChange={(abrir) => !abrir && fechar()}>
+    <Sheet open={aberto !== null} onOpenChange={(abrir) => !abrir && tentarFechar()}>
       <SheetContent
         side={telaGrande ? "right" : "bottom"}
         className="gap-0 data-[side=bottom]:h-[95dvh] data-[side=right]:w-full data-[side=right]:sm:max-w-2xl"
@@ -1113,11 +1217,19 @@ export function FormularioProduto() {
           <SheetDescription>Os campos mudam conforme o segmento da loja.</SheetDescription>
         </SheetHeader>
         {pronto && !isPending ? (
-          <Formulario key={`${aberto ?? ""}:${filial ?? ""}`} produto={produto} aoFechar={fechar} />
+          <Formulario
+            key={`${aberto ?? ""}:${filial ?? ""}`}
+            produto={produto}
+            aoFechar={fechar}
+            aoAbrir={abrir}
+            aoCancelar={tentarFechar}
+            aoMudarSujo={marcarSujo}
+          />
         ) : (
           <EsqueletoFormularioProduto />
         )}
       </SheetContent>
+      {confirmacao}
     </Sheet>
   )
 }

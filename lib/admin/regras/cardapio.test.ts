@@ -1,15 +1,19 @@
 import { describe, expect, test } from "vitest"
 import type { Categoria, GrupoOpcao, Produto } from "../dados/tipos"
 import {
-  contarSituacoes,
+  camposDosFiltrosDoCardapio,
   copiarProduto,
   filtrarProdutos,
+  ORDENS_DO_CARDAPIO,
   opcaoDoProduto,
+  ordenarProdutos,
   percentualOferta,
   reordenar,
   replicarOpcoes,
+  type SituacaoProduto,
   sincronizarOpcoes,
   soltarOpcoesDe,
+  VISOES_PRONTAS_DO_CARDAPIO,
 } from "./cardapio"
 
 const borda: GrupoOpcao = {
@@ -44,6 +48,7 @@ function produto(id: string, mudancas: Partial<Produto> = {}): Produto {
 const PRODUTOS = [
   produto("Calabresa", {
     descricao: "Calabresa artesanal e cebola",
+    imagem: "/mock/calabresa.webp",
     destaque: true,
     grupos: [borda],
   }),
@@ -69,29 +74,89 @@ describe("filtrarProdutos", () => {
     expect(nomes(filtrarProdutos(PRODUTOS, { busca: "cebola" }))).toEqual(["Calabresa"])
   })
 
-  test("filtra por categoria e por situação", () => {
-    expect(nomes(filtrarProdutos(PRODUTOS, { categoriaId: "cat-bebidas" }))).toEqual(["Coca-Cola"])
-    expect(nomes(filtrarProdutos(PRODUTOS, { situacao: "esgotados" }))).toEqual(["Muçarela"])
-    expect(nomes(filtrarProdutos(PRODUTOS, { situacao: "ocultos" }))).toEqual(["Portuguesa"])
-    expect(nomes(filtrarProdutos(PRODUTOS, { situacao: "ofertas" }))).toEqual(["Frango"])
-    expect(nomes(filtrarProdutos(PRODUTOS, { situacao: "disponiveis" }))).toEqual([
-      "Calabresa",
-      "Frango",
-      "Coca-Cola",
+  test("filtra por uma ou mais categorias", () => {
+    expect(nomes(filtrarProdutos(PRODUTOS, { categorias: ["cat-bebidas"] }))).toEqual(["Coca-Cola"])
+    expect(filtrarProdutos(PRODUTOS, { categorias: ["cat-bebidas", "cat-pizzas"] })).toHaveLength(5)
+  })
+
+  test("cada situação acha os seus produtos", () => {
+    const de = (situacao: SituacaoProduto) =>
+      nomes(filtrarProdutos(PRODUTOS, { situacoes: [situacao] }))
+    expect(de("esgotados")).toEqual(["Muçarela"])
+    expect(de("ocultos")).toEqual(["Portuguesa"])
+    expect(de("ofertas")).toEqual(["Frango"])
+    expect(de("destaques")).toEqual(["Calabresa"])
+    expect(de("disponiveis")).toEqual(["Calabresa", "Frango", "Coca-Cola"])
+    expect(de("sem-foto")).toEqual(["Muçarela", "Portuguesa", "Frango", "Coca-Cola"])
+    expect(de("sem-descricao")).toEqual(["Muçarela", "Portuguesa", "Frango", "Coca-Cola"])
+  })
+
+  test("várias situações somam os produtos de cada uma", () => {
+    expect(nomes(filtrarProdutos(PRODUTOS, { situacoes: ["esgotados", "ocultos"] }))).toEqual([
+      "Muçarela",
+      "Portuguesa",
     ])
   })
 })
 
-describe("contarSituacoes", () => {
-  test("quantos produtos há em cada situação", () => {
-    expect(contarSituacoes(PRODUTOS)).toEqual({
-      todos: 5,
-      disponiveis: 3,
-      esgotados: 1,
-      ocultos: 1,
-      destaques: 1,
-      ofertas: 1,
+describe("camposDosFiltrosDoCardapio", () => {
+  const CATEGORIAS: Categoria[] = [
+    { id: "cat-pizzas", nome: "Pizzas", ordem: 1, ativa: true },
+    { id: "cat-bebidas", nome: "Bebidas", ordem: 2, ativa: true },
+    { id: "cat-doces", nome: "Doces", ordem: 3, ativa: true },
+  ]
+
+  test("situação e categoria, com a contagem que respeita o outro filtro", () => {
+    const [situacao, categoria] = camposDosFiltrosDoCardapio(PRODUTOS, CATEGORIAS, {
+      categorias: ["cat-pizzas"],
     })
+
+    expect(situacao).toEqual({
+      id: "situacao",
+      titulo: "Situação",
+      opcoes: [
+        { valor: "disponiveis", rotulo: "Disponíveis", quantidade: 2 },
+        { valor: "esgotados", rotulo: "Esgotados", quantidade: 1 },
+        { valor: "ocultos", rotulo: "Ocultos", quantidade: 1 },
+        { valor: "destaques", rotulo: "Destaques", quantidade: 1 },
+        { valor: "ofertas", rotulo: "Em oferta", quantidade: 1 },
+        { valor: "sem-foto", rotulo: "Sem foto", quantidade: 3 },
+        { valor: "sem-descricao", rotulo: "Sem descrição", quantidade: 3 },
+      ],
+    })
+    expect(categoria).toEqual({
+      id: "categoria",
+      titulo: "Categoria",
+      opcoes: [
+        { valor: "cat-pizzas", rotulo: "Pizzas", quantidade: 4 },
+        { valor: "cat-bebidas", rotulo: "Bebidas", quantidade: 1 },
+        { valor: "cat-doces", rotulo: "Doces", quantidade: 0 },
+      ],
+    })
+  })
+
+  test("a categoria repetida entre filiais aparece uma vez só", () => {
+    const [, categoria] = camposDosFiltrosDoCardapio(PRODUTOS, [...CATEGORIAS, CATEGORIAS[1]], {})
+
+    expect(categoria.opcoes.map((opcao) => opcao.valor)).toEqual([
+      "cat-pizzas",
+      "cat-bebidas",
+      "cat-doces",
+    ])
+  })
+
+  test("as visões prontas usam só campos da folha", () => {
+    expect(VISOES_PRONTAS_DO_CARDAPIO.map((visao) => visao.nome)).toEqual([
+      "Esgotados",
+      "Ocultos",
+      "Em oferta",
+      "Destaques",
+      "Sem foto",
+      "Sem descrição",
+    ])
+    for (const visao of VISOES_PRONTAS_DO_CARDAPIO) {
+      expect(Object.keys(visao.valores)).toEqual(["situacao"])
+    }
   })
 })
 
@@ -231,5 +296,47 @@ describe("opções ligadas a produtos (combos)", () => {
       ativo: true,
       produtoId: "coco",
     })
+  })
+})
+
+describe("ordenarProdutos", () => {
+  const lista = [
+    produto("Calabresa", { ordem: 2, preco: 46, custo: 30 }),
+    produto("Atum", { ordem: 3, preco: 49 }),
+    produto("Brócolis", { ordem: 1, preco: 43, custo: 15 }),
+  ]
+  const nomes = (produtos: Produto[]) => produtos.map((item) => item.nome)
+
+  test("as ordens oferecidas, com a do cardápio primeiro", () => {
+    expect(ORDENS_DO_CARDAPIO).toEqual([
+      "cardapio",
+      "nome",
+      "menor-preco",
+      "maior-preco",
+      "menor-margem",
+    ])
+  })
+
+  test("a ordem do cardápio segue a ordem cadastrada", () => {
+    expect(nomes(ordenarProdutos(lista, "cardapio"))).toEqual(["Brócolis", "Calabresa", "Atum"])
+  })
+
+  test("nome em ordem alfabética, ignorando acento", () => {
+    expect(nomes(ordenarProdutos(lista, "nome"))).toEqual(["Atum", "Brócolis", "Calabresa"])
+  })
+
+  test("menor e maior preço", () => {
+    expect(nomes(ordenarProdutos(lista, "menor-preco"))).toEqual(["Brócolis", "Calabresa", "Atum"])
+    expect(nomes(ordenarProdutos(lista, "maior-preco"))).toEqual(["Atum", "Calabresa", "Brócolis"])
+  })
+
+  test("menor margem primeiro; sem custo vai para o fim", () => {
+    expect(nomes(ordenarProdutos(lista, "menor-margem"))).toEqual(["Calabresa", "Brócolis", "Atum"])
+  })
+
+  test("não mexe na lista recebida", () => {
+    const copia = [...lista]
+    ordenarProdutos(lista, "nome")
+    expect(lista).toEqual(copia)
   })
 })

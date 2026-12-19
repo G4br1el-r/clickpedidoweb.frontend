@@ -1,36 +1,37 @@
 import type { GrupoOpcao, Produto } from "../dados/tipos"
 import { type SegmentoPainelId, temRecurso } from "../segmentos-painel"
+import { reais } from "./dashboard/comum"
 
-/** Escolhas de uma janela de opções: ids dos itens marcados em cada grupo. */
 export type Escolhas = Record<string, string[]>
 
 export type ItemVenda = {
-  /** Identifica a linha: itens iguais (produto, opções, observação e preço) se juntam. */
   chave: string
-  /** `null` para item avulso. */
   produtoId: string | null
   nome: string
   quantidade: number
   precoUnitario: number
   opcoes: string[]
   observacao?: string
+  pesoGramas?: number
 }
+
+export const QUANTIDADE_MAXIMA_NA_LINHA = 999
+export const TAMANHO_MAXIMO_DO_NOME_AVULSO = 80
+export const TAMANHO_MAXIMO_DA_OBSERVACAO = 140
+export const PESO_MAXIMO_NA_BALANCA_GRAMAS = 30_000
 
 export type Desconto = { modo: "reais" | "porcento"; valor: number }
 
-const reais = (valor: number) => Math.round(valor * 100) / 100
 const plural = (quantidade: number) => (quantidade === 1 ? "opção" : "opções")
 const ativos = (grupos: GrupoOpcao[]) =>
   grupos.filter((grupo) => grupo.ativo).toSorted((a, b) => a.ordem - b.ordem)
 
-/** No balcão vale o preço de balcão, quando o segmento usa e o produto tem. */
 export function precoDeBalcao(produto: Produto, segmento: SegmentoPainelId): number {
   return temRecurso(segmento, "precoBalcao") && (produto.precoBalcao ?? 0) > 0
     ? (produto.precoBalcao as number)
     : produto.preco
 }
 
-/** Preço com os adicionais; em cada grupo, os N mais baratos do "grátis até" não são cobrados. */
 export function precoComOpcoes(base: number, grupos: GrupoOpcao[], escolhas: Escolhas): number {
   let total = base
   for (const grupo of ativos(grupos)) {
@@ -43,7 +44,6 @@ export function precoComOpcoes(base: number, grupos: GrupoOpcao[], escolhas: Esc
   return reais(total)
 }
 
-/** Mensagem por grupo que não respeita o mínimo ou o máximo. */
 export function errosDasEscolhas(grupos: GrupoOpcao[], escolhas: Escolhas): Record<string, string> {
   const erros: Record<string, string> = {}
   for (const grupo of ativos(grupos)) {
@@ -60,7 +60,6 @@ export function errosDasEscolhas(grupos: GrupoOpcao[], escolhas: Escolhas): Reco
   return erros
 }
 
-/** Texto das opções, na ordem dos grupos e dos itens: "Borda: Catupiry". */
 export function resumoDasOpcoes(grupos: GrupoOpcao[], escolhas: Escolhas): string[] {
   return ativos(grupos).flatMap((grupo) => {
     const nomes = grupo.itens
@@ -79,10 +78,6 @@ const chaveDe = (item: Omit<ItemVenda, "chave">) =>
     item.precoUnitario,
   ].join("|")
 
-/**
- * Item igual soma a quantidade; diferente entra como outra linha. Campos a mais
- * do item (as escolhas, no Garçom) seguem junto.
- */
 export function adicionarItem(itens: ItemVenda[], novo: Omit<ItemVenda, "chave">): ItemVenda[]
 export function adicionarItem<T extends ItemVenda>(itens: T[], novo: Omit<T, "chave">): T[]
 export function adicionarItem(itens: ItemVenda[], novo: Omit<ItemVenda, "chave">): ItemVenda[] {
@@ -96,12 +91,10 @@ export function adicionarItem(itens: ItemVenda[], novo: Omit<ItemVenda, "chave">
   return [...itens, { ...novo, chave }]
 }
 
-/** Subtotal, desconto (em R$ ou %, sem passar do subtotal) e total da venda. */
 export function totaisDaVenda(itens: ItemVenda[], desconto: Desconto) {
   const subtotal = reais(
     itens.reduce((soma, item) => soma + item.precoUnitario * item.quantidade, 0),
   )
-  // Campo apagado ou valor estranho: sem desconto.
   const valor = Number.isFinite(desconto.valor) ? Math.max(desconto.valor, 0) : 0
   const pedido = desconto.modo === "porcento" ? (subtotal * Math.min(valor, 100)) / 100 : valor
   const valorDesconto = reais(Math.min(pedido, subtotal))
@@ -120,17 +113,14 @@ export function troco(total: number, recebido: number) {
   }
 }
 
-/** Desconto pedido acima do subtotal (em R$) ou de 100% (em %). O servidor recusa igual. */
 export function descontoPassaDoSubtotal(subtotal: number, desconto: Desconto): boolean {
   return desconto.modo === "porcento" ? desconto.valor > 100 : desconto.valor > subtotal
 }
 
-/** O que impede de finalizar a venda do PDV, ou `null` quando ela pode fechar. */
 export function bloqueioDaVenda(venda: {
   itens: ItemVenda[]
   desconto: Desconto
   pagamento: string | null
-  /** Dinheiro: quanto o cliente entregou. Sem valor, vale o total. */
   recebido: number | undefined
 }): string | null {
   if (venda.itens.length === 0) return "Inclua um item."
@@ -139,4 +129,38 @@ export function bloqueioDaVenda(venda: {
   if (!venda.pagamento) return "Escolha a forma de pagamento."
   if (venda.pagamento === "dinheiro" && (venda.recebido ?? total) < total) return "Falta dinheiro."
   return null
+}
+
+export type TeclaDoPeso =
+  | "0"
+  | "1"
+  | "2"
+  | "3"
+  | "4"
+  | "5"
+  | "6"
+  | "7"
+  | "8"
+  | "9"
+  | "apagar"
+  | "limpar"
+
+const BASE_DECIMAL = 10
+const GRAMAS_POR_QUILO = 1000
+const CASAS_DO_VISOR = 3
+
+export function digitarPeso(gramas: number, tecla: TeclaDoPeso): number {
+  if (tecla === "limpar") return 0
+  if (tecla === "apagar") return Math.floor(gramas / BASE_DECIMAL)
+  const proximo = gramas * BASE_DECIMAL + Number(tecla)
+  return proximo > PESO_MAXIMO_NA_BALANCA_GRAMAS ? gramas : proximo
+}
+
+const visor = new Intl.NumberFormat("pt-BR", {
+  minimumFractionDigits: CASAS_DO_VISOR,
+  maximumFractionDigits: CASAS_DO_VISOR,
+})
+
+export function pesoEmQuilos(gramas: number): string {
+  return `${visor.format(gramas / GRAMAS_POR_QUILO)} kg`
 }

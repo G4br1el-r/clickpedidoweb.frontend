@@ -30,7 +30,7 @@ import {
   reguaDeVendas,
   serieComAnterior,
 } from "@/lib/admin/regras/dashboard/vendas"
-import { diasNoPeriodo, type Periodo } from "@/lib/admin/regras/periodo"
+import { diasNoPeriodo, type Periodo, parametrosDoPeriodo } from "@/lib/admin/regras/periodo"
 import { rotuloCanal, rotuloOrigem } from "@/lib/admin/regras/rotulos"
 import type { SegmentoPainelId } from "@/lib/admin/segmentos-painel"
 import { emReais } from "@/lib/formato"
@@ -51,8 +51,6 @@ const GraficoDeVendas = dynamic(() => import("./grafico-vendas"), {
 type Agrupamento = "dia" | "semana"
 
 const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 })
-
-const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
 function ListaPorHora({
   horas,
@@ -112,7 +110,7 @@ export function AbaVendas({
   const horas = useMemo(() => mediaPorHora(pedidos, periodo), [pedidos, periodo])
   const canais = useMemo(() => canaisDasVendas(pedidos, periodo), [pedidos, periodo])
   const origens = useMemo(() => origensDasVendas(pedidos, periodo), [pedidos, periodo])
-  const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
+  const noPeriodo = parametrosDoPeriodo(periodo)
   const [tabelaAberta, setTabelaAberta] = useState(false)
   const imprimindo = useImprimindo()
   const [medida, setMedida] = useState<MedidaDoGrafico>("faturamento")

@@ -3,11 +3,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaBairros } from "./pagina-bairros"
 
@@ -16,12 +18,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -36,6 +40,17 @@ async function abrir() {
   )
   await screen.findByRole("table", { name: "Bairros" }, { timeout: 8000 })
   return usuario
+}
+
+async function filtrarPelaFolha(
+  usuario: ReturnType<typeof userEvent.setup>,
+  opcao: string,
+  resultado: string,
+) {
+  await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+  await usuario.click(screen.getByRole("checkbox", { name: opcao }))
+  await usuario.click(screen.getByRole("button", { name: resultado }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
 }
 
 const linha = (nome: string) =>
@@ -60,15 +75,14 @@ describe("PaginaBairros", () => {
     await api().bairros.salvar({ cidade: "Lorena", nome: "Vila Nunes", taxa: 9, ativo: true })
     const usuario = await abrir()
 
-    await usuario.click(screen.getByRole("combobox", { name: "Cidade" }))
-    await usuario.click(await screen.findByRole("option", { name: "Lorena" }))
+    expect(screen.queryByRole("combobox", { name: "Cidade" })).not.toBeInTheDocument()
+    await filtrarPelaFolha(usuario, "Lorena, 1", "Ver 1 bairro")
     const linhas = within(screen.getByRole("table", { name: "Bairros" })).getAllByRole("row")
     // Cabeçalho e o bairro de Lorena.
     expect(linhas).toHaveLength(2)
     expect(linhas[1]).toHaveTextContent("Vila Nunes")
 
-    await usuario.click(screen.getByRole("combobox", { name: "Cidade" }))
-    await usuario.click(await screen.findByRole("option", { name: "Todas as cidades" }))
+    await usuario.click(screen.getByRole("button", { name: "Tirar o filtro Cidade: Lorena" }))
     await usuario.type(screen.getByRole("searchbox", { name: "Buscar bairro" }), "nunes")
     expect(within(screen.getByRole("table", { name: "Bairros" })).getAllByRole("row")).toHaveLength(
       2,
@@ -112,6 +126,7 @@ describe("PaginaBairros", () => {
     await usuario.click(linha(primeiro.nome).getByRole("checkbox"))
     await usuario.click(linha(segundo.nome).getByRole("checkbox"))
     const acoes = within(screen.getByRole("toolbar", { name: "2 bairros selecionados" }))
+    expect(useRodapeReservado.getState().reservas).toBe(1)
 
     await usuario.click(acoes.getByRole("button", { name: "Mudar taxa" }))
     const janela = within(screen.getByRole("dialog", { name: "Mudar a taxa de 2 bairros" }))
@@ -218,8 +233,7 @@ describe("PaginaBairros: carregamento e lote", () => {
     await usuario.click(linha(existente.nome).getByRole("checkbox"))
     expect(screen.getByRole("toolbar", { name: "1 bairro selecionado" })).toBeInTheDocument()
 
-    await usuario.click(screen.getByRole("combobox", { name: "Cidade" }))
-    await usuario.click(await screen.findByRole("option", { name: "Lorena" }))
+    await filtrarPelaFolha(usuario, "Lorena, 1", "Ver 1 bairro")
     expect(screen.queryByRole("toolbar")).not.toBeInTheDocument()
   })
 

@@ -32,7 +32,14 @@ export function Revelar({ aberto, children, className, id }: RevelarProps) {
           }}
           transition={{ duration: reduzido ? 0 : DURACAO_ABRIR_S, ease: CURVA_TELA }}
         >
-          <div className="min-h-0 overflow-hidden">{children}</div>
+          <motion.div
+            className="min-h-0 min-w-0"
+            initial={{ overflow: "hidden" }}
+            animate={{ overflow: "hidden", transitionEnd: { overflow: "visible" } }}
+            exit={{ overflow: "hidden" }}
+          >
+            {children}
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>

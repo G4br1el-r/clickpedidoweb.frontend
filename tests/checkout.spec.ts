@@ -63,6 +63,66 @@ test.describe("checkout", () => {
     await verificar()
   })
 
+  test("o anel de foco dos campos é fino e nunca é cortado por um contêiner", async ({ page }) => {
+    const LIMITE_ESPESSURA_PX = 3
+    const PASSOS_NO_TAB = 14
+    await abrirCheckout(page)
+    await preencherDados(page)
+    await preencherEndereco(page)
+
+    const problemas: string[] = []
+    for (let passo = 0; passo < PASSOS_NO_TAB; passo += 1) {
+      const achados = await page.evaluate((limite) => {
+        const elemento = document.activeElement
+        if (!(elemento instanceof HTMLElement) || elemento === document.body) return []
+        const estilo = getComputedStyle(elemento)
+        const espessuras = [...estilo.boxShadow.matchAll(/(?<!inset )0px 0px 0px (-?[\d.]+)px/g)]
+          .filter((trecho) => !estilo.boxShadow.includes(`${trecho[0]} inset`))
+          .map((trecho) => Number(trecho[1]))
+        const contorno =
+          estilo.outlineStyle !== "none"
+            ? Number.parseFloat(estilo.outlineWidth) + Number.parseFloat(estilo.outlineOffset)
+            : 0
+        const anel = Math.max(0, contorno, ...espessuras)
+        const nome =
+          elemento.id ||
+          elemento.getAttribute("aria-label") ||
+          elemento.textContent?.trim() ||
+          elemento.tagName
+        const lista: string[] = []
+        if (anel > limite) lista.push(`${nome}: anel de ${anel}px (máximo ${limite}px)`)
+        const caixa = elemento.getBoundingClientRect()
+        for (let pai = elemento.parentElement; pai; pai = pai.parentElement) {
+          if (pai === document.body || pai === document.documentElement) break
+          const corte = getComputedStyle(pai)
+          const recortaX = corte.overflowX !== "visible"
+          const recortaY = corte.overflowY !== "visible"
+          if (!recortaX && !recortaY) continue
+          const area = pai.getBoundingClientRect()
+          const esquerda = area.left + pai.clientLeft
+          const topo = area.top + pai.clientTop
+          const direita = esquerda + pai.clientWidth
+          const base = topo + pai.clientHeight
+          const tolerancia = 0.5
+          const cortado =
+            (recortaX &&
+              (caixa.left - anel < esquerda - tolerancia ||
+                caixa.right + anel > direita + tolerancia)) ||
+            (recortaY &&
+              (caixa.top - anel < topo - tolerancia || caixa.bottom + anel > base + tolerancia))
+          if (cortado)
+            lista.push(
+              `${nome}: anel cortado por <${pai.tagName.toLowerCase()} class="${pai.className}">`,
+            )
+        }
+        return lista
+      }, LIMITE_ESPESSURA_PX)
+      problemas.push(...achados)
+      await page.keyboard.press("Tab")
+    }
+    expect(problemas).toEqual([])
+  })
+
   test("não avança sem os dados e mostra o que falta", async ({ page }) => {
     await abrirCheckout(page)
     await acaoCheckout(page).click()

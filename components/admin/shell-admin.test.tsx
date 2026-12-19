@@ -55,6 +55,36 @@ describe("ShellAdmin", () => {
     expect(screen.getByRole("textbox", { name: "Buscar configuração" })).toBeInTheDocument()
   })
 
+  test("o cartão do conteúdo não tem o anel branco em volta", () => {
+    renderizar()
+    const principal = document.querySelector("[data-slot=sidebar-inset]")
+
+    expect(principal?.className).not.toMatch(/ring-/)
+  })
+
+  test("não há faixa de arrastar entre a barra lateral e o conteúdo", () => {
+    renderizar()
+
+    expect(document.querySelector("[data-slot=sidebar-rail]")).not.toBeInTheDocument()
+  })
+
+  test("o painel tem a altura da tela e só o cartão do conteúdo rola", () => {
+    const { container } = renderizar()
+    const painel = container.querySelector(".painel-admin")
+    const principal = document.querySelector("[data-slot=sidebar-inset]")
+
+    expect(painel?.className).toContain("h-svh")
+    expect(painel?.className).toContain("overflow-hidden")
+    expect(principal?.className).toContain("overflow-y-auto")
+  })
+
+  test("no rodapé da barra lateral aparece quem está no painel, com o botão de sair", () => {
+    renderizar()
+
+    expect(screen.getByText("Marcos Duarte")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Sair" })).toBeInTheDocument()
+  })
+
   test("abre na filial guardada neste navegador", async () => {
     useRegistroDeFiliais.getState().usar(FILIAIS_DEMO)
     localStorage.setItem(

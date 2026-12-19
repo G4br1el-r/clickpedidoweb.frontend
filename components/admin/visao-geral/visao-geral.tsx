@@ -36,6 +36,7 @@ import { segmentosEmEscopo } from "@/lib/filiais/segmentos"
 import { lotesDemo, movimentosDemo, receitasDemo } from "@/lib/mock/admin/farmacia"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { FaixaRolavel } from "../faixa-rolavel"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { AbaAgenda } from "./agenda/aba-agenda"
 import { useAvisosAoVivo } from "./ao-vivo"
 import { useAtalhosDasAbas } from "./atalhos-das-abas"
@@ -204,6 +205,7 @@ export function VisaoGeral() {
     },
   })
 
+  const semPedidos = falhouAoAtualizar && !pedidos
   const corpo = ((): ReactNode => {
     if (!resumo || !periodo) return null
     switch (aba) {
@@ -378,8 +380,18 @@ export function VisaoGeral() {
               periodo={periodoDaAba ?? { de: new Date(0), ate: new Date(0) }}
               imprimindo={impressoEm !== null}
             >
-              <TrocaDeAba chave={`${aba}:${corpo ? "pronto" : "carregando"}`}>
-                {corpo ?? <EsqueletoVisaoGeral aba={aba} />}
+              <TrocaDeAba
+                chave={`${aba}:${corpo ? "pronto" : semPedidos ? "falha" : "carregando"}`}
+              >
+                {corpo ??
+                  (semPedidos ? (
+                    <FalhaAoCarregar
+                      titulo="Não deu para carregar a visão geral"
+                      aoTentar={() => refetch()}
+                    />
+                  ) : (
+                    <EsqueletoVisaoGeral aba={aba} />
+                  ))}
               </TrocaDeAba>
             </ProvedorDaAba>
           </div>

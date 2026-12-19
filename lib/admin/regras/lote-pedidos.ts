@@ -1,4 +1,4 @@
-import type { Pedido } from "../dados/tipos"
+import type { Motoboy, Pedido } from "../dados/tipos"
 import { proximoStatus } from "./status"
 
 /**
@@ -24,4 +24,27 @@ export function alternarSelecao<T extends string | number>(selecionados: Readonl
   if (novo.has(id)) novo.delete(id)
   else novo.add(id)
   return novo
+}
+
+const ENCERRADOS: readonly Pedido["status"][] = ["concluido", "cancelado"]
+
+export const estaAberto = (pedido: Pedido) => !ENCERRADOS.includes(pedido.status)
+
+export function cancelaveisDoLote(pedidos: Pedido[]) {
+  return pedidos.filter(estaAberto)
+}
+
+export function entregasDoLote(pedidos: Pedido[]) {
+  return cancelaveisDoLote(pedidos).filter((pedido) => pedido.tipo === "entrega")
+}
+
+export function motoboysDoLote(entregas: Pedido[], motoboys: Motoboy[]) {
+  const filiais = new Set(entregas.map((pedido) => pedido.filialId))
+  if (filiais.size > 1) return []
+  const [filial] = filiais
+  return motoboys.filter(
+    (motoboy) =>
+      motoboy.ativo &&
+      (filial === undefined || motoboy.filialId === undefined || motoboy.filialId === filial),
+  )
 }

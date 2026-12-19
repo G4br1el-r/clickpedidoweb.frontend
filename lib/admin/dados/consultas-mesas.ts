@@ -2,6 +2,7 @@
 
 import { type QueryClient, useMutation, useQueryClient } from "@tanstack/react-query"
 import type { FilialId } from "@/lib/filiais/tipos"
+import type { ItemEscolhido } from "../regras/comandas"
 import { chaves } from "./consultas"
 import { useListaEmEscopo, useResolverFilialDeEscrita } from "./escopo"
 import type { LancamentoMesa, PagamentoMesa, Servidor } from "./servidor"
@@ -151,4 +152,67 @@ export function useLiberarMesa(filialId?: FilialId) {
   return useMudancaNasMesas((servidor, mesaId: string) => servidor.mesas.liberar(mesaId), {
     filialId,
   })
+}
+
+export function useJuntarMesas(filialId?: FilialId) {
+  return useMudancaNasMesas((servidor, mesaIds: string[]) => servidor.mesas.juntar(mesaIds), {
+    filialId,
+  })
+}
+
+export function useSepararMesas(filialId?: FilialId) {
+  return useMudancaNasMesas((servidor, grupoId: string) => servidor.mesas.separar(grupoId), {
+    filialId,
+  })
+}
+
+export function useRenomearComanda(filialId?: FilialId) {
+  return useMudancaNasMesas(
+    (servidor, { pedidoId, nome }: { pedidoId: number; nome: string }) =>
+      servidor.mesas.renomearComanda(pedidoId, nome),
+    { aoSucesso: guardarComanda, filialId },
+  )
+}
+
+export function useJuntarComandas(filialId?: FilialId) {
+  return useMudancaNasMesas(
+    (servidor, { pedidoIds, nome }: { pedidoIds: number[]; nome?: string }) =>
+      servidor.mesas.juntarComandas(pedidoIds, nome),
+    { aoSucesso: guardarComanda, filialId },
+  )
+}
+
+export function useDividirComanda(filialId?: FilialId) {
+  return useMudancaNasMesas(
+    (
+      servidor,
+      {
+        pedidoId,
+        escolhidos,
+        nome,
+      }: { pedidoId: number; escolhidos: ItemEscolhido[]; nome?: string },
+    ) => servidor.mesas.dividirComanda(pedidoId, escolhidos, nome),
+    {
+      aoSucesso: (cliente, filial, { origem, nova }) => {
+        guardarComanda(cliente, filial, origem)
+        guardarComanda(cliente, filial, nova)
+      },
+      filialId,
+    },
+  )
+}
+
+export function useAbrirComanda(filialId?: FilialId) {
+  return useMudancaNasMesas(
+    (servidor, { mesaId, nome }: { mesaId: string; nome?: string }) =>
+      servidor.mesas.abrirComanda(mesaId, nome),
+    { aoSucesso: guardarComanda, filialId },
+  )
+}
+
+export function useDescartarComanda(filialId?: FilialId) {
+  return useMudancaNasMesas(
+    (servidor, pedidoId: number) => servidor.mesas.descartarComanda(pedidoId),
+    { aoSucesso: guardarComanda, filialId },
+  )
 }

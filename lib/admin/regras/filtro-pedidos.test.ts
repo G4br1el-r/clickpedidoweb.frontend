@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest"
-import { contarPor, filtrarPedidos, totaisDaLista } from "./filtro-pedidos"
+import { facetasDosPedidos, filtrarPedidos, totaisDaLista } from "./filtro-pedidos"
 import { PEDIDOS_DE_TESTE } from "./pedidos-de-teste"
 
 const JOAO = {
@@ -105,14 +105,49 @@ describe("totaisDaLista", () => {
   })
 })
 
-describe("contarPor", () => {
-  test("quantos pedidos há em cada valor, para os filtros", () => {
-    expect(contarPor(PEDIDOS, "tipo")).toEqual(
-      new Map([
-        ["retirada", 3],
-        ["entrega", 5],
-        ["mesa", 1],
+describe("facetasDosPedidos", () => {
+  const contagens = (filtros: Parameters<typeof facetasDosPedidos>[1], lista = PEDIDOS) =>
+    Object.fromEntries(
+      Object.entries(facetasDosPedidos(lista, filtros)).map(([campo, mapa]) => [
+        campo,
+        Object.fromEntries(mapa),
       ]),
     )
+
+  test("cada campo conta com os outros filtros e ignora o próprio", () => {
+    expect(contagens({ tipos: ["entrega"] })).toEqual({
+      status: { concluido: 2, cancelado: 1, "em-preparo": 1, "aguardando-pagamento": 1 },
+      tipos: { retirada: 3, entrega: 5, mesa: 1 },
+      pagamentos: { pix: 4, "cartao-na-entrega": 1 },
+      origens: { site: 5 },
+      motivos: { "nao-informado": 1 },
+      bairros: {},
+      motoboys: { "sem-motoboy": 5 },
+      clientes: { "12991230000": 4, "12988887777": 1 },
+    })
+  })
+
+  test("a busca também reduz as contagens", () => {
+    expect(contagens({ busca: "guarana" }).status).toEqual({ "em-preparo": 1 })
+  })
+
+  test("conta o bairro como foi escrito na entrega e o motoboy pelo id", () => {
+    const noJardim = {
+      ...PEDIDOS_DE_TESTE[0],
+      id: 80,
+      tipo: "entrega" as const,
+      motoboyId: "leo",
+      endereco: {
+        cep: "12000000",
+        logradouro: "Rua A",
+        numero: "1",
+        bairro: "Jardim São José",
+        cidade: "Taubaté",
+      },
+    }
+    const resultado = contagens({ motoboys: ["leo"] }, [...PEDIDOS, noJardim])
+
+    expect(resultado.bairros).toEqual({ "Jardim São José": 1 })
+    expect(resultado.motoboys).toEqual({ leo: 1, "sem-motoboy": 5 })
   })
 })

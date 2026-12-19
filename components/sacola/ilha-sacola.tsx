@@ -2,7 +2,7 @@
 
 import NumberFlow from "@number-flow/react"
 import { ShoppingBagIcon } from "lucide-react"
-import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "motion/react"
+import { AnimatePresence, motion, useAnimationControls } from "motion/react"
 import { Dialog } from "radix-ui"
 import { useEffect, useRef } from "react"
 import { toast } from "sonner"
@@ -18,16 +18,12 @@ import { cn } from "@/lib/utils"
 import { manterToastClicavel } from "./manter-toast-clicavel"
 import { ConteudoSacola } from "./sacola-sheet"
 
-export const ID_COLUNA_SACOLA = "coluna-sacola"
-
 export type OrigemIlha = "topo" | "fixo" | "barra"
 
 type EstadoIlha = {
   aberta: boolean
   de: OrigemIlha
   origem: HTMLElement | null
-  colunaVisivel: boolean
-  definirColunaVisivel: (visivel: boolean) => void
   abrir: (de?: OrigemIlha) => void
   fechar: () => void
 }
@@ -36,8 +32,6 @@ export const useIlhaSacola = create<EstadoIlha>()((set) => ({
   aberta: false,
   de: "topo",
   origem: null,
-  colunaVisivel: false,
-  definirColunaVisivel: (colunaVisivel) => set({ colunaVisivel }),
   abrir: (de = "topo") => {
     toast.dismiss(ID_AVISO_ADICAO)
     set({
@@ -79,8 +73,6 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
   const abertaAqui = useIlhaSacola((estado) => estado.aberta && estado.de === origemIcone)
   const algumaAberta = useIlhaSacola((estado) => estado.aberta)
   const abrir = useIlhaSacola((estado) => estado.abrir)
-  const colunaVisivel = useIlhaSacola((estado) => estado.colunaVisivel)
-  const reduzido = useReducedMotion()
   const hidratada = useSacola((estado) => estado.hidratada)
   const quantidade = useSacola((estado) => (hidratada ? contarItens(estado.itens) : 0))
   const subtotal = useSacola((estado) => (hidratada ? calcularSubtotal(estado.itens) : 0))
@@ -99,20 +91,14 @@ export function IconeSacola({ origemIcone = "topo" }: { origemIcone?: "topo" | "
     })
   }, [quantidade, balanco])
 
-  function irParaColuna() {
-    const coluna = document.getElementById(ID_COLUNA_SACOLA)
-    coluna?.scrollIntoView({ behavior: reduzido ? "auto" : "smooth", block: "nearest" })
-    coluna?.focus({ preventScroll: true })
-  }
-
-  const verbo = colunaVisivel ? "Ir para a sacola" : "Abrir sacola"
+  const verbo = "Abrir sacola"
 
   return (
     <Dica texto="Sua sacola" desligada={algumaAberta}>
       <button
         type="button"
-        onClick={() => (colunaVisivel ? irParaColuna() : abrir(origemIcone))}
-        aria-haspopup={colunaVisivel ? undefined : "dialog"}
+        onClick={() => abrir(origemIcone)}
+        aria-haspopup="dialog"
         aria-label={quantidade > 0 ? `${verbo}, ${plural(quantidade, "item", "itens")}` : verbo}
         data-testid={noTopo ? "icone-sacola" : "icone-sacola-fixo"}
         data-alvo-sacola

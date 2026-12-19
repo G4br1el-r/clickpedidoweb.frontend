@@ -7,35 +7,20 @@ import {
   parseAsStringLiteral,
   useQueryStates,
 } from "nuqs"
-import type {
-  FormaPagamento,
-  OrigemPedido,
-  StatusPedido,
-  TipoPedido,
-} from "@/lib/admin/dados/tipos"
-import type { MotivoDoFiltro } from "@/lib/admin/regras/filtro-pedidos"
-import { MOTIVOS_CANCELAMENTO } from "@/lib/admin/regras/rotulos"
+import {
+  ORDEM_CANAIS,
+  ORDEM_MOTIVOS,
+  ORDEM_ORIGENS,
+  ORDEM_PAGAMENTOS,
+  ORDEM_STATUS,
+} from "@/lib/admin/regras/campos-filtro-pedidos"
 import type { FilialId } from "@/lib/filiais/tipos"
 
-const STATUS: readonly StatusPedido[] = [
-  "aguardando-pagamento",
-  "recebido",
-  "em-preparo",
-  "pronto",
-  "saiu-para-entrega",
-  "concluido",
-  "cancelado",
-]
-const TIPOS: readonly TipoPedido[] = ["entrega", "retirada", "mesa", "atendimento"]
-const PAGAMENTOS: readonly FormaPagamento[] = [
-  "pix",
-  "cartao-online",
-  "dinheiro",
-  "cartao-na-entrega",
-  "pagar-apos-pesagem",
-]
-const ORIGENS: readonly OrigemPedido[] = ["site", "pdv", "garcom", "painel"]
-const MOTIVOS: readonly MotivoDoFiltro[] = [...MOTIVOS_CANCELAMENTO, "nao-informado"]
+const STATUS = ORDEM_STATUS
+const TIPOS = ORDEM_CANAIS
+const PAGAMENTOS = ORDEM_PAGAMENTOS
+const ORIGENS = ORDEM_ORIGENS
+const MOTIVOS = ORDEM_MOTIVOS
 const COLUNAS = ["numero", "criadoEm", "total"] as const
 export type ColunaOrdenavel = (typeof COLUNAS)[number]
 

@@ -7,25 +7,27 @@ import {
   CalendarIcon,
   ClockIcon,
   MapPinIcon,
-  PanelRightOpenIcon,
   PrinterIcon,
   ScaleIcon,
 } from "lucide-react"
 import { motion, useReducedMotion } from "motion/react"
+import { Dica } from "@/components/dica"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import type { Motoboy, Pedido } from "@/lib/admin/dados/tipos"
+import { rotuloDaMesa } from "@/lib/admin/regras/comandas"
 import { textoCobranca, type Urgencia, urgencia } from "@/lib/admin/regras/fila"
 import { textoRetirada } from "@/lib/admin/regras/numero"
 import { itensParaPesar } from "@/lib/admin/regras/pesagem"
 import { rotuloCanal } from "@/lib/admin/regras/rotulos"
-import { rotuloAcao, tomDoStatus } from "@/lib/admin/regras/status"
+import { rotuloAcao } from "@/lib/admin/regras/status"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { cn } from "@/lib/utils"
+import { ContagemParaSair } from "../exibicao/contagem-para-sair"
+import { FaixaDeStatus } from "../exibicao/faixa-de-status"
 import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
-import { Traco } from "../traco"
 
 const CANAL_CURTO = { entrega: "Entrega", retirada: "Retirada", atendimento: "Salão" } as const
 
@@ -81,6 +83,7 @@ export function CartaoFila({
   aoAvancar,
   aoAbrir,
   aoImprimir,
+  segundosDosProntos,
 }: {
   pedido: Pedido
   agora: Date
@@ -90,6 +93,7 @@ export function CartaoFila({
   aoAvancar: () => void
   aoAbrir: () => void
   aoImprimir: () => void
+  segundosDosProntos?: number
 }) {
   const semMovimento = useReducedMotion()
   const acao = rotuloAcao(pedido.tipo, pedido.status)
@@ -100,11 +104,12 @@ export function CartaoFila({
   // Açougue: carne no quilo que ainda não passou pela balança.
   const aPesar = !pedido.pesagem && itensParaPesar(pedido).length > 0
   const canal = pedido.mesa
-    ? `Mesa ${pedido.mesa.numero}`
+    ? rotuloDaMesa(pedido)
     : CANAL_CURTO[pedido.tipo as keyof typeof CANAL_CURTO]
 
   return (
     <motion.article
+      data-status={pedido.status}
       // O mesmo id em todas as colunas: ao avançar, o cartão anda até a coluna seguinte.
       layoutId={semMovimento ? undefined : `cartao-fila-${chave}`}
       initial={semMovimento ? false : { opacity: 0, y: 8 }}
@@ -117,8 +122,14 @@ export function CartaoFila({
       className="relative"
     >
       <Card
+        data-abre-detalhes=""
+        onClick={(evento) => {
+          if ((evento.target as HTMLElement).closest("button, a, input, select, [role=button]"))
+            return
+          aoAbrir()
+        }}
         className={cn(
-          "@container/cartao gap-3 py-3 shadow-[0_1px_2px_rgb(0_0_0/0.04)] ring-1 transition-[box-shadow] duration-200",
+          "@container/cartao cursor-pointer gap-3 py-3 shadow-[0_1px_2px_rgb(0_0_0/0.04)] ring-1 transition-[box-shadow] duration-200",
           ANEL_URGENCIA[urgencia(pedido, agora)],
           novo && "ring-2 ring-(--atencao)/55",
         )}
@@ -133,10 +144,9 @@ export function CartaoFila({
             transition={{ duration: 2.4, ease: "easeOut" }}
           />
         )}
+        <FaixaDeStatus pedido={pedido} agora={agora} className="-mt-3 rounded-t-xl" />
         <CardHeader className="flex flex-row flex-wrap items-center gap-x-2 gap-y-1 px-3">
-          {/* O traço da etapa: troca de cor quando o pedido anda para a coluna seguinte. */}
-          <Traco tom={tomDoStatus(pedido.status)} className="h-3" />
-          <h3 id={`pedido-${chave}`} className="text-base font-semibold tabular-nums">
+          <h3 id={`pedido-${chave}`} className="text-2xl leading-none font-bold tabular-nums">
             #{pedido.numero}
           </h3>
           <span
@@ -158,14 +168,19 @@ export function CartaoFila({
               Chegou agora
             </span>
           )}
-          <span className="ml-auto text-xs text-muted-foreground">
+          <span className="ml-auto text-sm font-medium text-muted-foreground">
             <Tempo pedido={pedido} agora={agora} />
           </span>
+          {pedido.status === "pronto" && segundosDosProntos !== undefined && (
+            <span className="basis-full text-right">
+              <ContagemParaSair prontoEm={pedido.atualizadoEm} segundos={segundosDosProntos} />
+            </span>
+          )}
         </CardHeader>
 
         <CardContent className="flex flex-col gap-2 px-3 text-sm">
           <div className="flex flex-col">
-            <span className="font-medium">{pedido.cliente.nome}</span>
+            <span className="text-[13px] text-muted-foreground">{pedido.cliente.nome}</span>
             {pedido.mesa?.garcom && (
               <span className="text-xs text-muted-foreground">Garçom: {pedido.mesa.garcom}</span>
             )}
@@ -178,8 +193,8 @@ export function CartaoFila({
           </div>
           <ul className="flex flex-col gap-1">
             {pedido.itens.map((item) => (
-              <li key={item.id}>
-                <span className="font-medium tabular-nums">{item.quantidade}×</span> {item.nome}
+              <li key={item.id} className="text-[15px] leading-snug">
+                <span className="font-semibold tabular-nums">{item.quantidade}×</span> {item.nome}
                 {item.opcoes.length > 0 && (
                   <span className="block text-xs text-muted-foreground">
                     {item.opcoes.join(" · ")}
@@ -234,25 +249,27 @@ export function CartaoFila({
           ) : (
             <span className="min-w-0 flex-1 text-xs text-muted-foreground">Fecha em Mesas</span>
           )}
-          <Button
-            type="button"
-            size="icon-sm"
-            variant="outline"
-            className="ml-auto @min-[15rem]/cartao:ml-0"
-            aria-label={`${pedido.impressoEm ? "Reimprimir" : "Imprimir"} cupom de #${pedido.numero}`}
-            onClick={aoImprimir}
+          <Dica
+            texto={`${pedido.impressoEm ? "Reimprimir" : "Imprimir"} cupom de #${pedido.numero}`}
           >
-            <PrinterIcon />
-          </Button>
-          <Button
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="outline"
+              className="ml-auto @min-[15rem]/cartao:ml-0"
+              aria-label={`${pedido.impressoEm ? "Reimprimir" : "Imprimir"} cupom de #${pedido.numero}`}
+              onClick={aoImprimir}
+            >
+              <PrinterIcon />
+            </Button>
+          </Dica>
+          <button
             type="button"
-            size="icon-sm"
-            variant="outline"
-            aria-label={`Detalhes de #${pedido.numero}`}
+            className="sr-only focus-visible:not-sr-only focus-visible:rounded-md focus-visible:px-2 focus-visible:py-1 focus-visible:text-xs focus-visible:ring-2 focus-visible:ring-ring/50"
             onClick={aoAbrir}
           >
-            <PanelRightOpenIcon />
-          </Button>
+            Detalhes de #{pedido.numero}
+          </button>
         </CardFooter>
       </Card>
     </motion.article>

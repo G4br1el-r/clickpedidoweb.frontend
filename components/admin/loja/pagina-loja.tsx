@@ -13,6 +13,7 @@ import {
 } from "react-hook-form"
 import { NumericFormat, PatternFormat } from "react-number-format"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Field, FieldDescription, FieldError, FieldLabel } from "@/components/ui/field"
@@ -36,6 +37,7 @@ import { esquemaLoja, type FormularioLoja } from "@/lib/admin/regras/esquema-loj
 import { copiarParaTodos, textoDoHorario } from "@/lib/admin/regras/loja"
 import { rotuloTaxa } from "@/lib/admin/regras/rotulos"
 import { resumoDasAlteracoes, secoesAlteradas } from "@/lib/admin/regras/secoes-loja"
+import { useReservarRodape } from "@/lib/admin/rodape-reservado"
 import { temModulo, temRecurso } from "@/lib/admin/segmentos-painel"
 import { tocarAlerta } from "@/lib/admin/som"
 import { cn } from "@/lib/utils"
@@ -485,17 +487,19 @@ function Horarios({
                 até o dia seguinte
               </span>
             )}
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="relative ml-auto text-muted-foreground after:absolute after:-inset-2 hover:text-foreground sm:after:hidden"
-              aria-label={`Copiar o horário de ${DIAS[dia]} para todos`}
-              title="Copiar para todos os dias"
-              onClick={() => copiar(dia)}
-            >
-              <CopyIcon />
-            </Button>
+            <Dica texto={`Copiar o horário de ${DIAS[dia]} para todos`}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="relative ml-auto text-muted-foreground after:absolute after:-inset-2 hover:text-foreground sm:after:hidden"
+                aria-label={`Copiar o horário de ${DIAS[dia]} para todos`}
+                title="Copiar para todos os dias"
+                onClick={() => copiar(dia)}
+              >
+                <CopyIcon />
+              </Button>
+            </Dica>
             {(erro?.abre || erro?.fecha) && (
               <p role="alert" className="w-full text-[13px] text-destructive sm:pl-[7.5rem]">
                 {erro?.abre?.message ?? erro?.fecha?.message}
@@ -530,16 +534,18 @@ function Cidades({ controle }: { controle: Controle }) {
                   <li key={cidade}>
                     <Badge variant="secondary" className="h-7 gap-1 pr-1 text-[13px]">
                       {cidade}
-                      <button
-                        type="button"
-                        aria-label={`Tirar ${cidade}`}
-                        className="alvo-toque relative rounded-sm p-0.5 outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-ring/50"
-                        onClick={() =>
-                          field.onChange(field.value.filter((item) => item !== cidade))
-                        }
-                      >
-                        <XIcon className="size-3" />
-                      </button>
+                      <Dica texto={`Tirar ${cidade}`}>
+                        <button
+                          type="button"
+                          aria-label={`Tirar ${cidade}`}
+                          className="alvo-toque relative rounded-sm p-0.5 outline-none hover:bg-background/60 focus-visible:ring-2 focus-visible:ring-ring/50"
+                          onClick={() =>
+                            field.onChange(field.value.filter((item) => item !== cidade))
+                          }
+                        >
+                          <XIcon className="size-3" />
+                        </button>
+                      </Dica>
                     </Badge>
                   </li>
                 ))}
@@ -605,6 +611,7 @@ function BarraSalvar({
   aoDescartar: () => void
 }) {
   const presente = useIsPresent()
+  useReservarRodape(presente)
   const semMovimento = useReducedMotion()
   return (
     <motion.section

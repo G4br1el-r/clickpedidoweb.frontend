@@ -72,6 +72,18 @@ describe("BlocoMeta", () => {
     expect(useMetas.getState().metas.pizzaria).toBeUndefined()
   })
 
+  test("ao mudar a meta, o valor antigo já vem selecionado: digitar o novo valor substitui", async () => {
+    const usuario = userEvent.setup()
+    useMetas.getState().definir("pizzaria", { faturamento: 30_000, pedidos: null })
+    render(<BlocoMeta chave="pizzaria" situacao={SITUACAO} />)
+
+    await usuario.click(screen.getByRole("button", { name: "Mudar meta" }))
+    await usuario.keyboard("45000")
+    await usuario.click(screen.getByRole("button", { name: "Salvar meta" }))
+
+    expect(useMetas.getState().metas.pizzaria?.faturamento).toBe(45_000)
+  })
+
   test("a meta de uma filial fica guardada na chave dela", async () => {
     const usuario = userEvent.setup()
     render(<BlocoMeta chave="pizzaria-zona-sul" situacao={null} />)

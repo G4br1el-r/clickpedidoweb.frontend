@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest"
-import { normalizarPeriodo, periodoAnterior, periodoDoAtalho, rotuloDoPeriodo } from "./periodo"
+import {
+  chegaAteHoje,
+  cliqueNoCalendario,
+  normalizarPeriodo,
+  parametrosDoPeriodo,
+  periodoAnterior,
+  periodoDoAtalho,
+  rotuloDoPeriodo,
+} from "./periodo"
 
 const AGORA = new Date(2026, 10, 13, 20, 30)
 const dia = (data: Date) => data.toLocaleDateString("pt-BR")
@@ -82,5 +90,50 @@ describe("rotuloDoPeriodo", () => {
     expect(rotuloDoPeriodo(normalizarPeriodo({ de: "2026-11-05", ate: "2026-11-05" }, AGORA))).toBe(
       "05/11",
     )
+  })
+})
+
+describe("cliqueNoCalendario", () => {
+  const primeiro = new Date(2026, 11, 5)
+  const segundo = new Date(2026, 11, 1)
+
+  test("sem começo marcado, o clique marca o começo", () => {
+    expect(cliqueNoCalendario(null, primeiro)).toEqual({ inicio: primeiro })
+  })
+
+  test("com o começo marcado, o clique fecha o período, em qualquer ordem", () => {
+    expect(cliqueNoCalendario(primeiro, segundo)).toEqual({ de: segundo, ate: primeiro })
+    expect(cliqueNoCalendario(segundo, primeiro)).toEqual({ de: segundo, ate: primeiro })
+  })
+
+  test("o mesmo dia duas vezes vira um dia só", () => {
+    expect(cliqueNoCalendario(primeiro, new Date(2026, 11, 5, 15))).toEqual({
+      de: primeiro,
+      ate: primeiro,
+    })
+  })
+})
+
+describe("parametrosDoPeriodo", () => {
+  test("monta o de e o ate do endereço de Pedidos", () => {
+    expect(
+      parametrosDoPeriodo({ de: new Date(2026, 10, 2), ate: new Date(2026, 10, 13, 23) }),
+    ).toBe("de=2026-11-02&ate=2026-11-13")
+  })
+})
+
+describe("chegaAteHoje", () => {
+  const AGORA = new Date(2026, 10, 13, 20, 30)
+
+  test("o período que termina hoje está ao vivo", () => {
+    expect(chegaAteHoje({ de: new Date(2026, 10, 7), ate: new Date(2026, 10, 13) }, AGORA)).toBe(
+      true,
+    )
+  })
+
+  test("o período que terminou ontem ou antes não muda mais", () => {
+    expect(
+      chegaAteHoje({ de: new Date(2026, 10, 1), ate: new Date(2026, 10, 12, 23, 59) }, AGORA),
+    ).toBe(false)
   })
 })

@@ -1,5 +1,6 @@
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { beforeEach, describe, expect, test } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -15,14 +16,16 @@ import { ROLES_DEMO } from "@/lib/mock/equipe"
 import { FILIAIS_DEMO } from "@/lib/mock/filiais"
 import { PaginaEquipe } from "./pagina-equipe"
 
-function renderizar() {
+function renderizar(endereco = "") {
   return render(
-    <TooltipProvider>
-      <ProvedorDeTela tela="equipe">
-        <PaginaEquipe />
-      </ProvedorDeTela>
-      <Toaster />
-    </TooltipProvider>,
+    <NuqsTestingAdapter searchParams={endereco} hasMemory>
+      <TooltipProvider>
+        <ProvedorDeTela tela="equipe">
+          <PaginaEquipe />
+        </ProvedorDeTela>
+        <Toaster />
+      </TooltipProvider>
+    </NuqsTestingAdapter>,
   )
 }
 
@@ -56,6 +59,33 @@ describe("PaginaEquipe: funcionários", () => {
     expect(linha("Rafael Ribeiro").getByText("Centro")).toBeInTheDocument()
     expect(linha("Camila Pires").getByText("Zona Sul")).toBeInTheDocument()
     expect(linha("Juliana Pereira").getByText("Caixa, Entregador")).toBeInTheDocument()
+  })
+
+  test("a busca e a folha de filtros cortam a lista de funcionários", async () => {
+    const usuario = userEvent.setup()
+    renderizar()
+
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar funcionário" }), "camila")
+    expect(screen.getAllByRole("row").slice(1)).toHaveLength(1)
+    await usuario.clear(screen.getByRole("searchbox", { name: "Buscar funcionário" }))
+
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    await usuario.click(screen.getByRole("checkbox", { name: /^Entregador, \d+$/ }))
+    await usuario.click(screen.getByRole("button", { name: /^Ver \d+ funcionários?$/ }))
+
+    expect(screen.getByRole("row", { name: /Juliana Pereira/ })).toBeInTheDocument()
+    expect(screen.queryByRole("row", { name: /Rafael Ribeiro/ })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Tirar o filtro Perfil: Entregador" }),
+    ).toBeInTheDocument()
+  })
+
+  test("a aba fica no endereço", () => {
+    renderizar("?aba=perfis")
+    expect(screen.getByRole("tab", { name: "Perfis de acesso" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    )
   })
 
   test("só mostra os funcionários da loja escolhida", () => {
@@ -165,6 +195,20 @@ describe("PaginaEquipe: funcionários", () => {
     expect(useEquipe.getState().funcionarios.find((f) => f.id === "pizzaria-dono")?.ativo).toBe(
       true,
     )
+  })
+})
+
+describe("PaginaEquipe: filtro sem resultado", () => {
+  test("a busca que não acha funcionário avisa, e Limpar filtros traz a lista de volta", async () => {
+    const usuario = userEvent.setup()
+    renderizar()
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar funcionário" }), "zzz")
+
+    expect(await screen.findByText("Nenhum funcionário com esses filtros")).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Limpar filtros" }))
+
+    expect(screen.getByRole("searchbox", { name: "Buscar funcionário" })).toHaveValue("")
+    expect(screen.getAllByRole("row").length).toBeGreaterThan(1)
   })
 })
 
@@ -360,6 +404,37 @@ describe("PaginaEquipe: perfis de acesso", () => {
     await abrirPerfis()
 
     expect(screen.getByRole("button", { name: "Excluir perfil Dono" })).toBeDisabled()
+  })
+})
+
+describe("PaginaEquipe: fechar sem salvar", () => {
+  test("o funcionário com campos mudados pergunta antes de fechar pelo Esc", async () => {
+    const usuario = userEvent.setup()
+    renderizar()
+    await usuario.click(screen.getByRole("button", { name: "Novo funcionário" }))
+    const janela = within(screen.getByRole("dialog", { name: "Novo funcionário" }))
+    await usuario.type(janela.getByRole("textbox", { name: "Nome" }), "Ana")
+
+    await usuario.keyboard("{Escape}")
+    expect(screen.getByRole("alertdialog", { name: "Descartar as mudanças?" })).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Descartar" }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Novo funcionário" })).not.toBeInTheDocument(),
+    )
+  })
+
+  test("o perfil com campos mudados pergunta antes de fechar pelo Cancelar", async () => {
+    const usuario = userEvent.setup()
+    renderizar("?aba=perfis")
+    await usuario.click(screen.getByRole("button", { name: "Novo perfil" }))
+    const janela = within(screen.getByRole("dialog", { name: "Novo perfil" }))
+    await usuario.type(janela.getByRole("textbox", { name: "Nome do perfil" }), "Estoquista")
+
+    await usuario.click(janela.getByRole("button", { name: "Cancelar" }))
+    await usuario.click(screen.getByRole("button", { name: "Continuar editando" }))
+
+    expect(janela.getByRole("textbox", { name: "Nome do perfil" })).toHaveValue("Estoquista")
   })
 })
 

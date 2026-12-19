@@ -6,6 +6,11 @@ import {
   estadoDaMarcaGeral,
   marcadosVisiveis,
   marcarVarios,
+  ordemNoFimDaCategoria,
+  precoAjustado,
+  produtoEmOferta,
+  produtoNaCategoria,
+  produtoSemOferta,
   produtosQueMudam,
   textoDaConfirmacaoDeExclusao,
   textoDoLoteDeProdutos,
@@ -172,5 +177,93 @@ describe("textoDaConfirmacaoDeExclusao", () => {
       titulo: "Excluir 3 produtos?",
       descricao: "Eles saem do cardápio. Os pedidos antigos continuam com o nome dos itens.",
     })
+  })
+})
+
+describe("lote ampliado: destaque e oferta", () => {
+  it("destacar só mexe em quem não é destaque, e tirar só em quem é", () => {
+    const lista = [produto("a"), produto("b", { destaque: true })]
+    expect(ids(produtosQueMudam(lista, "destacar"))).toEqual(["a"])
+    expect(ids(produtosQueMudam(lista, "tirar-destaque"))).toEqual(["b"])
+    expect(campoDaAcao("destacar")).toBe("destaque")
+  })
+
+  it("tirar da oferta só vale para quem está em oferta", () => {
+    const lista = [produto("a"), produto("b", { oferta: true, preco: 40, precoOriginal: 50 })]
+    expect(ids(produtosQueMudam(lista, "tirar-oferta"))).toEqual(["b"])
+  })
+})
+
+describe("precoAjustado", () => {
+  it("aumenta ou diminui por porcentagem, arredondando para centavos", () => {
+    expect(precoAjustado(45, { modo: "percentual", direcao: "aumentar", quanto: 10 })).toBe(49.5)
+    expect(precoAjustado(33.33, { modo: "percentual", direcao: "diminuir", quanto: 15 })).toBe(
+      28.33,
+    )
+  })
+
+  it("aumenta ou diminui por valor em reais", () => {
+    expect(precoAjustado(45, { modo: "valor", direcao: "aumentar", quanto: 2.5 })).toBe(47.5)
+    expect(precoAjustado(45, { modo: "valor", direcao: "diminuir", quanto: 5 })).toBe(40)
+  })
+
+  it("preço que zeraria ou ficaria negativo não vale", () => {
+    expect(precoAjustado(4, { modo: "valor", direcao: "diminuir", quanto: 4 })).toBeNull()
+    expect(precoAjustado(4, { modo: "percentual", direcao: "diminuir", quanto: 100 })).toBeNull()
+  })
+})
+
+describe("produtoEmOferta e produtoSemOferta", () => {
+  it("a oferta guarda o preço atual como preço de e aplica o desconto", () => {
+    expect(produtoEmOferta(produto("a", { preco: 50, oferta: false }), 20)).toMatchObject({
+      preco: 40,
+      precoOriginal: 50,
+      oferta: true,
+    })
+  })
+
+  it("quem já está em oferta tem o desconto refeito sobre o preço de", () => {
+    const emOferta = produto("a", { preco: 45, precoOriginal: 50, oferta: true })
+    expect(produtoEmOferta(emOferta, 30)).toMatchObject({ preco: 35, precoOriginal: 50 })
+  })
+
+  it("sair da oferta volta ao preço de e apaga o preço de", () => {
+    const sem = produtoSemOferta(produto("a", { preco: 40, precoOriginal: 50, oferta: true }))
+    expect(sem).toMatchObject({ preco: 50, oferta: false })
+    expect(sem).not.toHaveProperty("precoOriginal")
+  })
+})
+
+describe("mover de categoria", () => {
+  const lista = [
+    produto("a", { categoriaId: "x", ordem: 1 }),
+    produto("b", { categoriaId: "x", ordem: 4 }),
+    produto("c", { categoriaId: "y", ordem: 2 }),
+  ]
+
+  it("a ordem nova é depois do último da categoria; categoria vazia começa em 1", () => {
+    expect(ordemNoFimDaCategoria(lista, "x")).toBe(5)
+    expect(ordemNoFimDaCategoria(lista, "z")).toBe(1)
+  })
+
+  it("o produto vai para a categoria no fim da lista dela", () => {
+    expect(produtoNaCategoria(lista[2], "x", lista)).toMatchObject({ categoriaId: "x", ordem: 5 })
+  })
+
+  it("mover para a mesma categoria não muda nada", () => {
+    expect(ids(produtosQueMudam(lista, { mover: "x" }))).toEqual(["c"])
+  })
+})
+
+describe("textoDoResultado do lote ampliado", () => {
+  it("cada ação tem a sua frase", () => {
+    expect(textoDoResultado("destacar", 2, 0).sucesso).toBe("2 produtos ficaram em destaque.")
+    expect(textoDoResultado({ mover: "x" }, 1, 0).sucesso).toBe("1 produto mudou de categoria.")
+    expect(textoDoResultado("preco", 3, 1)).toEqual({
+      sucesso: "3 produtos tiveram o preço ajustado.",
+      erro: "1 produto não mudou. Confira e tente de novo.",
+    })
+    expect(textoDoResultado("oferta", 1, 0).sucesso).toBe("1 produto entrou em oferta.")
+    expect(textoDoResultado("tirar-oferta", 2, 0).sucesso).toBe("2 produtos saíram da oferta.")
   })
 })

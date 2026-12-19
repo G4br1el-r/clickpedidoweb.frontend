@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
@@ -16,12 +17,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -66,6 +69,31 @@ describe("PaginaMotoboys", () => {
       expect.stringContaining("https://wa.me/5512992318844"),
     )
     expect(thiago.getByRole("cell", { name: /^\d+$/ })).toBeInTheDocument()
+  })
+
+  test("busca pelo nome e a folha separa quem está em rota", async () => {
+    const [naRua] = (await api().pedidos.listar({ status: ["saiu-para-entrega"] })).filter(
+      (pedido) => pedido.tipo === "entrega",
+    )
+    await api().pedidos.atribuirMotoboy(naRua.id, "moto-2")
+    const usuario = await abrir()
+
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar motoboy" }), "diego")
+    await waitFor(() => expect(screen.getAllByRole("row").slice(1)).toHaveLength(1))
+    await usuario.clear(screen.getByRole("searchbox", { name: "Buscar motoboy" }))
+
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    await usuario.click(screen.getByRole("checkbox", { name: /^Em rota, \d+$/ }))
+    await usuario.click(screen.getByRole("button", { name: /^Ver \d+ motoboys?$/ }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    expect(screen.getByRole("row", { name: /Thiago Neves/ })).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole("row", { name: /Diego Ramos/ })).not.toBeInTheDocument(),
+    )
+    expect(
+      screen.getByRole("button", { name: "Tirar o filtro Agora: Em rota" }),
+    ).toBeInTheDocument()
   })
 
   test("novo motoboy e editar o nome", async () => {
@@ -155,6 +183,19 @@ describe("PaginaMotoboys", () => {
     await api().definirEntrega(false)
     await abrir()
     expect(screen.getByText("A loja não está aceitando entregas agora.")).toBeInTheDocument()
+  })
+})
+
+describe("PaginaMotoboys: filtro sem resultado", () => {
+  test("a busca que não acha ninguém avisa, e Limpar filtros traz a lista de volta", async () => {
+    const usuario = await abrir()
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar motoboy" }), "zzz")
+
+    expect(await screen.findByText("Nenhum motoboy com esses filtros")).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Limpar filtros" }))
+
+    expect(screen.getByRole("searchbox", { name: "Buscar motoboy" })).toHaveValue("")
+    await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(1))
   })
 })
 

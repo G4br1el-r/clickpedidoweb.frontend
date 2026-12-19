@@ -2,6 +2,7 @@
 
 import { EllipsisIcon, PrinterIcon, ReceiptTextIcon } from "lucide-react"
 import Link from "next/link"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -22,17 +23,19 @@ export function MenuMais({
 }) {
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="outline"
-          size="icon-sm"
-          aria-label="Mais ações"
-          className="min-h-11 min-w-11 md:hidden"
-        >
-          <EllipsisIcon />
-        </Button>
-      </DropdownMenuTrigger>
+      <Dica texto="Mais ações">
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            aria-label="Mais ações"
+            className="min-h-11 min-w-11 md:hidden"
+          >
+            <EllipsisIcon />
+          </Button>
+        </DropdownMenuTrigger>
+      </Dica>
       <DropdownMenuContent align="end">
         <DropdownMenuItem
           disabled={desabilitado || imprimindo}

@@ -1,6 +1,5 @@
 "use client"
 
-import { format } from "date-fns"
 import { useMemo } from "react"
 import { Progress } from "@/components/ui/progress"
 import {
@@ -25,6 +24,7 @@ import {
 } from "@/lib/admin/regras/dashboard/operacao"
 import { MINUTOS_DE_ATRASO } from "@/lib/admin/regras/fila"
 import type { Periodo } from "@/lib/admin/regras/periodo"
+import { parametrosDoPeriodo } from "@/lib/admin/regras/periodo"
 import { rotuloCanal, rotuloMotivo } from "@/lib/admin/regras/rotulos"
 import { type SegmentoPainelId, temModulo } from "@/lib/admin/segmentos-painel"
 import { emReais, plural } from "@/lib/formato"
@@ -34,8 +34,6 @@ import { Numero } from "../numero"
 import { ListaDeFatias, Secao } from "../partes"
 
 const porcento = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
-
-const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
 const ETAPAS = [
   ["aceite", "Aceite"],
@@ -65,7 +63,7 @@ export function AbaOperacao({
   const pontual = useMemo(() => pontualidade(pedidos, periodo), [pedidos, periodo])
   const mesas = useMemo(() => mesasDoPeriodo(pedidos, periodo), [pedidos, periodo])
   const totalDasMesas = mesas.porGarcom.reduce((soma, garcom) => soma + garcom.total, 0)
-  const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
+  const noPeriodo = parametrosDoPeriodo(periodo)
   const etapas = ETAPAS.flatMap(([chave, nome]) => {
     const tempo: Tempo = tempos[chave]
     return tempo.pedidos > 0 ? [{ chave, nome, tempo }] : []

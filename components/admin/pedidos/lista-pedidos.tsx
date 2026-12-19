@@ -21,11 +21,10 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ChevronsUpDownIcon,
-  SearchIcon,
   SearchXIcon,
-  XIcon,
 } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -36,7 +35,6 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import {
   Table,
   TableBody,
@@ -45,32 +43,49 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import type { Motoboy, Pedido } from "@/lib/admin/dados/tipos"
+import { useAcao } from "@/lib/admin/acesso"
+import type {
+  FormaPagamento,
+  MotivoCancelamento,
+  Motoboy,
+  OrigemPedido,
+  Pedido,
+  StatusPedido,
+  TipoPedido,
+} from "@/lib/admin/dados/tipos"
+import { quantosFiltrosAtivos, type ValoresDosFiltros } from "@/lib/admin/filtros/estado"
 import {
-  contarPor,
+  camposDosFiltrosDePedidos,
+  VISOES_PRONTAS_DE_PEDIDOS,
+} from "@/lib/admin/regras/campos-filtro-pedidos"
+import { COLUNAS_DO_CSV_DE_PEDIDOS } from "@/lib/admin/regras/csv-pedidos"
+import {
+  type FiltrosLista,
   filtrarPedidos,
-  SEM_MOTOBOY,
+  type MotivoDoFiltro,
   totaisDaLista,
 } from "@/lib/admin/regras/filtro-pedidos"
-import { alternarSelecao } from "@/lib/admin/regras/lote-pedidos"
+import { alternarSelecao, divisaoDoLote } from "@/lib/admin/regras/lote-pedidos"
 import { formatarTelefone } from "@/lib/admin/regras/mensagens"
-import {
-  rotuloCanal,
-  rotuloMotivo,
-  rotuloOrigem,
-  rotuloPagamento,
-} from "@/lib/admin/regras/rotulos"
-import { rotuloStatusComum } from "@/lib/admin/regras/status"
+import { pedidosEscondidos } from "@/lib/admin/regras/pedidos-escondidos"
+import { rotuloCanal, rotuloPagamento } from "@/lib/admin/regras/rotulos"
+import { linhaVizinha } from "@/lib/admin/regras/teclado-da-lista"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { cn } from "@/lib/utils"
 import { EtiquetaDeFilial } from "../filial-do-cadastro"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
+import { BaixarCsv, useBaixarCsv } from "../visao-geral/exportar"
 import { BarraDeLote } from "./barra-de-lote"
 import { type ColunaOrdenavel, useEstadoLista, usePedidoAberto } from "./estado-lista"
-import { FiltroFacetado, type OpcaoFacetada } from "./filtro-facetado"
-import { rotuloSituacao, SeloStatus } from "./selos"
+import { rotuloSituacao, SeloStatus, TempoNaEtapa } from "./selos"
+import { useTecladoDaLista } from "./use-teclado-da-lista"
 
 const POR_PAGINA = 20
+const lista = <T extends string>(valores: readonly string[] | undefined) =>
+  valores?.length ? (valores as T[]) : null
 const quando = (pedido: Pedido) => format(new Date(pedido.criadoEm), "dd/MM HH:mm")
 
 /** Ordenação e paginação no navegador: só os recursos usados entram no pacote. */
@@ -119,6 +134,7 @@ const COLUNAS: ColumnDef<typeof recursos, Pedido>[] = [
         <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground md:hidden">
           <span className="tabular-nums">{quando(row.original)}</span>
           <SeloStatus pedido={row.original} />
+          <TempoNaEtapa pedido={row.original} />
         </span>
       </div>
     ),
@@ -168,22 +184,27 @@ const COLUNAS: ColumnDef<typeof recursos, Pedido>[] = [
     id: "status",
     header: "Status",
     enableSorting: false,
-    cell: ({ row }) => <SeloStatus pedido={row.original} />,
+    cell: ({ row }) => (
+      <span className="flex flex-col items-start gap-1">
+        <SeloStatus pedido={row.original} />
+        <TempoNaEtapa pedido={row.original} />
+      </span>
+    ),
     meta: { classe: "hidden md:table-cell" } satisfies Meta,
   },
 ]
 
-function opcoesDe<K extends "status" | "tipo" | "pagamento">(
-  pedidos: Pedido[],
-  campo: K,
-  rotulo: (valor: Pedido[K]) => string,
-): OpcaoFacetada[] {
-  return [...contarPor(pedidos, campo)].map(([valor, quantidade]) => ({
-    valor: String(valor),
-    rotulo: rotulo(valor),
-    quantidade,
-  }))
-}
+const NO_ENDERECO = {
+  busca: "busca",
+  status: "status",
+  tipos: "canal",
+  pagamentos: "pagamento",
+  origens: "origem",
+  clientes: "cliente",
+  motivos: "motivo",
+  bairros: "bairro",
+  motoboys: "motoboy",
+} as const satisfies Record<keyof FiltrosLista, string>
 
 /** Tabela de pedidos com busca, filtros com contagem, ordenação e paginação, tudo no endereço. */
 export function ListaPedidos({
@@ -191,6 +212,9 @@ export function ListaPedidos({
   motoboys = [],
   aoAvancarLote,
   avancandoLote = false,
+  aoCancelarLote,
+  aoImprimirLote,
+  aoAtribuirMotoboy,
 }: {
   pedidos: Pedido[]
   /** Para dar nome ao motoboy na etiqueta do filtro. */
@@ -198,26 +222,31 @@ export function ListaPedidos({
   /** Com esta ação, a lista ganha caixas de seleção e a barra para avançar vários de uma vez. */
   aoAvancarLote?: (pedidos: Pedido[]) => unknown
   avancandoLote?: boolean
+  aoCancelarLote?: (pedidos: Pedido[], motivo: MotivoCancelamento | undefined) => unknown
+  aoImprimirLote?: (pedidos: Pedido[]) => void
+  aoAtribuirMotoboy?: (pedidos: Pedido[], motoboyId: string) => unknown
 }) {
   const [estado, setEstado] = useEstadoLista()
   const [, abrirPedido] = usePedidoAberto()
   const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(new Set())
+  const { permitido: podeEditar } = useAcao("editar")
+  const [filtrosAbertos, setFiltrosAbertos] = useState(false)
+  const corpo = useRef<HTMLTableSectionElement>(null)
+  const comLote = Boolean(aoAvancarLote) && podeEditar
 
-  const filtrados = useMemo(
-    () =>
-      filtrarPedidos(pedidos, {
-        busca: estado.busca,
-        status: estado.status,
-        tipos: estado.canal,
-        pagamentos: estado.pagamento,
-        origens: estado.origem,
-        clientes: estado.cliente,
-        motivos: estado.motivo,
-        bairros: estado.bairro,
-        motoboys: estado.motoboy,
-      }),
+  const filtros = useMemo<FiltrosLista>(
+    () => ({
+      busca: estado.busca,
+      status: estado.status,
+      tipos: estado.canal,
+      pagamentos: estado.pagamento,
+      origens: estado.origem,
+      clientes: estado.cliente,
+      motivos: estado.motivo,
+      bairros: estado.bairro,
+      motoboys: estado.motoboy,
+    }),
     [
-      pedidos,
       estado.busca,
       estado.status,
       estado.canal,
@@ -229,50 +258,43 @@ export function ListaPedidos({
       estado.motoboy,
     ],
   )
+  const filtrados = useMemo(() => filtrarPedidos(pedidos, filtros), [pedidos, filtros])
+  const campos = useMemo(
+    () => camposDosFiltrosDePedidos(pedidos, filtros, motoboys),
+    [pedidos, filtros, motoboys],
+  )
+  const valores: ValoresDosFiltros = {
+    status: estado.status,
+    canal: estado.canal,
+    pagamento: estado.pagamento,
+    origem: estado.origem,
+    motivo: estado.motivo,
+    bairro: estado.bairro,
+    motoboy: estado.motoboy,
+    cliente: estado.cliente,
+  }
   const totais = totaisDaLista(filtrados)
-  const temFiltro =
-    estado.busca !== "" ||
-    estado.status.length +
-      estado.canal.length +
-      estado.pagamento.length +
-      estado.origem.length +
-      estado.cliente.length +
-      estado.motivo.length +
-      estado.bairro.length +
-      estado.motoboy.length >
-      0
-  // Filtros que só chegam pelo endereço (das abas da visão geral): uma etiqueta para tirar cada um.
-  const etiquetas = [
-    ...estado.origem.map((origem) => ({
-      chave: `origem:${origem}`,
-      texto: `Origem: ${rotuloOrigem(origem)}`,
-      tirar: () => ({ origem: estado.origem.filter((outra) => outra !== origem) }),
-    })),
-    ...estado.cliente.map((telefone) => ({
-      chave: `cliente:${telefone}`,
-      texto: `Cliente: ${formatarTelefone(telefone)}`,
-      tirar: () => ({ cliente: estado.cliente.filter((outro) => outro !== telefone) }),
-    })),
-    ...estado.motivo.map((motivo) => ({
-      chave: `motivo:${motivo}`,
-      texto: `Motivo: ${rotuloMotivo(motivo === "nao-informado" ? undefined : motivo)}`,
-      tirar: () => ({ motivo: estado.motivo.filter((outro) => outro !== motivo) }),
-    })),
-    ...estado.bairro.map((bairro) => ({
-      chave: `bairro:${bairro}`,
-      texto: `Bairro: ${bairro}`,
-      tirar: () => ({ bairro: estado.bairro.filter((outro) => outro !== bairro) }),
-    })),
-    ...estado.motoboy.map((id) => ({
-      chave: `motoboy:${id}`,
-      texto: `Motoboy: ${
-        id === SEM_MOTOBOY
-          ? "Sem motoboy"
-          : (motoboys.find((motoboy) => motoboy.id === id)?.nome ?? id)
-      }`,
-      tirar: () => ({ motoboy: estado.motoboy.filter((outro) => outro !== id) }),
-    })),
-  ]
+  const escondidos = useMemo(
+    () => (filtrados.length === 0 ? pedidosEscondidos(pedidos, filtros) : null),
+    [filtrados.length, pedidos, filtros],
+  )
+  const nomeDoFiltro = (chave: keyof FiltrosLista) =>
+    chave === "busca"
+      ? "a busca"
+      : (campos.find((campo) => campo.id === NO_ENDERECO[chave])?.titulo ?? chave)
+  const temFiltro = estado.busca !== "" || quantosFiltrosAtivos(valores) > 0
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setEstado({
+      status: lista<StatusPedido>(novos.status),
+      canal: lista<TipoPedido>(novos.canal),
+      pagamento: lista<FormaPagamento>(novos.pagamento),
+      origem: lista<OrigemPedido>(novos.origem),
+      motivo: lista<MotivoDoFiltro>(novos.motivo),
+      bairro: lista(novos.bairro),
+      motoboy: lista(novos.motoboy),
+      cliente: lista(novos.cliente),
+      pagina: null,
+    })
 
   const paginas = Math.max(1, Math.ceil(filtrados.length / POR_PAGINA))
   const ordenacao: SortingState = [{ id: estado.ordem, desc: estado.crescente !== "sim" }]
@@ -308,7 +330,11 @@ export function ListaPedidos({
     selecionados.has(chaveDaLinha(pedido)),
   ).length
   // Só conta quem ainda aparece na lista: um filtro novo não deixa pedido escondido marcado.
-  const marcados = filtrados.filter((pedido) => selecionados.has(chaveDaLinha(pedido)))
+  const marcados = tabela
+    .getPrePaginatedRowModel()
+    .rows.map((linha) => linha.original)
+    .filter((pedido) => selecionados.has(chaveDaLinha(pedido)))
+  const baixarCsv = useBaixarCsv()
   const marcarPagina = (marcar: boolean) =>
     setSelecionados((atual) => {
       const novo = new Set(atual)
@@ -318,12 +344,37 @@ export function ListaPedidos({
       }
       return novo
     })
-  const avancarLote = (lote: Pedido[]) => {
-    const resultado = aoAvancarLote?.(lote)
+  const limparDepois = (resultado: unknown) => {
     const limparSelecao = () => setSelecionados(new Set())
     if (resultado instanceof Promise) void resultado.then(limparSelecao)
     else limparSelecao()
   }
+  const avancarLote = (lote: Pedido[]) => limparDepois(aoAvancarLote?.(lote))
+
+  const linhas = () => [...(corpo.current?.querySelectorAll<HTMLElement>(":scope > tr") ?? [])]
+  useTecladoDaLista(corpo, (acao, alvo) => {
+    if (acao === "filtros") {
+      setFiltrosAbertos(true)
+      return true
+    }
+    const todas = linhas()
+    const daLinha = alvo?.closest("tr")
+    const atual = daLinha ? todas.indexOf(daLinha) : -1
+    if (acao === "proximo" || acao === "anterior") {
+      const destino = linhaVizinha(atual < 0 ? null : atual, todas.length, acao)
+      if (destino === null) return false
+      todas[destino].focus()
+      return true
+    }
+    const pedido = atual < 0 ? undefined : paginaAtual[atual]
+    if (!pedido) return false
+    if (acao === "abrir") abrirPedido(pedido)
+    if (acao === "marcar" && comLote)
+      setSelecionados((selecao) => alternarSelecao(selecao, chaveDaLinha(pedido)))
+    if (acao === "avancar" && comLote && divisaoDoLote([pedido]).avancaveis.length > 0)
+      avancarLote([pedido])
+    return true
+  })
 
   const limpar = () =>
     setEstado({
@@ -341,64 +392,29 @@ export function ListaPedidos({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-        <InputGroup className="lg:max-w-xs">
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            aria-label="Buscar pedido"
-            placeholder="Nº, cliente, telefone ou item"
-            value={estado.busca}
-            onChange={(evento) => setEstado({ busca: evento.target.value || null, pagina: null })}
-          />
-        </InputGroup>
+      <div className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <FiltroFacetado
-            titulo="Status"
-            opcoes={opcoesDe(pedidos, "status", rotuloStatusComum)}
-            selecionados={estado.status}
-            aoMudar={(valores) =>
-              setEstado({ status: valores as typeof estado.status, pagina: null })
-            }
+          <BuscaDaLista
+            rotulo="Buscar pedido"
+            placeholder="Nº, cliente, telefone ou item"
+            valor={estado.busca}
+            aoMudar={(busca) => setEstado({ busca: busca || null, pagina: null })}
+            className="flex-1 max-sm:basis-full md:w-80 md:flex-none"
           />
-          <FiltroFacetado
-            titulo="Canal"
-            opcoes={opcoesDe(pedidos, "tipo", rotuloCanal)}
-            selecionados={estado.canal}
-            aoMudar={(valores) =>
-              setEstado({ canal: valores as typeof estado.canal, pagina: null })
-            }
+          <FiltrosDaLista
+            tela="pedidos"
+            campos={campos}
+            valores={valores}
+            aoMudar={mudarFiltros}
+            resultados={filtrados.length}
+            rotuloResultados={(quantos) => plural(quantos, "pedido", "pedidos")}
+            visoesProntas={VISOES_PRONTAS_DE_PEDIDOS}
+            aberta={filtrosAbertos}
+            aoMudarAberta={setFiltrosAbertos}
           />
-          <FiltroFacetado
-            titulo="Pagamento"
-            opcoes={opcoesDe(pedidos, "pagamento", rotuloPagamento)}
-            selecionados={estado.pagamento}
-            aoMudar={(valores) =>
-              setEstado({ pagamento: valores as typeof estado.pagamento, pagina: null })
-            }
-          />
-          {etiquetas.map((etiqueta) => (
-            <Button
-              key={etiqueta.chave}
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label={`Tirar o filtro ${etiqueta.texto}`}
-              onClick={() => setEstado({ ...etiqueta.tirar(), pagina: null })}
-            >
-              {etiqueta.texto}
-              <XIcon data-icon="inline-end" />
-            </Button>
-          ))}
-          {temFiltro && (
-            <Button type="button" variant="ghost" size="sm" onClick={limpar}>
-              <XIcon data-icon="inline-start" />
-              Limpar
-            </Button>
-          )}
+          <BaixarCsv tabela="Pedidos" colunas={COLUNAS_DO_CSV_DE_PEDIDOS} linhas={filtrados} />
         </div>
+        <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
       </div>
 
       <p className="text-sm text-muted-foreground" aria-live="polite">
@@ -416,13 +432,26 @@ export function ListaPedidos({
               {temFiltro ? "Nenhum pedido com esses filtros" : "Nenhum pedido neste período"}
             </EmptyTitle>
             <EmptyDescription>
-              {temFiltro
-                ? "Mude a busca, os filtros ou o período."
-                : "Escolha outro período para ver mais pedidos."}
+              {temFiltro && escondidos && escondidos.total > 0
+                ? `Sem filtro nenhum, o período tem ${plural(escondidos.total, "pedido", "pedidos")}.`
+                : temFiltro
+                  ? "Mude a busca, os filtros ou o período."
+                  : "Escolha outro período para ver mais pedidos."}
             </EmptyDescription>
           </EmptyHeader>
           {temFiltro && (
-            <EmptyContent>
+            <EmptyContent className="flex-row flex-wrap justify-center">
+              {escondidos?.filtros.map(({ chave, quantos }) => (
+                <Button
+                  key={chave}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEstado({ [NO_ENDERECO[chave]]: null, pagina: null })}
+                >
+                  {`Tirar ${nomeDoFiltro(chave)}: ${quantos === 1 ? "volta 1 pedido" : `voltam ${quantos} pedidos`}`}
+                </Button>
+              ))}
               <Button type="button" size="sm" onClick={limpar}>
                 Limpar filtros
               </Button>
@@ -452,7 +481,7 @@ export function ListaPedidos({
                           "max-sm:px-1",
                           // Com a caixa de seleção, o título "Nº" divide a coluna com ela e não quebra.
                           cabecalho.column.id === "numero" &&
-                            aoAvancarLote &&
+                            comLote &&
                             "whitespace-nowrap sm:w-24",
                         )}
                         aria-sort={
@@ -463,7 +492,7 @@ export function ListaPedidos({
                               : undefined
                         }
                       >
-                        {cabecalho.column.id === "numero" && aoAvancarLote && (
+                        {cabecalho.column.id === "numero" && comLote && (
                           <Checkbox
                             aria-label="Selecionar todos desta página"
                             className="mr-2 align-middle"
@@ -504,11 +533,12 @@ export function ListaPedidos({
                 </TableRow>
               ))}
             </TableHeader>
-            <TableBody>
+            <TableBody ref={corpo}>
               {tabela.getRowModel().rows.map((linha) => (
                 <TableRow
                   key={linha.id}
-                  className="cursor-pointer"
+                  tabIndex={-1}
+                  className="cursor-pointer outline-none focus-visible:bg-muted focus-visible:shadow-[inset_3px_0_0_var(--ring)]"
                   onClick={() => abrirPedido(linha.original)}
                 >
                   {linha.getAllCells().map((celula) => {
@@ -517,7 +547,7 @@ export function ListaPedidos({
                       <TableCell key={celula.id} className={cn(meta?.classe, "max-sm:px-1")}>
                         {celula.column.id === "numero" ? (
                           <span className="inline-flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2">
-                            {aoAvancarLote && (
+                            {comLote && (
                               <Checkbox
                                 aria-label={`Selecionar o pedido #${linha.original.numero}`}
                                 checked={selecionados.has(chaveDaLinha(linha.original))}
@@ -555,12 +585,39 @@ export function ListaPedidos({
         </div>
       )}
 
-      {aoAvancarLote && (
+      {comLote && (
         <BarraDeLote
           selecionados={marcados}
           aoAvancar={avancarLote}
           aoLimpar={() => setSelecionados(new Set())}
           avancando={avancandoLote}
+          aoCancelar={
+            aoCancelarLote
+              ? (lote, motivo) => limparDepois(aoCancelarLote(lote, motivo))
+              : undefined
+          }
+          aoImprimir={aoImprimirLote}
+          motoboy={
+            aoAtribuirMotoboy
+              ? {
+                  opcoes: motoboys,
+                  aoAtribuir: (lote, motoboyId) => limparDepois(aoAtribuirMotoboy(lote, motoboyId)),
+                }
+              : undefined
+          }
+          aoExportar={
+            baixarCsv ? (lote) => baixarCsv(COLUNAS_DO_CSV_DE_PEDIDOS, lote, "seleção") : undefined
+          }
+          todos={
+            paginaAtual.length > 0 &&
+            marcadosNaPagina === paginaAtual.length &&
+            marcados.length < filtrados.length
+              ? {
+                  quantos: filtrados.length,
+                  aoSelecionar: () => setSelecionados(new Set(filtrados.map(chaveDaLinha))),
+                }
+              : undefined
+          }
         />
       )}
 
@@ -569,26 +626,30 @@ export function ListaPedidos({
           <span className="text-sm text-muted-foreground tabular-nums">
             Página {estado.pagina} de {paginas}
           </span>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Página anterior"
-            disabled={estado.pagina <= 1}
-            onClick={() => setEstado({ pagina: estado.pagina - 1 })}
-          >
-            <ChevronLeftIcon />
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label="Próxima página"
-            disabled={estado.pagina >= paginas}
-            onClick={() => setEstado({ pagina: estado.pagina + 1 })}
-          >
-            <ChevronRightIcon />
-          </Button>
+          <Dica texto="Página anterior">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Página anterior"
+              disabled={estado.pagina <= 1}
+              onClick={() => setEstado({ pagina: estado.pagina - 1 })}
+            >
+              <ChevronLeftIcon />
+            </Button>
+          </Dica>
+          <Dica texto="Próxima página">
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label="Próxima página"
+              disabled={estado.pagina >= paginas}
+              onClick={() => setEstado({ pagina: estado.pagina + 1 })}
+            >
+              <ChevronRightIcon />
+            </Button>
+          </Dica>
         </div>
       )}
     </div>

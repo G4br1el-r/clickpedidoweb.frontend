@@ -21,6 +21,8 @@ export type Funcionario = {
   nome: string
   telefone: string
   email: string
+  /** Endereço da foto de perfil. Sem ela, o painel mostra as iniciais. */
+  foto?: string
   rolesIds: string[]
   filiaisIds: FilialId[]
   todasAsFiliais: boolean

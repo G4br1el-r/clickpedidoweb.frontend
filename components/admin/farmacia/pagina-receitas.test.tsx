@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
@@ -17,12 +18,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -67,6 +70,29 @@ describe("PaginaReceitas", () => {
     expect(ana.getByText("Amoxicilina 500 mg")).toBeInTheDocument()
     expect(ana.getByText("Tarja vermelha · retém receita")).toBeInTheDocument()
     expect(ana.getByText("Válida até 21/11/2026")).toBeInTheDocument()
+  })
+
+  test("a busca e a folha de filtros cortam as receitas, e as abas contam o que sobra", async () => {
+    const usuario = await abrir()
+
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar receita" }), "bruno")
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(1))
+    expect(screen.getByRole("tab", { name: /Aguardando 1/ })).toBeInTheDocument()
+    await usuario.clear(screen.getByRole("searchbox", { name: "Buscar receita" }))
+
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    await usuario.click(screen.getByRole("checkbox", { name: /^Com pendência, \d+$/ }))
+    await usuario.click(screen.getByRole("button", { name: /^Ver \d+ receitas?$/ }))
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    expect(
+      screen.getByRole("button", { name: "Tirar o filtro Conferência: Com pendência" }),
+    ).toBeInTheDocument()
+    await waitFor(() => {
+      for (const cartao of screen.getAllByRole("article")) {
+        expect(within(cartao).getByRole("button", { name: "Aprovar" })).toBeDisabled()
+      }
+    })
   })
 
   test("receita com pendência mostra o motivo e não deixa aprovar", async () => {

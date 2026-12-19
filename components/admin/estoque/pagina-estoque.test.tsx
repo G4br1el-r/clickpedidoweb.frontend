@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
@@ -18,12 +19,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -46,6 +49,17 @@ async function abrir() {
   )
   await screen.findByRole("table", { name: "Estoque" }, { timeout: 8000 })
   return usuario
+}
+
+async function filtrarPelaFolha(
+  usuario: ReturnType<typeof userEvent.setup>,
+  opcao: string,
+  resultado: string,
+) {
+  await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+  await usuario.click(screen.getByRole("checkbox", { name: opcao }))
+  await usuario.click(screen.getByRole("button", { name: resultado }))
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
 }
 
 const linha = (nome: string) => within(screen.getByRole("row", { name: nome }))
@@ -86,11 +100,13 @@ describe("PaginaEstoque", { timeout: 15_000 }, () => {
     // Saldo × custo do produto (dados v3: o custo vem do cardápio, de 31% a 59% do preço).
     expect(resumo.getByText("R$ 102.622,39")).toBeInTheDocument()
 
-    const situacao = screen.getByRole("radiogroup", { name: "Situação" })
-    expect(within(situacao).getByRole("radio", { name: "Controlados 120" })).toBeChecked()
-    expect(within(situacao).getByRole("radio", { name: "OK 103" })).toBeInTheDocument()
-    expect(within(situacao).getByRole("radio", { name: "Zerado 5" })).toBeInTheDocument()
-    await usuario.click(within(situacao).getByRole("radio", { name: "Baixo 12" }))
+    expect(screen.queryByRole("radiogroup", { name: "Situação" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("combobox", { name: "Categoria" })).not.toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    expect(screen.getByRole("checkbox", { name: "OK, 103" })).toBeInTheDocument()
+    expect(screen.getByRole("checkbox", { name: "Zerado, 5" })).toBeInTheDocument()
+    await usuario.click(screen.getByRole("checkbox", { name: "Baixo, 12" }))
+    await usuario.click(screen.getByRole("button", { name: "Ver 12 produtos" }))
     // Os produtos filtrados saem com um fade curto: a tabela fecha em 12 linhas logo depois.
     const tabela = within(screen.getByRole("table", { name: "Estoque" }))
     await waitFor(() => expect(tabela.getAllByRole("row").slice(1)).toHaveLength(12))
@@ -235,11 +251,7 @@ describe("PaginaEstoque: carregamento e lote", { timeout: 15_000 }, () => {
 
   test("o marcador do cabeçalho seleciona todos os produtos da lista filtrada", async () => {
     const usuario = await abrir()
-    await usuario.click(
-      within(screen.getByRole("radiogroup", { name: "Situação" })).getByRole("radio", {
-        name: "Baixo 12",
-      }),
-    )
+    await filtrarPelaFolha(usuario, "Baixo, 12", "Ver 12 produtos")
     await waitFor(() => expect(screen.getAllByRole("row")).toHaveLength(13))
     await usuario.click(
       screen.getByRole("checkbox", { name: "Selecionar todos os produtos da lista" }),

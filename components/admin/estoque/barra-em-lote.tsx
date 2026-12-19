@@ -4,6 +4,7 @@ import { XIcon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
 import type { ReactNode } from "react"
 import { Button } from "@/components/ui/button"
+import { useReservarRodape } from "@/lib/admin/rodape-reservado"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 
 /**
@@ -26,6 +27,7 @@ export function BarraEmLote({
   aoLimpar: () => void
   children: ReactNode
 }) {
+  useReservarRodape(aberta)
   return (
     <AnimatePresence>
       {aberta && (

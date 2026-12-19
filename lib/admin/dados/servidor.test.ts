@@ -5,6 +5,7 @@ import { catalogoDeTeste } from "./catalogo-de-teste"
 import { carregarCatalogo } from "./catalogos"
 import {
   criarServidor,
+  type LancamentoMesa,
   type NovoAgendamento,
   type PagamentoMesa,
   type Servidor,
@@ -468,6 +469,55 @@ describe("servidor de demonstração", () => {
         itens: [venda.itens[0]],
       })
       expect(pedido.itens[0]).toMatchObject({ precoUnitario: 21, total: 42 })
+    })
+
+    test("produto por quilo entra com o peso da balança e o preço sai do quilo", async () => {
+      const api = acougue()
+      const corte = (await api.produtos.listar()).find(
+        (produto) =>
+          produto.unidade === "kg" &&
+          produto.disponivel &&
+          !produto.grupos.some((grupo) => grupo.ativo),
+      )
+      if (!corte) throw new Error("O açougue de demonstração precisa de um corte por quilo")
+      await api.produtos.salvar({ ...corte, preco: 49.9, precoBalcao: undefined })
+
+      const pedido = await api.pdv.finalizar({
+        itens: [{ produtoId: corte.id, escolhas: {}, quantidade: 1, pesoGramas: 600 }],
+        pagamento: "pix",
+        desconto: { modo: "reais", valor: 0 },
+        concluida: true,
+      })
+
+      expect(pedido.itens[0]).toMatchObject({
+        quantidade: 1,
+        pesoGramas: 600,
+        precoKg: 49.9,
+        pesoReal: 600,
+        precoUnitario: 29.94,
+        total: 29.94,
+      })
+      expect(pedido.total).toBe(29.94)
+    })
+
+    test("produto por quilo sem peso é recusado", async () => {
+      const api = acougue()
+      const corte = (await api.produtos.listar()).find(
+        (produto) =>
+          produto.unidade === "kg" &&
+          produto.disponivel &&
+          !produto.grupos.some((grupo) => grupo.ativo),
+      )
+      if (!corte) throw new Error("O açougue de demonstração precisa de um corte por quilo")
+
+      await expect(
+        api.pdv.finalizar({
+          itens: [{ produtoId: corte.id, escolhas: {}, quantidade: 1 }],
+          pagamento: "pix",
+          desconto: { modo: "reais", valor: 0 },
+          concluida: true,
+        }),
+      ).rejects.toThrow(`${corte.nome}: informe o peso.`)
     })
 
     test("recusa opção que falta e produto esgotado", async () => {
@@ -1424,6 +1474,351 @@ describe("servidor de demonstração", () => {
       await api.mesas.liberar(mesa.id)
       expect((await api.pedidos.buscar(comanda.id))?.status).toBe("cancelado")
       expect((await api.mesas.listar()).find((item) => item.id === mesa.id)?.status).toBe("livre")
+    })
+
+    describe("várias comandas e mesas juntas", () => {
+      const agua = (quantidade = 1) => ({ avulso: { nome: "Água", preco: 4 }, quantidade })
+      const suco = (quantidade = 1) => ({ avulso: { nome: "Suco", preco: 10 }, quantidade })
+      const lancamento = (mesaId: string, extra: Partial<LancamentoMesa> = {}) => ({
+        mesaId,
+        enviarParaCozinha: false,
+        itens: [agua()],
+        ...extra,
+      })
+      const mesaDe = async (api: ReturnType<typeof servidor>, id: string) =>
+        (await api.mesas.listar()).find((item) => item.id === id)
+
+      test("com 'novaComanda' abre outra comanda na mesma mesa, nomeada em sequência", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+
+        const primeira = await api.mesas.lancar(lancamento(mesa.id))
+        const segunda = await api.mesas.lancar(lancamento(mesa.id, { novaComanda: true }))
+
+        expect(segunda.id).not.toBe(primeira.id)
+        expect(segunda.mesa?.nomeComanda).toBe("Comanda 2")
+        expect((await mesaDe(api, mesa.id))?.pedidosAtivosIds).toEqual([primeira.id, segunda.id])
+      })
+
+      test("o nome da comanda pode vir no lançamento", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+
+        await api.mesas.lancar(lancamento(mesa.id))
+        const segunda = await api.mesas.lancar(
+          lancamento(mesa.id, { novaComanda: true, nomeComanda: " Casal B " }),
+        )
+
+        expect(segunda.mesa?.nomeComanda).toBe("Casal B")
+      })
+
+      test("com duas abertas, lançar sem dizer a comanda é recusado; com 'comandaId', soma na certa", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const primeira = await api.mesas.lancar(lancamento(mesa.id))
+        const segunda = await api.mesas.lancar(lancamento(mesa.id, { novaComanda: true }))
+
+        await expect(api.mesas.lancar(lancamento(mesa.id))).rejects.toThrow(
+          "Escolha a comanda ou abra uma nova.",
+        )
+        const somada = await api.mesas.lancar(
+          lancamento(mesa.id, { comandaId: segunda.id, itens: [suco(2)] }),
+        )
+
+        expect(somada.id).toBe(segunda.id)
+        expect(somada.total).toBe(24)
+        expect((await api.pedidos.buscar(primeira.id))?.total).toBe(4)
+      })
+
+      test("comanda de outra mesa não serve em 'comandaId'", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        const deCinco = await api.mesas.lancar(lancamento(cinco.id))
+
+        await expect(
+          api.mesas.lancar(lancamento(quatro.id, { comandaId: deCinco.id })),
+        ).rejects.toThrow("Essa comanda não é desta mesa.")
+      })
+
+      test("fechar uma comanda não libera a mesa; só a última libera", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const primeira = await api.mesas.lancar(lancamento(mesa.id))
+        const segunda = await api.mesas.lancar(lancamento(mesa.id, { novaComanda: true }))
+
+        await api.mesas.fecharConta(primeira.id, "pix")
+        expect(await mesaDe(api, mesa.id)).toMatchObject({
+          status: "ocupada",
+          pedidosAtivosIds: [segunda.id],
+          pedidoAtivoId: segunda.id,
+        })
+
+        await api.mesas.fecharConta(segunda.id, "dinheiro")
+        expect(await mesaDe(api, mesa.id)).toMatchObject({ status: "livre" })
+        expect((await mesaDe(api, mesa.id))?.pedidosAtivosIds).toBeUndefined()
+      })
+
+      test("liberar a mesa só vale quando todas as comandas estão vazias", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        await api.mesas.lancar(lancamento(mesa.id))
+        await api.mesas.lancar(lancamento(mesa.id, { novaComanda: true }))
+
+        await expect(api.mesas.liberar(mesa.id)).rejects.toThrow(
+          "Feche a conta antes de liberar a mesa.",
+        )
+      })
+
+      test("juntar mesas forma um grupo; o lançamento vai para a mesa de menor número", async () => {
+        const api = servidor()
+        const [quatro, cinco, seis] = [
+          await api.mesas.criar({ numero: 4 }),
+          await api.mesas.criar({ numero: 5 }),
+          await api.mesas.criar({ numero: 6 }),
+        ]
+
+        const grupo = await api.mesas.juntar([seis.id, quatro.id, cinco.id])
+        const comanda = await api.mesas.lancar(lancamento(cinco.id))
+
+        expect(grupo.map((mesa) => mesa.numero)).toEqual([4, 5, 6])
+        expect(new Set(grupo.map((mesa) => mesa.grupoId)).size).toBe(1)
+        expect(comanda.mesa).toMatchObject({ id: quatro.id, numero: 4, grupo: "4+5+6" })
+        for (const mesa of [quatro, cinco, seis]) {
+          expect(await mesaDe(api, mesa.id)).toMatchObject({
+            status: "ocupada",
+            pedidosAtivosIds: [comanda.id],
+          })
+        }
+      })
+
+      test("juntar exige pelo menos duas mesas e recusa mesa que já está em grupo", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        const seis = await api.mesas.criar({ numero: 6 })
+        await api.mesas.juntar([quatro.id, cinco.id])
+
+        await expect(api.mesas.juntar([seis.id])).rejects.toThrow("Escolha pelo menos duas mesas.")
+        await expect(api.mesas.juntar([cinco.id, seis.id])).rejects.toThrow(
+          "A mesa 5 já está juntada. Separe o grupo antes.",
+        )
+      })
+
+      test("mesa ocupada entra no grupo e a comanda dela segue separada, com o rótulo novo", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        const deCinco = await api.mesas.lancar(lancamento(cinco.id))
+
+        await api.mesas.juntar([quatro.id, cinco.id])
+        const nova = await api.mesas.lancar(lancamento(quatro.id, { novaComanda: true }))
+
+        expect((await api.pedidos.buscar(deCinco.id))?.mesa?.grupo).toBe("4+5")
+        expect((await mesaDe(api, quatro.id))?.pedidosAtivosIds).toEqual([deCinco.id, nova.id])
+      })
+
+      test("separar o grupo é recusado com comanda aberta e vale com ele vazio", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        const [{ grupoId }] = await api.mesas.juntar([quatro.id, cinco.id])
+        await api.mesas.lancar(lancamento(quatro.id))
+
+        await expect(api.mesas.separar(grupoId as string)).rejects.toThrow(
+          "Feche as comandas antes de separar as mesas.",
+        )
+      })
+
+      test("um grupo sem comanda nenhuma separa à mão e deixa as mesas como eram", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        const [{ grupoId }] = await api.mesas.juntar([quatro.id, cinco.id])
+
+        await api.mesas.separar(grupoId as string)
+
+        expect((await mesaDe(api, quatro.id))?.grupoId).toBeUndefined()
+        expect((await mesaDe(api, cinco.id))?.grupoId).toBeUndefined()
+      })
+
+      test("o grupo se desfaz sozinho quando a última comanda fecha", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        await api.mesas.juntar([quatro.id, cinco.id])
+        const primeira = await api.mesas.lancar(lancamento(quatro.id))
+        const segunda = await api.mesas.lancar(lancamento(cinco.id, { novaComanda: true }))
+
+        await api.mesas.fecharConta(primeira.id, "pix")
+        expect((await mesaDe(api, quatro.id))?.grupoId).toBeDefined()
+
+        await api.mesas.fecharConta(segunda.id, "pix")
+        expect(await mesaDe(api, quatro.id)).toMatchObject({ status: "livre" })
+        expect((await mesaDe(api, quatro.id))?.grupoId).toBeUndefined()
+        expect((await mesaDe(api, cinco.id))?.grupoId).toBeUndefined()
+      })
+
+      test("mesa dentro de um grupo não pode ser excluída", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        await api.mesas.juntar([quatro.id, cinco.id])
+
+        await expect(api.mesas.excluir(cinco.id)).rejects.toThrow(
+          "Separe as mesas antes de excluir.",
+        )
+      })
+
+      test("abrir comanda cria uma comanda vazia, nomeada em sequência, sem tirar nada do estoque", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const primeira = await api.mesas.lancar(lancamento(mesa.id))
+
+        const vazia = await api.mesas.abrirComanda(mesa.id, " Casal B ")
+        const outra = await api.mesas.abrirComanda(mesa.id)
+
+        expect(vazia).toMatchObject({ itens: [], total: 0, tipo: "mesa", status: "pronto" })
+        expect(vazia.mesa?.nomeComanda).toBe("Casal B")
+        expect(outra.mesa?.nomeComanda).toBe("Comanda 3")
+        expect((await mesaDe(api, mesa.id))?.pedidosAtivosIds).toEqual([
+          primeira.id,
+          vazia.id,
+          outra.id,
+        ])
+      })
+
+      test("descartar tira só a comanda vazia; a que tem itens é recusada", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const cheia = await api.mesas.lancar(lancamento(mesa.id))
+        const vazia = await api.mesas.abrirComanda(mesa.id)
+
+        await expect(api.mesas.descartarComanda(cheia.id)).rejects.toThrow(
+          "Feche a conta: a comanda tem itens.",
+        )
+        await api.mesas.descartarComanda(vazia.id)
+
+        expect((await api.pedidos.buscar(vazia.id))?.status).toBe("cancelado")
+        expect((await mesaDe(api, mesa.id))?.pedidosAtivosIds).toEqual([cheia.id])
+      })
+
+      test("renomear a comanda guarda o nome sem espaços; em branco tira o nome", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const comanda = await api.mesas.lancar(lancamento(mesa.id))
+
+        const renomeada = await api.mesas.renomearComanda(comanda.id, "  Casal A ")
+        expect(renomeada.mesa?.nomeComanda).toBe("Casal A")
+
+        const semNome = await api.mesas.renomearComanda(comanda.id, "   ")
+        expect(semNome.mesa?.nomeComanda).toBeUndefined()
+      })
+
+      test("juntar comandas reúne os itens na mais antiga, fecha as outras e deixa as demais intactas", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const um = await api.mesas.lancar(lancamento(mesa.id, { itens: [agua()] }))
+        const dois = await api.mesas.lancar(
+          lancamento(mesa.id, { novaComanda: true, nomeComanda: "Casal B", itens: [suco()] }),
+        )
+        const tres = await api.mesas.lancar(
+          lancamento(mesa.id, { novaComanda: true, nomeComanda: "Casal C", itens: [agua(2)] }),
+        )
+
+        const juntada = await api.mesas.juntarComandas([um.id, tres.id])
+
+        expect(juntada.id).toBe(um.id)
+        expect(juntada.total).toBe(12)
+        expect(juntada.itens.map((item) => item.id)).toEqual([`${um.id}-1-1`, `${um.id}-1-2`])
+        expect(juntada.mesa?.nomeComanda).toBe("Comanda 1 + Casal C")
+        expect(await api.pedidos.buscar(tres.id)).toBeUndefined()
+        expect((await api.pedidos.buscar(dois.id))?.total).toBe(10)
+        expect((await mesaDe(api, mesa.id))?.pedidosAtivosIds).toEqual([um.id, dois.id])
+      })
+
+      test("juntar comandas aceita um nome novo e exige duas ou mais da mesma mesa", async () => {
+        const api = servidor()
+        const quatro = await api.mesas.criar({ numero: 4 })
+        const cinco = await api.mesas.criar({ numero: 5 })
+        const um = await api.mesas.lancar(lancamento(quatro.id))
+        const dois = await api.mesas.lancar(lancamento(quatro.id, { novaComanda: true }))
+        const deCinco = await api.mesas.lancar(lancamento(cinco.id))
+
+        await expect(api.mesas.juntarComandas([um.id])).rejects.toThrow(
+          "Escolha pelo menos duas comandas.",
+        )
+        await expect(api.mesas.juntarComandas([um.id, deCinco.id])).rejects.toThrow(
+          "As comandas precisam ser da mesma mesa ou do mesmo grupo.",
+        )
+        const juntada = await api.mesas.juntarComandas([um.id, dois.id], "Mesa toda")
+        expect(juntada.mesa?.nomeComanda).toBe("Mesa toda")
+      })
+
+      test("juntar comandas fica com o status mais atrasado, para a cozinha não perder o que falta", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const um = await api.mesas.lancar(lancamento(mesa.id))
+        const dois = await api.mesas.lancar(
+          lancamento(mesa.id, { novaComanda: true, enviarParaCozinha: true }),
+        )
+
+        const juntada = await api.mesas.juntarComandas([um.id, dois.id])
+
+        expect(um.status).toBe("pronto")
+        expect(dois.status).toBe("recebido")
+        expect(juntada.status).toBe("recebido")
+        expect(juntada.enviarParaCozinha).toBe(true)
+      })
+
+      test("dividir leva itens e quantidades para uma comanda nova, sem mexer no total geral", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const origem = await api.mesas.lancar(lancamento(mesa.id, { itens: [agua(3), suco(1)] }))
+        const [aguaDaOrigem] = origem.itens
+
+        const { origem: resto, nova } = await api.mesas.dividirComanda(origem.id, [
+          { itemId: aguaDaOrigem.id, quantidade: 2 },
+        ])
+
+        expect(resto.itens.map((item) => [item.nome, item.quantidade])).toEqual([
+          ["Água", 1],
+          ["Suco", 1],
+        ])
+        expect(resto.total).toBe(14)
+        expect(nova.itens.map((item) => [item.nome, item.quantidade])).toEqual([["Água", 2]])
+        expect(nova.total).toBe(8)
+        expect(nova.id).not.toBe(origem.id)
+        expect(nova.mesa?.nomeComanda).toBe("Comanda 2")
+        expect(nova.itens[0].id).toBe(`${nova.id}-1-1`)
+        expect((await mesaDe(api, mesa.id))?.pedidosAtivosIds).toEqual([origem.id, nova.id])
+      })
+
+      test("dividir não mexe no estoque: o consumo só muda de comanda", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const origem = await api.mesas.lancar(
+          lancamento(mesa.id, {
+            itens: [{ produtoId: "prod-x-burger", escolhas: BACON, quantidade: 2 }],
+          }),
+        )
+        const antes = (await api.estoque.movimentos()).length
+
+        await api.mesas.dividirComanda(origem.id, [{ itemId: origem.itens[0].id, quantidade: 1 }])
+
+        expect((await api.estoque.movimentos()).length).toBe(antes)
+      })
+
+      test("dividir uma comanda que já foi fechada é recusado", async () => {
+        const api = servidor()
+        const mesa = await api.mesas.criar({ numero: 4 })
+        const comanda = await api.mesas.lancar(lancamento(mesa.id, { itens: [agua(2)] }))
+        await api.mesas.fecharConta(comanda.id, "pix")
+
+        await expect(
+          api.mesas.dividirComanda(comanda.id, [{ itemId: comanda.itens[0].id, quantidade: 1 }]),
+        ).rejects.toThrow("Só a comanda aberta de uma mesa pode mudar.")
+      })
     })
   })
 

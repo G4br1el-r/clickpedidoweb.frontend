@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils"
 import { CURVA_SAIDA } from "./movimento"
 
 export const ESTILO_CAMPO =
-  "h-12 rounded-xl bg-background px-3.5 text-base transition-[border-color,box-shadow] duration-150 focus-visible:ring-ring md:text-base"
+  "h-12 rounded-xl bg-background px-3.5 text-base transition-[border-color,box-shadow] duration-150 md:text-base"
 
 type CampoProps = {
   id: string

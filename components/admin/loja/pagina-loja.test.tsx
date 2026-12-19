@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { PaginaLoja } from "./pagina-loja"
 
@@ -70,6 +71,7 @@ describe("PaginaLoja", () => {
     await usuario.clear(nome)
     await usuario.type(nome, "Pizzaria Nova")
     const barra = within(await screen.findByRole("region", { name: "Alterações não salvas" }))
+    expect(useRodapeReservado.getState().reservas).toBe(1)
     await usuario.click(barra.getByRole("button", { name: "Descartar" }))
     expect(nome).toHaveValue("Casa da Pizza")
 

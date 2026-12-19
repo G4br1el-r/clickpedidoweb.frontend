@@ -49,18 +49,20 @@ function VoltarAoOriginal() {
   const voltarAoOriginal = useConfig((estado) => estado.voltarAoOriginal)
   const { bloqueado, motivo } = useBloqueioDeConfig()
   const gatilho = (
-    <AlertDialogTrigger asChild>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label="Voltar ao original"
-        className="text-muted-foreground"
-        disabled={bloqueado}
-      >
-        {bloqueado ? <Cadeado /> : <RotateCcwIcon />}
-      </Button>
-    </AlertDialogTrigger>
+    <Dica texto="Voltar ao original">
+      <AlertDialogTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Voltar ao original"
+          className="text-muted-foreground"
+          disabled={bloqueado}
+        >
+          {bloqueado ? <Cadeado /> : <RotateCcwIcon />}
+        </Button>
+      </AlertDialogTrigger>
+    </Dica>
   )
   return (
     <AlertDialog>

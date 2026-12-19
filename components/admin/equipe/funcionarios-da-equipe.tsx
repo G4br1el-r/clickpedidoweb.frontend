@@ -2,6 +2,7 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import { PencilIcon } from "lucide-react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useId } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { PatternFormat } from "react-number-format"
@@ -30,19 +31,37 @@ import { useEquipe } from "@/lib/acesso/equipe"
 import { montarFuncionario } from "@/lib/acesso/montar"
 import type { Funcionario, Role } from "@/lib/acesso/tipos"
 import { useUsuarioDoAdmin } from "@/lib/admin/acesso"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
 import {
   esquemaFuncionario,
   type FormularioFuncionario,
 } from "@/lib/admin/regras/esquema-funcionario"
+import {
+  camposDosFiltrosDaEquipe,
+  filtrarFuncionarios,
+  SITUACOES_DO_FUNCIONARIO,
+  type SituacaoFuncionario,
+  VISOES_PRONTAS_DA_EQUIPE,
+} from "@/lib/admin/regras/filtro-equipe"
 import { formatarTelefone } from "@/lib/admin/regras/mensagens"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { useRegistroDeFiliais } from "@/lib/filiais/registro"
 import { filiaisDaLoja } from "@/lib/filiais/segmentos"
 import type { Filial } from "@/lib/filiais/tipos"
+import { plural } from "@/lib/formato"
 import { BotaoAcao, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
 import { avisarComDesfazer } from "../avisar-com-desfazer"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
+import { VazioDoFiltro } from "../filtros/vazio-do-filtro"
 import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
+import {
+  type ProtecaoDoFormulario,
+  useAvisarSujo,
+  useFecharComConfirmacao,
+} from "../protecao-de-saida"
 import { Traco } from "../traco"
 import { useRecusaInline } from "../use-recusa-inline"
 
@@ -60,12 +79,14 @@ function FormularioDoFuncionario({
   roles,
   filiais,
   aoFechar,
+  aoCancelar,
+  aoMudarSujo,
 }: {
   funcionario?: Funcionario
   roles: Role[]
   filiais: Filial[]
   aoFechar: () => void
-}) {
+} & ProtecaoDoFormulario) {
   const lojaId = useSegmentoAtual((estado) => estado.segmento)
   const funcionarios = useEquipe((estado) => estado.funcionarios)
   const salvar = useEquipe((estado) => estado.salvarFuncionario)
@@ -78,7 +99,7 @@ function FormularioDoFuncionario({
     register,
     handleSubmit,
     watch,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<FormularioFuncionario, unknown, ReturnType<typeof esquemaFuncionario.parse>>({
     resolver: zodResolver(esquemaFuncionario),
     defaultValues: {
@@ -91,6 +112,7 @@ function FormularioDoFuncionario({
       ativo: funcionario?.ativo ?? true,
     },
   })
+  useAvisarSujo(isDirty, aoMudarSujo)
   const todasAsFiliais = watch("todasAsFiliais")
 
   return (
@@ -249,7 +271,7 @@ function FormularioDoFuncionario({
         />
       </FieldGroup>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={aoFechar}>
+        <Button type="button" variant="ghost" onClick={aoCancelar}>
           Cancelar
         </Button>
         <BotaoCarregando
@@ -354,6 +376,13 @@ function LinhaDoFuncionario({
   )
 }
 
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  situacao: parseAsArrayOf(parseAsStringLiteral(SITUACOES_DO_FUNCIONARIO)).withDefault([]),
+  perfil: parseAsArrayOf(parseAsString).withDefault([]),
+  filial: parseAsArrayOf(parseAsString).withDefault([]),
+}
+
 export function AbaFuncionarios({
   editando,
   aoEditar,
@@ -366,11 +395,53 @@ export function AbaFuncionarios({
   const roles = useEquipe((estado) => estado.roles)
   const cadastradas = useRegistroDeFiliais((estado) => estado.filiais)
   const fechar = () => aoEditar(null)
+  const { tentarFechar, marcarSujo, confirmacao } = useFecharComConfirmacao(fechar)
   const daLoja = funcionarios.filter((funcionario) => funcionario.lojaId === lojaId)
   const filiais = filiaisDaLoja(cadastradas, lojaId)
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
+  const filtrosDaLista = {
+    busca: filtros.busca,
+    situacoes: filtros.situacao,
+    perfis: filtros.perfil,
+    filiais: filtros.filial,
+  }
+  const visiveis = filtrarFuncionarios(daLoja, filtrosDaLista)
+  const campos = camposDosFiltrosDaEquipe(daLoja, roles, filiais, filtrosDaLista)
+  const valores: ValoresDosFiltros = {
+    situacao: filtros.situacao,
+    perfil: filtros.perfil,
+    filial: filtros.filial,
+  }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      situacao: novos.situacao?.length ? (novos.situacao as SituacaoFuncionario[]) : null,
+      perfil: novos.perfil?.length ? [...novos.perfil] : null,
+      filial: novos.filial?.length ? [...novos.filial] : null,
+    })
 
   return (
     <div className="flex flex-col gap-4">
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <BuscaDaLista
+            rotulo="Buscar funcionário"
+            placeholder="Nome, e-mail ou telefone"
+            valor={filtros.busca}
+            aoMudar={(busca) => setFiltros({ busca: busca || null })}
+            className="flex-1 sm:w-72 sm:flex-none"
+          />
+          <FiltrosDaLista
+            tela="equipe"
+            campos={campos}
+            valores={valores}
+            aoMudar={mudarFiltros}
+            resultados={visiveis.length}
+            rotuloResultados={(quantos) => plural(quantos, "funcionário", "funcionários")}
+            visoesProntas={VISOES_PRONTAS_DA_EQUIPE}
+          />
+        </div>
+        <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
+      </div>
       <Table aria-label="Funcionários">
         <TableHeader>
           <TableRow>
@@ -382,7 +453,7 @@ export function AbaFuncionarios({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {daLoja.map((funcionario) => (
+          {visiveis.map((funcionario) => (
             <LinhaDoFuncionario
               key={funcionario.id}
               funcionario={funcionario}
@@ -393,7 +464,14 @@ export function AbaFuncionarios({
           ))}
         </TableBody>
       </Table>
-      <Dialog open={editando !== null} onOpenChange={(aberto) => !aberto && fechar()}>
+      {visiveis.length === 0 && (
+        <VazioDoFiltro
+          titulo="Nenhum funcionário com esses filtros"
+          descricao="A busca olha o nome, o e-mail e o telefone. Mude a busca ou os filtros."
+          aoLimpar={() => setFiltros(null)}
+        />
+      )}
+      <Dialog open={editando !== null} onOpenChange={(aberto) => !aberto && tentarFechar()}>
         <DialogContent>
           {editando !== null && (
             <FormularioDoFuncionario
@@ -402,10 +480,13 @@ export function AbaFuncionarios({
               roles={roles}
               filiais={filiais}
               aoFechar={fechar}
+              aoCancelar={tentarFechar}
+              aoMudarSujo={marcarSujo}
             />
           )}
         </DialogContent>
       </Dialog>
+      {confirmacao}
     </div>
   )
 }

@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import type { Pedido } from "@/lib/admin/dados/tipos"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 import { BarraDeLote } from "./barra-de-lote"
 
 function pedido(id: number, status: Pedido["status"]) {
@@ -30,6 +31,12 @@ function renderizar(
 }
 
 describe("BarraDeLote", () => {
+  it("com pedidos marcados, reserva o rodapé para os avisos subirem", () => {
+    useRodapeReservado.setState(useRodapeReservado.getInitialState(), true)
+    renderizar([novo])
+    expect(useRodapeReservado.getState().reservas).toBe(1)
+  })
+
   it("sem pedidos marcados, não aparece", () => {
     renderizar([])
     expect(screen.queryByRole("region", { name: "Ações em lote" })).not.toBeInTheDocument()

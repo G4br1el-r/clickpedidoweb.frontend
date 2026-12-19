@@ -71,8 +71,10 @@ async function abrir() {
 }
 
 async function escolherMesa(usuario: ReturnType<typeof userEvent.setup>, numero: number) {
-  await usuario.click(await screen.findByRole("combobox", { name: "Mesa" }))
-  await usuario.click(await screen.findByRole("option", { name: new RegExp(`^Mesa ${numero}\\b`) }))
+  await usuario.click(await screen.findByRole("button", { name: /^(Escolher a mesa|Mesas? \d)/ }))
+  await usuario.click(
+    await screen.findByRole("button", { name: new RegExp(`^Abrir Mesa ${numero}\\b`) }),
+  )
 }
 
 const bandeja = () => within(screen.getByRole("region", { name: "Bandeja" }))

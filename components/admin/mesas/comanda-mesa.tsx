@@ -5,16 +5,21 @@ import { format } from "date-fns"
 import {
   BanknoteIcon,
   CreditCardIcon,
+  Link2Icon,
+  Link2OffIcon,
   MinusIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
   PlusIcon,
   PrinterIcon,
   QrCodeIcon,
   ReceiptIcon,
+  SplitIcon,
   Trash2Icon,
 } from "lucide-react"
 import { AnimatePresence, useReducedMotion } from "motion/react"
 import Link from "next/link"
-import { type ComponentProps, useRef, useState } from "react"
+import { type ComponentProps, type ReactNode, useRef, useState } from "react"
 import { NumericFormat } from "react-number-format"
 import { toast } from "sonner"
 import {
@@ -37,6 +42,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -49,32 +60,45 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import type { Acao } from "@/lib/acesso/tipos"
-import { useLoja, usePedido } from "@/lib/admin/dados/consultas"
+import { useFila, useLoja, usePedido } from "@/lib/admin/dados/consultas"
 import {
   useAlterarQuantidade,
+  useDescartarComanda,
   useExcluirMesa,
   useFecharConta,
   useLancarNaMesa,
   useLiberarMesa,
+  useMesas,
   useRemoverItem,
+  useSepararMesas,
 } from "@/lib/admin/dados/consultas-mesas"
 import type { PagamentoMesa } from "@/lib/admin/dados/servidor"
 import type { ItemPedido, Mesa, Pedido } from "@/lib/admin/dados/tipos"
+import { rotuloDoGrupo } from "@/lib/admin/regras/comandas"
 import { cozinhaJaPreparou } from "@/lib/admin/regras/cozinha"
 import { estadoDaMesa } from "@/lib/admin/regras/mesas"
 import { rotuloPagamento } from "@/lib/admin/regras/rotulos"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, formatoMoeda } from "@/lib/formato"
 import { cn } from "@/lib/utils"
-import { BotaoAcao, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
+import { BotaoAcao, Cadeado, ComMotivoDeBloqueio, useBloqueio } from "../acao-protegida"
 import { EsqueletoLista } from "../esqueletos"
 import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { Carregador } from "../movimento/carregador"
 import { ItemEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
+import {
+  BarraDeComandas,
+  type ComandaDaLista,
+  DividirComanda,
+  JuntarComandas,
+  NovaComanda,
+  RenomearComanda,
+} from "./acoes-da-comanda"
 import { useImpressao } from "./use-impressao"
 
 const PAGAMENTOS: { valor: PagamentoMesa; rotulo: string; icone: typeof BanknoteIcon }[] = [
@@ -86,12 +110,12 @@ const PAGAMENTOS: { valor: PagamentoMesa; rotulo: string; icone: typeof Banknote
 /** Conta no formato do cupom de 80 mm. Fica fora da tela e só aparece na impressão. */
 function ContaImpressa({
   pedido,
-  mesa,
+  titulo,
   loja,
   ref,
 }: {
   pedido: Pedido
-  mesa: Mesa
+  titulo: string
   loja: string | undefined
   ref: React.Ref<HTMLDivElement>
 }) {
@@ -100,7 +124,7 @@ function ContaImpressa({
       <div ref={ref} className="flex flex-col gap-2 p-2 font-mono text-xs text-black">
         <p className="text-center font-bold">{loja}</p>
         <p className="text-center">
-          Mesa {mesa.numero} · {pedido.cliente.nome}
+          {titulo} · {pedido.cliente.nome}
         </p>
         <p className="text-center">Conferência · {format(new Date(), "dd/MM/yyyy HH:mm")}</p>
         <hr className="border-dashed border-black" />
@@ -143,7 +167,15 @@ function BotaoDeIconeAcao({
   )
 }
 
-function ItemAvulso({ mesaId, filialId }: { mesaId: string; filialId: string | undefined }) {
+function ItemAvulso({
+  mesaId,
+  comandaId,
+  filialId,
+}: {
+  mesaId: string
+  comandaId: number
+  filialId: string | undefined
+}) {
   const [nome, setNome] = useState("")
   const [valor, setValor] = useState<number | undefined>()
   const lancar = useLancarNaMesa(filialId)
@@ -156,6 +188,7 @@ function ItemAvulso({ mesaId, filialId }: { mesaId: string; filialId: string | u
         lancar.mutate(
           {
             mesaId,
+            comandaId,
             enviarParaCozinha: false,
             itens: [{ avulso: { nome, preco: valor }, quantidade: 1 }],
           },
@@ -211,12 +244,14 @@ function ItemAvulso({ mesaId, filialId }: { mesaId: string; filialId: string | u
 function FecharConta({
   pedido,
   mesa,
+  titulo,
   aberta,
   aoMudar,
   aoFechar,
 }: {
   pedido: Pedido
   mesa: Mesa
+  titulo: string
   aberta: boolean
   aoMudar: (aberta: boolean) => void
   aoFechar: () => void
@@ -227,9 +262,9 @@ function FecharConta({
     <Dialog open={aberta} onOpenChange={aoMudar}>
       <DialogContent className="sm:max-w-sm">
         <DialogHeader>
-          <DialogTitle>Fechar a conta da mesa {mesa.numero}</DialogTitle>
+          <DialogTitle>Fechar a conta da {titulo.toLowerCase()}</DialogTitle>
           <DialogDescription>
-            A comanda é concluída como paga e a mesa fica livre.
+            A comanda é concluída como paga. A mesa fica livre quando não restar comanda aberta.
           </DialogDescription>
         </DialogHeader>
         <RadioGroup
@@ -270,7 +305,7 @@ function FecharConta({
                 { pedidoId: pedido.id, pagamento },
                 {
                   onSuccess: () => {
-                    toast.success(`Conta da mesa ${mesa.numero} fechada.`, {
+                    toast.success(`Conta da ${titulo.toLowerCase()} fechada.`, {
                       description: `${emReais(pedido.total)} · ${rotuloPagamento(pagamento)}`,
                     })
                     aoFechar()
@@ -288,8 +323,102 @@ function FecharConta({
   )
 }
 
-function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFechar: () => void }) {
+type DadosDaMesa = {
+  titulo: string
+  grupoId: string | undefined
+  comandas: ComandaDaLista[]
+  aoEscolher: (id: number) => void
+}
+
+function ItemDeAcao({
+  acao,
+  disabled,
+  onSelect,
+  children,
+}: {
+  acao: Acao
+  disabled?: boolean
+  onSelect: () => void
+  children: ReactNode
+}) {
+  const { bloqueado, motivo } = useBloqueio(acao)
+  return (
+    <DropdownMenuItem
+      disabled={disabled || bloqueado}
+      title={motivo ?? undefined}
+      onSelect={onSelect}
+    >
+      {bloqueado && <Cadeado />}
+      {children}
+    </DropdownMenuItem>
+  )
+}
+
+function MenuDaComanda({
+  aoEscolher,
+  vazia,
+  varias,
+  emGrupo,
+}: {
+  aoEscolher: (janela: "nova" | "renomear" | "dividir" | "juntar") => void
+  vazia: boolean
+  varias: boolean
+  emGrupo: boolean
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" size="sm" variant="outline" aria-label="Mais ações">
+          <MoreHorizontalIcon />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="min-w-48">
+        <ItemDeAcao acao="criar" onSelect={() => aoEscolher("nova")}>
+          <PlusIcon />
+          Nova comanda
+        </ItemDeAcao>
+        <ItemDeAcao acao="editar" onSelect={() => aoEscolher("renomear")}>
+          <PencilIcon />
+          Renomear comanda
+        </ItemDeAcao>
+        <ItemDeAcao acao="editar" disabled={vazia} onSelect={() => aoEscolher("dividir")}>
+          <SplitIcon />
+          Dividir comanda
+        </ItemDeAcao>
+        {varias && (
+          <ItemDeAcao acao="editar" onSelect={() => aoEscolher("juntar")}>
+            <Link2Icon />
+            Juntar comandas
+          </ItemDeAcao>
+        )}
+        {emGrupo && (
+          <ItemDeAcao acao="editar" disabled onSelect={() => {}}>
+            <Link2OffIcon />
+            Separar mesas
+          </ItemDeAcao>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function Comanda({
+  mesa,
+  pedido,
+  aoFechar,
+  dados: { titulo, grupoId, comandas, aoEscolher },
+}: {
+  mesa: Mesa
+  pedido: Pedido
+  aoFechar: () => void
+  dados: DadosDaMesa
+}) {
   const { data: loja } = useLoja(mesa.filialId)
+  const descartar = useDescartarComanda(mesa.filialId)
+  const varias = comandas.length > 1
+  const aposFecharComanda = () => (varias ? undefined : aoFechar())
+  const [janela, setJanela] = useState<"nova" | "renomear" | "juntar" | "dividir" | null>(null)
+  const daAba = comandas.find(({ id }) => id === pedido.id) ?? { id: pedido.id, nome: "Comanda" }
   const alterar = useAlterarQuantidade(mesa.filialId)
   const remover = useRemoverItem(mesa.filialId)
   const liberar = useLiberarMesa(mesa.filialId)
@@ -297,7 +426,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
   const conta = useRef<HTMLDivElement>(null)
   const { imprimir, imprimindo } = useImpressao({
     conteudo: conta,
-    titulo: `Conta mesa ${mesa.numero}`,
+    titulo: `Conta ${titulo.toLowerCase()}`,
   })
   const vazia = pedido.itens.length === 0
   const aoErrar = (erro: Error) => toast.error(erro.message)
@@ -321,12 +450,20 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
     <>
       <SheetHeader className="gap-1.5 border-b border-border/70">
         <div className="flex items-center gap-3 pr-8">
-          <SheetTitle className="text-lg">Mesa {mesa.numero}</SheetTitle>
+          <SheetTitle className="text-lg">{titulo}</SheetTitle>
           <EtiquetaDeFilial filialId={mesa.filialId} />
           <span className="flex items-center gap-1.5 text-xs font-medium">
             <Traco tom={estado.tom} />
             {estado.rotulo}
           </span>
+          <div className="ml-auto">
+            <MenuDaComanda
+              aoEscolher={setJanela}
+              vazia={vazia}
+              varias={varias}
+              emGrupo={Boolean(grupoId)}
+            />
+          </div>
         </div>
         <SheetDescription>
           {[
@@ -338,6 +475,31 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
             .join(" · ")}
         </SheetDescription>
       </SheetHeader>
+
+      {(varias || grupoId) && (
+        <BarraDeComandas>
+          {varias && (
+            <Tabs value={String(pedido.id)} onValueChange={(valor) => aoEscolher(Number(valor))}>
+              <TabsList className="w-full justify-start overflow-x-auto">
+                {comandas.map((comanda) => (
+                  <TabsTrigger
+                    key={comanda.id}
+                    value={String(comanda.id)}
+                    aria-controls={undefined}
+                  >
+                    {comanda.nome}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
+          {grupoId && (
+            <p className="text-xs text-muted-foreground">
+              Feche as comandas antes de separar as mesas.
+            </p>
+          )}
+        </BarraDeComandas>
+      )}
 
       <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-4">
         {vazia ? (
@@ -422,7 +584,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
             </AnimatePresence>
           </ul>
         )}
-        <ItemAvulso mesaId={mesa.id} filialId={mesa.filialId} />
+        <ItemAvulso mesaId={mesa.id} comandaId={pedido.id} filialId={mesa.filialId} />
       </div>
 
       <SheetFooter className="gap-3 border-t border-border/70">
@@ -437,7 +599,20 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
           />
         </div>
         <div className="flex flex-col gap-2 sm:flex-row">
-          {vazia ? (
+          {vazia && varias ? (
+            <BotaoCarregando
+              acao="editar"
+              type="button"
+              variant="outline"
+              size="lg"
+              className="h-11 flex-1"
+              carregando={descartar.isPending}
+              rotuloCarregando="Descartando a comanda"
+              onClick={() => descartar.mutate(pedido.id, { onError: aoErrar })}
+            >
+              Descartar comanda
+            </BotaoCarregando>
+          ) : vazia ? (
             <BotaoCarregando
               acao="editar"
               type="button"
@@ -449,7 +624,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
               onClick={() =>
                 liberar.mutate(mesa.id, {
                   onSuccess: () => {
-                    toast.success(`Mesa ${mesa.numero} liberada.`)
+                    toast.success(`${titulo} liberada.`)
                     aoFechar()
                   },
                   onError: aoErrar,
@@ -488,7 +663,7 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
         </div>
       </SheetFooter>
 
-      <ContaImpressa pedido={pedido} mesa={mesa} loja={loja?.nome} ref={conta} />
+      <ContaImpressa pedido={pedido} titulo={titulo} loja={loja?.nome} ref={conta} />
       <AlertDialog
         open={confirmando !== null}
         onOpenChange={(aberto) => !aberto && setConfirmando(null)}
@@ -515,23 +690,62 @@ function Comanda({ mesa, pedido, aoFechar }: { mesa: Mesa; pedido: Pedido; aoFec
       <FecharConta
         pedido={pedido}
         mesa={mesa}
+        titulo={varias ? `${titulo} · ${daAba.nome}` : titulo}
         aberta={fechando}
         aoMudar={setFechando}
         aoFechar={() => {
           setFechando(false)
-          aoFechar()
+          aposFecharComanda()
         }}
+      />
+      <NovaComanda
+        mesaId={mesa.id}
+        filialId={mesa.filialId}
+        aberta={janela === "nova"}
+        aoMudar={(aberta) => setJanela(aberta ? "nova" : null)}
+        aoAbrir={(nova) => aoEscolher(nova.id)}
+      />
+      <RenomearComanda
+        comanda={daAba}
+        filialId={mesa.filialId}
+        aberta={janela === "renomear"}
+        aoMudar={(aberta) => setJanela(aberta ? "renomear" : null)}
+      />
+      <DividirComanda
+        pedido={pedido}
+        filialId={mesa.filialId}
+        aberta={janela === "dividir"}
+        aoMudar={(aberta) => setJanela(aberta ? "dividir" : null)}
+        aoDividir={(nova) => aoEscolher(nova.id)}
+      />
+      <JuntarComandas
+        comandas={comandas}
+        filialId={mesa.filialId}
+        aberta={janela === "juntar"}
+        aoMudar={(aberta) => setJanela(aberta ? "juntar" : null)}
+        aoJuntar={(juntada) => aoEscolher(juntada.id)}
       />
     </>
   )
 }
 
-function MesaLivre({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
+function MesaLivre({
+  mesa,
+  titulo,
+  grupoId,
+  aoFechar,
+}: {
+  mesa: Mesa
+  titulo: string
+  grupoId: string | undefined
+  aoFechar: () => void
+}) {
   const excluir = useExcluirMesa(mesa.filialId)
+  const separar = useSepararMesas(mesa.filialId)
   return (
     <>
       <SheetHeader className="gap-1.5 border-b border-border/70">
-        <SheetTitle className="text-lg">Mesa {mesa.numero}</SheetTitle>
+        <SheetTitle className="text-lg">{titulo}</SheetTitle>
         <SheetDescription className="flex items-center gap-1.5">
           <Traco tom="fim" />
           Mesa livre.
@@ -544,57 +758,114 @@ function MesaLivre({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
         </Button>
       </div>
       <SheetFooter className="border-t border-border/70">
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <BotaoAcao acao="excluir" type="button" variant="outline" className="text-destructive">
-              <Trash2Icon data-icon="inline-start" />
-              Excluir mesa
-            </BotaoAcao>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>Excluir a mesa {mesa.numero}?</AlertDialogTitle>
-              <AlertDialogDescription>
-                Ela sai da grade e do Garçom. As contas já fechadas continuam nos pedidos.
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Cancelar</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                onClick={() =>
-                  excluir.mutate(mesa.id, {
-                    onSuccess: () => {
-                      toast.success(`Mesa ${mesa.numero} excluída.`)
-                      aoFechar()
-                    },
-                    onError: (erro) => toast.error(erro.message),
-                  })
-                }
+        {grupoId ? (
+          <BotaoCarregando
+            acao="editar"
+            type="button"
+            variant="outline"
+            carregando={separar.isPending}
+            rotuloCarregando="Separando as mesas"
+            onClick={() =>
+              separar.mutate(grupoId, {
+                onSuccess: () => {
+                  toast.success("Mesas separadas.")
+                  aoFechar()
+                },
+                onError: (erro) => toast.error(erro.message),
+              })
+            }
+          >
+            <Link2OffIcon data-icon="inline-start" />
+            Separar mesas
+          </BotaoCarregando>
+        ) : (
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <BotaoAcao
+                acao="excluir"
+                type="button"
+                variant="outline"
+                className="text-destructive"
               >
-                Excluir
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+                <Trash2Icon data-icon="inline-start" />
+                Excluir mesa
+              </BotaoAcao>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>Excluir a mesa {mesa.numero}?</AlertDialogTitle>
+                <AlertDialogDescription>
+                  Ela sai da grade e do Garçom. As contas já fechadas continuam nos pedidos.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancelar</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() =>
+                    excluir.mutate(mesa.id, {
+                      onSuccess: () => {
+                        toast.success(`Mesa ${mesa.numero} excluída.`)
+                        aoFechar()
+                      },
+                      onError: (erro) => toast.error(erro.message),
+                    })
+                  }
+                >
+                  Excluir
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        )}
       </SheetFooter>
     </>
   )
 }
 
 function ConteudoComanda({ mesa, aoFechar }: { mesa: Mesa; aoFechar: () => void }) {
-  const { data: pedido } = usePedido(mesa.pedidoAtivoId ?? null, mesa.filialId)
-  if (!mesa.pedidoAtivoId) return <MesaLivre mesa={mesa} aoFechar={aoFechar} />
+  const { data: todas } = useMesas()
+  const { data: fila } = useFila()
+  const [escolhida, setEscolhida] = useState<number | null>(null)
+  const membros = mesa.grupoId
+    ? (todas ?? []).filter(
+        (item) => item.grupoId === mesa.grupoId && item.filialId === mesa.filialId,
+      )
+    : [mesa]
+  const titulo =
+    membros.length > 1
+      ? `Mesas ${rotuloDoGrupo(membros.map((item) => item.numero))}`
+      : `Mesa ${mesa.numero}`
+  const ids = mesa.pedidosAtivosIds ?? (mesa.pedidoAtivoId ? [mesa.pedidoAtivoId] : [])
+  const ativa = escolhida !== null && ids.includes(escolhida) ? escolhida : (ids[0] ?? null)
+  const { data: pedido } = usePedido(ativa, mesa.filialId)
+  if (ativa === null) {
+    return <MesaLivre mesa={mesa} titulo={titulo} grupoId={mesa.grupoId} aoFechar={aoFechar} />
+  }
+  const comandas = ids.map((id, posicao) => ({
+    id,
+    nome:
+      fila?.find((item) => chaveDaLinha(item) === chaveDaLinha({ id, filialId: mesa.filialId }))
+        ?.mesa?.nomeComanda ?? `Comanda ${posicao + 1}`,
+  }))
   if (!pedido) {
     return (
       <SheetHeader>
-        <SheetTitle>Mesa {mesa.numero}</SheetTitle>
+        <SheetTitle>{titulo}</SheetTitle>
         <SheetDescription className="sr-only">Carregando a comanda</SheetDescription>
         <EsqueletoLista linhas={3} rotulo="Carregando a comanda" className="mt-3" />
       </SheetHeader>
     )
   }
-  return <Comanda mesa={mesa} pedido={pedido} aoFechar={aoFechar} />
+  return (
+    <Comanda
+      key={pedido.id}
+      mesa={mesa}
+      pedido={pedido}
+      aoFechar={aoFechar}
+      dados={{ titulo, grupoId: mesa.grupoId, comandas, aoEscolher: setEscolhida }}
+    />
+  )
 }
 
 /** Painel da mesa: a comanda aberta, ou as ações de uma mesa livre. */

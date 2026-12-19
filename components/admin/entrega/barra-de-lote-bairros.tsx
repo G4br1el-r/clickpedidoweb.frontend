@@ -3,6 +3,7 @@
 import { useIsPresent } from "motion/react"
 import { Button } from "@/components/ui/button"
 import { textoDoLoteBairros } from "@/lib/admin/regras/lote-bairros"
+import { useReservarRodape } from "@/lib/admin/rodape-reservado"
 import { BotaoAcao } from "../acao-protegida"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
@@ -38,6 +39,7 @@ export function BarraDeLoteBairros({
   aoLimpar,
 }: Props) {
   const presente = useIsPresent()
+  useReservarRodape(presente)
   const rotulo = textoDoLoteBairros(selecionados)
   return (
     <BlocoEntrando

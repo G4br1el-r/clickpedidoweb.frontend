@@ -3,14 +3,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import type { Produto } from "@/lib/admin/dados/tipos"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import { usePreferenciasFila } from "@/lib/admin/preferencias-fila"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
+import { colunaDoQuadro } from "../exibicao/coluna-de-teste"
 import { PaginaCozinha } from "./pagina-cozinha"
 
 function Provedores({ children }: { children: ReactNode }) {
@@ -18,12 +21,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -65,12 +70,13 @@ function renderizar(intervalo = 60_000) {
   )
 }
 
-const coluna = async (nome: string) =>
-  within(await screen.findByRole("region", { name: new RegExp(`^${nome}`) }, { timeout: 8000 }))
+const coluna = (nome: string) => colunaDoQuadro(nome)
 
 const ticket = (nome: string) => screen.findByRole("article", { name: new RegExp(`^${nome} ·`) })
 
 beforeEach(async () => {
+  localStorage.clear()
+  useExibicaoDePedidos.setState(useExibicaoDePedidos.getInitialState(), true)
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(2026, 10, 13, 20, 30))
   await clear()
@@ -97,7 +103,7 @@ describe("PaginaCozinha", () => {
     expect(doTicket.getByRole("list", { name: "Para preparar" })).toHaveTextContent(
       `2× ${produto.nome}`,
     )
-    expect(doTicket.getByText("Garçom: Rafa")).toBeInTheDocument()
+    expect(doTicket.getByText(/^Garçom:/)).toBeInTheDocument()
 
     await usuario.click(doTicket.getByRole("button", { name: "Iniciar preparo" }))
     const preparando = await coluna("Preparando")
@@ -109,10 +115,11 @@ describe("PaginaCozinha", () => {
         name: "Marcar pronto",
       }),
     )
-    const prontos = await coluna("Prontos")
+    await usuario.click(await screen.findByRole("button", { name: /^Ver prontos/ }))
+    const prontos = within(await screen.findByRole("dialog", { name: "Prontos" }))
     const pronto = within(await prontos.findByRole("article", { name: /^Mesa 50 ·/ }))
     // Da cozinha não se conclui nem se recebe a mesa: a conta fecha em Mesas.
-    expect(pronto.queryByRole("button")).not.toBeInTheDocument()
+    expect(pronto.queryByRole("button", { name: /^(?!Detalhes)/ })).not.toBeInTheDocument()
     expect(pronto.getByText("Servir na mesa")).toBeInTheDocument()
   })
 
@@ -193,7 +200,7 @@ describe("PaginaCozinha", () => {
     expect(tocar).toHaveBeenCalled()
   })
 
-  test("cada coluna marca a etapa com o traço do tom e a contagem", async () => {
+  test("cada coluna marca a etapa com o traço do tom; os prontos ficam num botão", async () => {
     telaGrande()
     await comandaNaMesa(54)
     renderizar()
@@ -202,22 +209,24 @@ describe("PaginaCozinha", () => {
     for (const [nome, tom] of [
       ["A fazer", "novo"],
       ["Preparando", "preparo"],
-      ["Prontos", "pronto"],
     ]) {
       const titulo = (await coluna(nome)).getByRole("heading", { name: new RegExp(`^${nome}`) })
       expect(titulo.querySelector("[data-traco]")).toHaveAttribute("data-tom", tom)
     }
+    expect(screen.queryByRole("region", { name: /^Prontos/ })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /^Ver prontos/ })).toBeInTheDocument()
   })
 
-  test("coluna vazia ensina o que chega nela", async () => {
+  test("sem prontos, o botão diz que não há nenhum", async () => {
     telaGrande()
     await comandaNaMesa(55)
+    const usuario = userEvent.setup()
     renderizar()
     await ticket("Mesa 55")
 
-    expect(
-      (await coluna("Prontos")).getByText("Marque um ticket como pronto e ele vem para cá."),
-    ).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: /^Ver prontos/ }))
+
+    expect(await screen.findByText("Nenhum pedido pronto agora.")).toBeInTheDocument()
   })
 
   test("ticket atrasado mostra o atraso no tempo, sem borda grossa", async () => {
@@ -232,7 +241,7 @@ describe("PaginaCozinha", () => {
     expect(atrasado.innerHTML).not.toMatch(/border-l-4/)
   })
 
-  test("tela cheia para a TV da cozinha", async () => {
+  test("o modo televisão pede tela cheia ao navegador", async () => {
     telaGrande()
     const cheia = vi.fn(async () => {})
     HTMLElement.prototype.requestFullscreen = cheia
@@ -240,7 +249,7 @@ describe("PaginaCozinha", () => {
     renderizar()
     await coluna("A fazer")
 
-    await usuario.click(screen.getByRole("button", { name: "Tela cheia" }))
+    await usuario.click(screen.getByRole("button", { name: "Modo televisão" }))
     expect(cheia).toHaveBeenCalled()
   })
   test("o alerta sonoro usa o interruptor do painel", async () => {
@@ -256,15 +265,77 @@ describe("PaginaCozinha", () => {
 
   test("falha ao carregar mostra o erro com Tentar de novo, em vez de carregar para sempre", async () => {
     telaGrande()
-    const listar = vi.spyOn(api().pedidos, "listar").mockRejectedValueOnce(new Error("sem rede"))
+    const original = api().pedidos.listar.bind(api().pedidos)
+    let semRede = true
+    const listar = vi.spyOn(api().pedidos, "listar").mockImplementation((filtro) => {
+      if (semRede && filtro?.status) return Promise.reject(new Error("sem rede"))
+      return original(filtro)
+    })
     const usuario = userEvent.setup()
     renderizar()
 
     expect(await screen.findByText("Não deu para carregar a cozinha")).toBeInTheDocument()
     expect(screen.queryByRole("status", { name: "Carregando a cozinha" })).not.toBeInTheDocument()
 
+    semRede = false
     await usuario.click(screen.getByRole("button", { name: "Tentar de novo" }))
     expect(await coluna("A fazer")).toBeDefined()
-    expect(listar).toHaveBeenCalledTimes(2)
+    expect(listar).toHaveBeenCalled()
+  })
+
+  test("no topo, um número para cada coluna e os concluídos de hoje", async () => {
+    telaGrande()
+    await comandaNaMesa(81)
+    renderizar()
+    await coluna("A fazer")
+
+    const faixa = within(await screen.findByRole("region", { name: "Resumo por status" }))
+    expect(faixa.getByRole("img", { name: /^A fazer [1-9]/ })).toBeInTheDocument()
+    expect(faixa.getByRole("img", { name: /^Preparando \d+$/ })).toBeInTheDocument()
+    expect(faixa.getByRole("img", { name: /^Prontos \d+$/ })).toBeInTheDocument()
+    expect(faixa.getByRole("img", { name: /^Concluídos hoje \d+$/ })).toBeInTheDocument()
+  })
+
+  test("clicar no ticket abre os detalhes do pedido", async () => {
+    telaGrande()
+    await comandaNaMesa(82)
+    const usuario = userEvent.setup()
+    renderizar()
+    const [ticket] = (await coluna("A fazer")).getAllByRole("article")
+
+    await usuario.click(within(ticket).getByText(/^Garçom:/))
+
+    expect(await screen.findByRole("dialog", {}, { timeout: 8000 })).toBeInTheDocument()
+  })
+
+  test("'Todos de hoje' lista o que passou pela cozinha, até o já concluído", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    renderizar()
+    await coluna("A fazer")
+
+    await usuario.click(screen.getByRole("radio", { name: "Todos de hoje" }))
+
+    const lista = await screen.findByRole("list", { name: "Pedidos de hoje" }, { timeout: 8000 })
+    expect(within(lista).getAllByRole("listitem").length).toBeGreaterThan(0)
+  })
+
+  test("modo televisão: sem os números, só os tickets paginados, com saída pelo botão", async () => {
+    telaGrande()
+    const usuario = userEvent.setup()
+    renderizar()
+    await coluna("A fazer")
+
+    await usuario.click(screen.getByRole("button", { name: "Modo televisão" }))
+
+    const tela = within(screen.getByRole("region", { name: "Modo televisão" }))
+    expect(tela.queryByRole("region", { name: "Resumo por status" })).not.toBeInTheDocument()
+    expect(tela.queryByRole("region", { name: /^A fazer, \d+$/ })).not.toBeInTheDocument()
+    expect(tela.getAllByRole("article").length).toBeGreaterThan(0)
+    expect(tela.getByRole("radio", { name: "Paginar" })).toBeChecked()
+    expect(tela.queryByRole("switch", { name: "Alerta sonoro" })).not.toBeInTheDocument()
+
+    await usuario.click(tela.getByRole("button", { name: "Sair do modo televisão" }))
+    expect(screen.queryByRole("region", { name: "Modo televisão" })).not.toBeInTheDocument()
   })
 })

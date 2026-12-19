@@ -1,7 +1,19 @@
 "use client"
 
-import type { ComponentProps, ReactNode } from "react"
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
+import { type ComponentProps, createContext, type ReactNode, useContext } from "react"
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip"
+
+const ATRASO_DA_DICA_MS = 300
+const DicasProvidas = createContext(false)
+
+/** Provedor das dicas do app: quem usa `Dica` fora dele ganha um provedor próprio, sem quebrar. */
+export function ProvedorDeDicas({ children }: { children: ReactNode }) {
+  return (
+    <DicasProvidas.Provider value>
+      <TooltipProvider delayDuration={ATRASO_DA_DICA_MS}>{children}</TooltipProvider>
+    </DicasProvidas.Provider>
+  )
+}
 
 type DicaProps = {
   /** Texto curto que diz o que o botão faz. */
@@ -17,7 +29,8 @@ type DicaProps = {
  * no toque, o Radix não abre, então não atrapalha no celular.
  */
 export function Dica({ texto, lado = "bottom", desligada = false, children }: DicaProps) {
-  return (
+  const provida = useContext(DicasProvidas)
+  const dica = (
     <Tooltip open={desligada ? false : undefined}>
       <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent side={lado} sideOffset={6}>
@@ -25,4 +38,6 @@ export function Dica({ texto, lado = "bottom", desligada = false, children }: Di
       </TooltipContent>
     </Tooltip>
   )
+  if (provida) return dica
+  return <TooltipProvider delayDuration={ATRASO_DA_DICA_MS}>{dica}</TooltipProvider>
 }

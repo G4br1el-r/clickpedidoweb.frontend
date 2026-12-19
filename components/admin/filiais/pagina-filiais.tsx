@@ -6,6 +6,7 @@ import { useId, useState } from "react"
 import { Controller, useForm } from "react-hook-form"
 import { NumericFormat, PatternFormat } from "react-number-format"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -51,6 +52,11 @@ import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoLista } from "../esqueletos"
 import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
+import {
+  type ProtecaoDoFormulario,
+  useAvisarSujo,
+  useFecharComConfirmacao,
+} from "../protecao-de-saida"
 import { Traco } from "../traco"
 import { useRecusaInline } from "../use-recusa-inline"
 
@@ -63,11 +69,13 @@ function FormularioDaFilial({
   filial,
   taxaInicial,
   aoFechar,
+  aoCancelar,
+  aoMudarSujo,
 }: {
   filial?: Filial
   taxaInicial: number
   aoFechar: () => void
-}) {
+} & ProtecaoDoFormulario) {
   const { lojaId } = useEscopoDoAdmin()
   const salvar = useSalvarFilial(lojaId, filial)
   const idNome = useId()
@@ -80,7 +88,7 @@ function FormularioDaFilial({
     register,
     handleSubmit,
     watch,
-    formState: { errors },
+    formState: { errors, isDirty },
   } = useForm<FormularioFilial, unknown, ReturnType<typeof esquemaFilial.parse>>({
     resolver: zodResolver(esquemaFilial),
     defaultValues: {
@@ -92,6 +100,7 @@ function FormularioDaFilial({
       taxaEntregaPadrao: taxaInicial,
     },
   })
+  useAvisarSujo(isDirty, aoMudarSujo)
   const modo = watch("modo")
 
   return (
@@ -239,7 +248,7 @@ function FormularioDaFilial({
         </div>
       </FieldGroup>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={aoFechar}>
+        <Button type="button" variant="ghost" onClick={aoCancelar}>
           Cancelar
         </Button>
         <BotaoCarregando
@@ -255,7 +264,11 @@ function FormularioDaFilial({
   )
 }
 
-function EditarFilial({ filial, aoFechar }: { filial: Filial; aoFechar: () => void }) {
+function EditarFilial({
+  filial,
+  aoFechar,
+  ...protecao
+}: { filial: Filial; aoFechar: () => void } & ProtecaoDoFormulario) {
   const { data: loja } = useLoja(filial.id)
   if (!loja) {
     return (
@@ -266,7 +279,12 @@ function EditarFilial({ filial, aoFechar }: { filial: Filial; aoFechar: () => vo
     )
   }
   return (
-    <FormularioDaFilial filial={filial} taxaInicial={loja.taxaEntregaPadrao} aoFechar={aoFechar} />
+    <FormularioDaFilial
+      filial={filial}
+      taxaInicial={loja.taxaEntregaPadrao}
+      aoFechar={aoFechar}
+      {...protecao}
+    />
   )
 }
 
@@ -334,27 +352,31 @@ function LinhaDaFilial({ filial, aoEditar }: { filial: Filial; aoEditar: () => v
       </TableCell>
       <TableCell>
         <div className="flex justify-end gap-1">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Ver painel da ${filial.nome}`}
-            disabled={!filial.ativa}
-            onClick={() => escolher(filial.id)}
-          >
-            <StoreIcon />
-          </Button>
-          <ComMotivoDeBloqueio motivo={motivo}>
+          <Dica texto={`Ver painel da ${filial.nome}`}>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              aria-label={`Editar ${filial.nome}`}
-              disabled={bloqueado}
-              onClick={aoEditar}
+              aria-label={`Ver painel da ${filial.nome}`}
+              disabled={!filial.ativa}
+              onClick={() => escolher(filial.id)}
             >
-              {bloqueado ? <Cadeado /> : <PencilIcon />}
+              <StoreIcon />
             </Button>
+          </Dica>
+          <ComMotivoDeBloqueio motivo={motivo}>
+            <Dica texto={`Editar ${filial.nome}`}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Editar ${filial.nome}`}
+                disabled={bloqueado}
+                onClick={aoEditar}
+              >
+                {bloqueado ? <Cadeado /> : <PencilIcon />}
+              </Button>
+            </Dica>
           </ComMotivoDeBloqueio>
         </div>
       </TableCell>
@@ -367,6 +389,7 @@ export function PaginaFiliais() {
   const { filiais } = useEscopoDoAdmin()
   const [editando, setEditando] = useState<Filial | "nova" | null>(null)
   const fechar = () => setEditando(null)
+  const { tentarFechar, marcarSujo, confirmacao } = useFecharComConfirmacao(fechar)
 
   return (
     <div className="flex w-full max-w-5xl flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
@@ -422,14 +445,28 @@ export function PaginaFiliais() {
           </TableBody>
         </Table>
       )}
-      <Dialog open={editando !== null} onOpenChange={(aberto) => !aberto && fechar()}>
+      <Dialog open={editando !== null} onOpenChange={(aberto) => !aberto && tentarFechar()}>
         <DialogContent className="max-h-[92dvh] overflow-y-auto">
-          {editando === "nova" && <FormularioDaFilial taxaInicial={0} aoFechar={fechar} />}
+          {editando === "nova" && (
+            <FormularioDaFilial
+              taxaInicial={0}
+              aoFechar={fechar}
+              aoCancelar={tentarFechar}
+              aoMudarSujo={marcarSujo}
+            />
+          )}
           {editando && editando !== "nova" && (
-            <EditarFilial key={editando.id} filial={editando} aoFechar={fechar} />
+            <EditarFilial
+              key={editando.id}
+              filial={editando}
+              aoFechar={fechar}
+              aoCancelar={tentarFechar}
+              aoMudarSujo={marcarSujo}
+            />
           )}
         </DialogContent>
       </Dialog>
+      {confirmacao}
     </div>
   )
 }

@@ -7,6 +7,7 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useState } from "react"
 // O locale do calendário traz também os rótulos de navegação em português.
 import { ptBR as calendarioPtBR } from "react-day-picker/locale"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
@@ -166,16 +167,18 @@ export function AgendaDoDia({
         </div>
         <div className="flex items-center gap-2">
           <div className="flex items-center rounded-lg bg-foreground/[0.05] p-0.5">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Dia anterior"
-              className="max-sm:size-11"
-              onClick={() => mudarDia(addDays(dia, -1))}
-            >
-              <ChevronLeftIcon />
-            </Button>
+            <Dica texto="Dia anterior">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Dia anterior"
+                className="max-sm:size-11"
+                onClick={() => mudarDia(addDays(dia, -1))}
+              >
+                <ChevronLeftIcon />
+              </Button>
+            </Dica>
             <Button
               type="button"
               variant="ghost"
@@ -185,16 +188,18 @@ export function AgendaDoDia({
             >
               Hoje
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Próximo dia"
-              className="max-sm:size-11"
-              onClick={() => mudarDia(addDays(dia, 1))}
-            >
-              <ChevronRightIcon />
-            </Button>
+            <Dica texto="Próximo dia">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Próximo dia"
+                className="max-sm:size-11"
+                onClick={() => mudarDia(addDays(dia, 1))}
+              >
+                <ChevronRightIcon />
+              </Button>
+            </Dica>
           </div>
           <Popover open={calendarioAberto} onOpenChange={setCalendarioAberto}>
             <PopoverTrigger asChild>

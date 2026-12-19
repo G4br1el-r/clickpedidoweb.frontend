@@ -1,5 +1,7 @@
+import { isSameDay } from "date-fns"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import type { ItemPedido, Pedido, StatusPedido } from "../dados/tipos"
+import { maisAntigoPrimeiro, prontoAindaNaTela, SEGUNDOS_DOS_PRONTOS_PADRAO } from "./exibicao"
 import type { Urgencia } from "./fila"
 
 export type FiltroCozinha = "todos" | "mesas" | "entrega" | "retirada"
@@ -10,9 +12,6 @@ export type ColunaCozinha = {
   status: StatusPedido
   pedidos: Pedido[]
 }
-
-/** Quanto tempo um pedido pronto continua na tela da cozinha. */
-const PRONTO_FICA_MINUTOS = 15
 
 const rodadaDo = (item: ItemPedido) => item.rodada ?? 1
 
@@ -55,13 +54,23 @@ export function rodadasNovas(conhecidas: ReadonlySet<string>, pedidos: Pedido[])
 }
 
 /** Quando a rodada atual chegou à cozinha: o lançamento do garçom ou a criação do pedido. */
-function chegada(pedido: Pedido): number {
+export function chegada(pedido: Pedido): number {
   const lancado = itensDaCozinha(pedido).atuais.find((item) => item.lancadoEm)?.lancadoEm
   return Date.parse(lancado ?? pedido.criadoEm)
 }
 
 export const minutosNaCozinha = (pedido: Pedido, agora: Date) =>
   Math.floor((agora.getTime() - chegada(pedido)) / 60_000)
+
+/** Há quantos minutos o preparo começou; só existe para o pedido que está em preparo. */
+export function minutosEmPreparo(pedido: Pedido, agora: Date): number | null {
+  if (pedido.status !== "em-preparo") return null
+  const inicio = pedido.historico.findLast((etapa) => etapa.status === "em-preparo")?.em
+  return Math.max(
+    0,
+    Math.floor((agora.getTime() - Date.parse(inicio ?? pedido.atualizadoEm)) / 60_000),
+  )
+}
 
 /** Âmbar a partir de 15 minutos e vermelho a partir de 25, contando da chegada da rodada. */
 export function urgenciaNaCozinha(pedido: Pedido, agora: Date): Urgencia {
@@ -80,13 +89,14 @@ const PASSA_NO_FILTRO: Record<FiltroCozinha, (pedido: Pedido) => boolean> = {
 
 /**
  * Quadro da cozinha. Fica de fora o salão (atendimento), o que não tem nada a
- * preparar e o pronto há mais de 15 minutos: dali em diante, entrega e retirada
+ * preparar e o pronto há mais do tempo escolhido: dali em diante, entrega e retirada
  * seguem pela Fila e a mesa fecha em Mesas.
  */
 export function colunasDaCozinha(
   pedidos: Pedido[],
   filtro: FiltroCozinha,
   agora: Date,
+  segundosDosProntos = SEGUNDOS_DOS_PRONTOS_PADRAO,
 ): ColunaCozinha[] {
   const naCozinha = pedidos.filter(
     (pedido) =>
@@ -97,11 +107,52 @@ export function colunasDaCozinha(
   const com = (status: StatusPedido) =>
     naCozinha.filter((pedido) => pedido.status === status).sort((a, b) => chegada(a) - chegada(b))
   const recente = (pedido: Pedido) =>
-    agora.getTime() - Date.parse(pedido.atualizadoEm) < PRONTO_FICA_MINUTOS * 60_000
+    prontoAindaNaTela(pedido.atualizadoEm, agora, segundosDosProntos)
 
   return [
     { id: "afazer", titulo: "A fazer", status: "recebido", pedidos: com("recebido") },
     { id: "preparando", titulo: "Preparando", status: "em-preparo", pedidos: com("em-preparo") },
     { id: "prontos", titulo: "Prontos", status: "pronto", pedidos: com("pronto").filter(recente) },
+  ]
+}
+
+/** As colunas numa lista só, do que chegou primeiro ao último. */
+export const listaDaCozinha = (colunas: ColunaCozinha[]): Pedido[] =>
+  maisAntigoPrimeiro(
+    colunas.flatMap((coluna) => coluna.pedidos),
+    chegada,
+  )
+
+const passouPelaCozinha = (pedido: Pedido) =>
+  pedido.tipo !== "atendimento" && itensDaCozinha(pedido).atuais.length > 0
+
+const ENCERRADOS: StatusPedido[] = ["concluido", "cancelado"]
+
+/** Tudo que passou pela cozinha hoje: o que anda no quadro e o que já se encerrou, do mais novo ao mais antigo. */
+export function pedidosDaCozinhaDeHoje(pedidos: Pedido[], agora: Date): Pedido[] {
+  const unicos = [...new Map(pedidos.map((pedido) => [chaveDaLinha(pedido), pedido])).values()]
+  return unicos
+    .filter(
+      (pedido) =>
+        passouPelaCozinha(pedido) &&
+        (!ENCERRADOS.includes(pedido.status) || isSameDay(new Date(pedido.atualizadoEm), agora)),
+    )
+    .sort((a, b) => Date.parse(b.criadoEm) - Date.parse(a.criadoEm))
+}
+
+export type KpiDaCozinha = { status: StatusPedido; titulo: string; total: number }
+
+/** Um número por coluna do quadro e o que a cozinha entregou hoje. */
+export function kpisDaCozinha(
+  colunas: ColunaCozinha[],
+  doDia: Pedido[],
+  agora: Date,
+): KpiDaCozinha[] {
+  const concluidos = pedidosDaCozinhaDeHoje(doDia, agora).filter(
+    (pedido) => pedido.status === "concluido",
+  )
+  return [
+    ...colunas.map(({ status, titulo, pedidos }) => ({ status, titulo, total: pedidos.length })),
+    { status: "concluido", titulo: "Concluídos hoje", total: concluidos.length },
   ]
 }

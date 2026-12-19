@@ -8,11 +8,13 @@ import { type ReactNode, useState } from "react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { reiniciarServidores, servidorDa } from "@/lib/admin/dados/consultas"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import { useFilialAtual } from "@/lib/admin/filial-atual"
 import { usePreferenciasFila } from "@/lib/admin/preferencias-fila"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { useRegistroDeFiliais } from "@/lib/filiais/registro"
 import { FILIAIS_DEMO } from "@/lib/mock/filiais"
+import { colunaDoQuadro } from "../exibicao/coluna-de-teste"
 import { PaginaFila } from "./pagina-fila"
 
 const TEMPO_DAS_BASES_EM_MS = 30_000
@@ -49,16 +51,11 @@ function renderizar() {
   )
 }
 
-const coluna = async (nome: string) =>
-  within(
-    await screen.findByRole(
-      "region",
-      { name: new RegExp(`^${nome}`) },
-      { timeout: TEMPO_DAS_BASES_EM_MS },
-    ),
-  )
+const coluna = (nome: string) => colunaDoQuadro(nome)
 
 beforeEach(async () => {
+  localStorage.clear()
+  useExibicaoDePedidos.setState(useExibicaoDePedidos.getInitialState(), true)
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(2026, 10, 13, 20, 30))
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({

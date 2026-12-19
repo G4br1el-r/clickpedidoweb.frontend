@@ -1,7 +1,9 @@
 import "fake-indexeddb/auto"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { render as renderizar, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
+import type { ReactElement } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { useEquipe } from "@/lib/acesso/equipe"
 import { useFilialAtual } from "@/lib/admin/filial-atual"
@@ -10,6 +12,8 @@ import { useUsuarioAtual } from "@/lib/admin/usuario-atual"
 import { useRegistroDeFiliais } from "@/lib/filiais/registro"
 import { FILIAIS_DEMO } from "@/lib/mock/filiais"
 import { PaginaModulo } from "./pagina-modulo"
+
+const render = (tela: ReactElement) => renderizar(tela, { wrapper: NuqsTestingAdapter })
 
 const roteador = vi.hoisted(() => ({ replace: vi.fn() }))
 vi.mock("next/navigation", () => ({

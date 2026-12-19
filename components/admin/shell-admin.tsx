@@ -32,7 +32,9 @@ export function ShellAdmin({ className, children }: { className?: string; childr
   useFadeNaTroca(principal, `${segmento}|${filial}|${usuario}`)
 
   return (
-    <SidebarProvider className={cn("painel-admin bg-sidebar", className)}>
+    <SidebarProvider
+      className={cn("painel-admin h-svh min-h-0 overflow-hidden bg-sidebar", className)}
+    >
       <a href={`#${ID_DO_CONTEUDO_DO_PAINEL}`} className="pular-para-conteudo">
         Ir para o conteúdo
       </a>
@@ -42,7 +44,7 @@ export function ShellAdmin({ className, children }: { className?: string; childr
         ref={principal}
         id={ID_DO_CONTEUDO_DO_PAINEL}
         tabIndex={-1}
-        className="min-w-0 bg-card outline-none md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:shadow-none md:peer-data-[variant=inset]:ring-1 md:peer-data-[variant=inset]:ring-border/70"
+        className="min-h-0 min-w-0 overflow-y-auto bg-card outline-none md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:shadow-none"
       >
         {children}
       </SidebarInset>

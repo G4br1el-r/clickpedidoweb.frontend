@@ -14,7 +14,6 @@ let ultima: UltimaAdicao | null = null
 
 export function avisarAdicao(produto: { id: string; nome: string }, opcoes: string[]) {
   ultima = contarAdicoesSeguidas(ultima, produto.id, Date.now())
-  if (useIlhaSacola.getState().colunaVisivel) return
   toast(tituloDaAdicao(produto.nome, ultima.contagem), {
     id: ID_AVISO_ADICAO,
     description: opcoes.length > 0 ? opcoes.join(SEPARADOR_DE_OPCOES) : undefined,

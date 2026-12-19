@@ -24,6 +24,7 @@ function renderizar(pedido: Pedido) {
           agora={new Date(pedido.criadoEm)}
           ocupado={false}
           aoAvancar={aoAvancar}
+          aoAbrir={vi.fn()}
         />
       </ProvedorDeTela>
     </TooltipProvider>,

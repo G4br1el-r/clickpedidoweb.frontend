@@ -3,8 +3,6 @@ import userEvent from "@testing-library/user-event"
 import { Toaster, toast } from "sonner"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { TooltipProvider } from "@/components/ui/tooltip"
-import { lerRascunho } from "@/lib/checkout"
-import { lojaAtual } from "@/lib/loja-atual"
 import { type ItemSacola, useSacola } from "@/lib/sacola"
 import type { Produto } from "@/lib/tipos"
 import { ConteudoSacola } from "./sacola-sheet"
@@ -130,12 +128,13 @@ describe("ConteudoSacola", () => {
     expect(within(pizza).getByText("Observação: Bem assada")).toBeInTheDocument()
   })
 
-  test("soma o total dos itens sem a entrega, que mostra só a faixa", () => {
+  test("soma o total dos itens, sem linha de entrega", () => {
     abrir([COLA, GUARANA])
 
     expect(screen.queryByText("Subtotal")).not.toBeInTheDocument()
     expect(screen.getByText("Total sem entrega").nextElementSibling).toHaveTextContent("R$ 43,00")
-    expect(screen.getByText("Entrega").nextElementSibling).toHaveTextContent("conforme o bairro")
+    expect(screen.queryByText("Entrega")).not.toBeInTheDocument()
+    expect(screen.queryByText(/conforme o bairro/)).not.toBeInTheDocument()
   })
 
   test("aumentar a quantidade atualiza a linha e o total", async () => {
@@ -186,12 +185,12 @@ describe("ConteudoSacola", () => {
       ])
     })
 
-    test("com o mínimo atingido, segue sugerindo dois itens em 'Combina com seu pedido'", () => {
+    test("com o mínimo atingido, não mostra mais sugestões", () => {
       abrir([COLA], [SUGESTAO_A, SUGESTAO_B])
 
-      const lista = screen.getByRole("list", { name: "Combina com seu pedido" })
-      expect(within(lista).getAllByRole("listitem")).toHaveLength(2)
+      expect(screen.queryByRole("list", { name: "Combina com seu pedido" })).not.toBeInTheDocument()
       expect(screen.queryByRole("list", { name: "Adicionar mais" })).not.toBeInTheDocument()
+      expect(screen.queryByText("Combina com seu pedido")).not.toBeInTheDocument()
     })
 
     test("destaca a sugestão que sozinha completa o mínimo", () => {
@@ -237,41 +236,13 @@ describe("ConteudoSacola", () => {
     })
   })
 
-  test("o resumo mostra a faixa da entrega da loja", () => {
+  test("a sacola não tem campo de observação do pedido", () => {
     abrir([COLA])
-
-    expect(screen.getByText("R$ 6,00 a R$ 12,00, conforme o bairro")).toBeInTheDocument()
-  })
-
-  test("a observação do pedido fica recolhida até a pessoa abrir", async () => {
-    const { usuario } = abrir([COLA])
 
     expect(screen.queryByRole("textbox", { name: "Observação do pedido" })).not.toBeInTheDocument()
-    await usuario.click(screen.getByRole("button", { name: "Adicionar observação ao pedido" }))
-    await usuario.type(screen.getByRole("textbox", { name: "Observação do pedido" }), "Sem gelo")
-
-    expect(screen.getByRole("textbox", { name: "Observação do pedido" })).toHaveValue("Sem gelo")
-  })
-
-  test("a observação digitada vai para o rascunho do checkout", async () => {
-    const { usuario } = abrir([COLA])
-
-    await usuario.click(screen.getByRole("button", { name: "Adicionar observação ao pedido" }))
-    await usuario.type(screen.getByRole("textbox", { name: "Observação do pedido" }), "Sem gelo")
-
-    expect(lerRascunho(lojaAtual().id)?.observacao).toBe("Sem gelo")
-  })
-
-  test("uma observação já guardada reaparece aberta ao reabrir a sacola", () => {
-    sessionStorage.setItem(
-      `checkout-rascunho:${lojaAtual().id}`,
-      JSON.stringify({ observacao: "Tocar a campainha" }),
-    )
-    abrir([COLA])
-
-    expect(screen.getByRole("textbox", { name: "Observação do pedido" })).toHaveValue(
-      "Tocar a campainha",
-    )
+    expect(
+      screen.queryByRole("button", { name: "Adicionar observação ao pedido" }),
+    ).not.toBeInTheDocument()
   })
 
   test("remover tira o item, avisa e deixa desfazer", async () => {

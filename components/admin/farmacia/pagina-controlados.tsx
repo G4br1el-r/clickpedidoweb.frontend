@@ -3,6 +3,7 @@
 import { format, parseISO } from "date-fns"
 import { DownloadIcon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -18,8 +19,17 @@ import { useAgora } from "@/hooks/use-agora"
 import { useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import type { MovimentoControlado } from "@/lib/admin/dados/tipos"
 import { useFarmacia } from "@/lib/admin/farmacia-estado"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
 import { escrituracao, saldosControlados } from "@/lib/admin/regras/farmacia"
+import {
+  camposDosFiltrosDeControlados,
+  filtrarMovimentos,
+  TIPOS_DE_MOVIMENTO,
+  type TipoDeMovimento,
+  VISOES_PRONTAS_DE_CONTROLADOS,
+} from "@/lib/admin/regras/filtro-controlados"
 import type { TomStatus } from "@/lib/admin/regras/status"
+import { plural } from "@/lib/formato"
 import { movimentosDemo, receitasDemo } from "@/lib/mock/admin/farmacia"
 import { cn } from "@/lib/utils"
 import { BlocoSecao } from "../bloco-secao"
@@ -28,6 +38,10 @@ import { EsqueletoLista } from "../esqueletos"
 import { FioDeAtualizacao } from "../estoque/fio-de-atualizacao"
 import { LinhaAnimada } from "../estoque/linha-animada"
 import { FalhaAoCarregar } from "../falha-ao-carregar"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
+import { VazioDoFiltro } from "../filtros/vazio-do-filtro"
 import { Carregador } from "../movimento/carregador"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
@@ -38,6 +52,12 @@ const TIPOS: Record<MovimentoControlado["tipo"], { rotulo: string; tom: TomStatu
   entrada: { rotulo: "Entrada", tom: "pronto" },
   saida: { rotulo: "Saída", tom: "fim" },
   perda: { rotulo: "Perda", tom: "cancelado" },
+}
+
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  movimento: parseAsArrayOf(parseAsStringLiteral(TIPOS_DE_MOVIMENTO)).withDefault([]),
+  lista: parseAsArrayOf(parseAsString).withDefault([]),
 }
 
 const RESUMO =
@@ -54,6 +74,7 @@ export function PaginaControlados() {
   const { data: produtos, isFetching, isError: comFalha, refetch: recarregar } = useProdutos()
   const decisoes = useFarmacia((estado) => estado.decisoes)
   const [gerando, setGerando] = useState(false)
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
   const temporizador = useRef<ReturnType<typeof setTimeout>>(undefined)
   useEffect(() => () => clearTimeout(temporizador.current), [])
 
@@ -78,6 +99,15 @@ export function PaginaControlados() {
   const controlados = produtos.filter((produto) => produto.medicamento?.lista)
   const nomeDe = (id: string) => produtos.find((produto) => produto.id === id)?.nome ?? id
   const ultimoDe = (id: string) => movimentos.find((movimento) => movimento.produtoId === id)
+  const filtrosDaLista = { busca: filtros.busca, tipos: filtros.movimento, listas: filtros.lista }
+  const visiveis = filtrarMovimentos(movimentos, produtos, filtrosDaLista)
+  const campos = camposDosFiltrosDeControlados(movimentos, produtos, filtrosDaLista)
+  const valores: ValoresDosFiltros = { movimento: filtros.movimento, lista: filtros.lista }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      movimento: novos.movimento?.length ? (novos.movimento as TipoDeMovimento[]) : null,
+      lista: novos.lista?.length ? [...novos.lista] : null,
+    })
 
   return (
     <div className="flex flex-1 flex-col gap-6 p-4 md:p-6 lg:px-8">
@@ -174,6 +204,27 @@ export function PaginaControlados() {
 
       <BlocoEntrando>
         <BlocoSecao titulo="Movimentações" descricao="Da mais recente para a mais antiga.">
+          <div className="mb-3 flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <BuscaDaLista
+                rotulo="Buscar movimentação"
+                placeholder="Medicamento, paciente ou prescritor"
+                valor={filtros.busca}
+                aoMudar={(busca) => setFiltros({ busca: busca || null })}
+                className="flex-1 max-sm:basis-full md:w-96 md:max-w-none md:flex-none"
+              />
+              <FiltrosDaLista
+                tela="controlados"
+                campos={campos}
+                valores={valores}
+                aoMudar={mudarFiltros}
+                resultados={visiveis.length}
+                rotuloResultados={(quantos) => plural(quantos, "movimentação", "movimentações")}
+                visoesProntas={VISOES_PRONTAS_DE_CONTROLADOS}
+              />
+            </div>
+            <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
+          </div>
           <Table aria-label="Movimentações">
             <TableHeader>
               <TableRow>
@@ -187,7 +238,7 @@ export function PaginaControlados() {
             </TableHeader>
             <TableBody>
               <AnimatePresence>
-                {movimentos.map((movimento, indice) => {
+                {visiveis.map((movimento, indice) => {
                   const tipo = TIPOS[movimento.tipo]
                   return (
                     <LinhaAnimada key={movimento.id} indice={indice}>
@@ -232,6 +283,13 @@ export function PaginaControlados() {
               </AnimatePresence>
             </TableBody>
           </Table>
+          {visiveis.length === 0 && (
+            <VazioDoFiltro
+              titulo="Nenhuma movimentação com esses filtros"
+              descricao="A busca olha o medicamento, o documento, o paciente e o prescritor."
+              aoLimpar={() => setFiltros(null)}
+            />
+          )}
         </BlocoSecao>
       </BlocoEntrando>
     </div>

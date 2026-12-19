@@ -6,6 +6,7 @@ import { cn } from "cn"
 import { Slot } from "radix-ui"
 
 import { useIsMobile } from "@/hooks/use-mobile"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
@@ -258,6 +259,7 @@ function SidebarTrigger({
   const { toggleSidebar } = useSidebar()
 
   return (
+    <Dica texto="Menu lateral">
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
@@ -273,6 +275,7 @@ function SidebarTrigger({
       <PanelLeftIcon />
       <span className="sr-only">Toggle Sidebar</span>
     </Button>
+    </Dica>
   )
 }
 

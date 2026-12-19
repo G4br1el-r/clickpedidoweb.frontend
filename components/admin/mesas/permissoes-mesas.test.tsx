@@ -39,6 +39,8 @@ function telaGrande() {
   }))
 }
 
+const TEMPO_DO_TESTE_LONGO = 20_000
+
 const api = () => servidorDo("pizzaria")
 
 async function mesaOcupada() {
@@ -116,6 +118,40 @@ describe("Mesas: permissões", () => {
     expect(await dicaDe(usuario, fechar)).toBe("Sem permissão para editar")
     expect(comanda().getByRole("button", { name: "Imprimir conta" })).toBeEnabled()
   })
+
+  test(
+    "só com ver, juntar mesas, nova comanda, renomear, dividir e juntar comandas ficam travados",
+    async () => {
+      await mesaOcupada()
+      await api().mesas.criar({ numero: 61 })
+      await api().mesas.lancar({
+        mesaId: (await api().mesas.listar()).find((mesa) => mesa.numero === 60)?.id as string,
+        novaComanda: true,
+        enviarParaCozinha: false,
+        itens: [{ avulso: { nome: "Cerveja", preco: 12 }, quantidade: 1 }],
+      })
+      verComoPerfil(somenteVer())
+      const usuario = await abrir()
+
+      const juntar = screen.getByRole("button", { name: "Juntar mesas" })
+      expect(juntar).toBeDisabled()
+      expect(temCadeado(juntar)).toBe(true)
+
+      await usuario.click(await cartao(60))
+      await usuario.click(await comanda().findByRole("button", { name: "Mais ações" }))
+      for (const nome of [
+        "Nova comanda",
+        "Renomear comanda",
+        "Dividir comanda",
+        "Juntar comandas",
+      ]) {
+        const item = await screen.findByRole("menuitem", { name: nome })
+        expect(item).toHaveAttribute("aria-disabled", "true")
+        expect(temCadeado(item)).toBe(true)
+      }
+    },
+    TEMPO_DO_TESTE_LONGO,
+  )
 
   test("só com ver, a mesa livre não pode ser excluída", async () => {
     await api().mesas.criar({ numero: 60 })

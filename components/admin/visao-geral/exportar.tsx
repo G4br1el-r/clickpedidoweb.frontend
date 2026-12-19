@@ -38,6 +38,21 @@ function baixar(nome: string, conteudo: string) {
   URL.revokeObjectURL(endereco)
 }
 
+export function useBaixarCsv() {
+  const aba = useContext(ContextoDaAba)
+  if (!aba) return null
+  return <T,>(colunas: ColunaCsv<T>[], linhas: T[], tabela?: string) => {
+    const nome = nomeDoCsv({
+      loja: aba.loja,
+      aba: aba.aba,
+      ...(tabela ? { tabela } : {}),
+      periodo: aba.periodo,
+    })
+    baixar(nome, gerarCsv(colunas, linhas))
+    toast.success(`CSV baixado · ${nome}`)
+  }
+}
+
 export function BaixarCsv<T>({
   tabela,
   colunas,
@@ -49,7 +64,7 @@ export function BaixarCsv<T>({
   linhas: T[]
   comNomeDaTabela?: boolean
 }) {
-  const aba = useContext(ContextoDaAba)
+  const baixarCsv = useBaixarCsv()
   const [baixado, setBaixado] = useState(false)
 
   useEffect(() => {
@@ -58,7 +73,7 @@ export function BaixarCsv<T>({
     return () => clearTimeout(espera)
   }, [baixado])
 
-  if (!aba) return null
+  if (!baixarCsv) return null
   return (
     <>
       <Button
@@ -68,15 +83,8 @@ export function BaixarCsv<T>({
         className="min-h-11 min-w-24 justify-center print:hidden md:min-h-0"
         aria-label={`Baixar CSV: ${tabela}`}
         onClick={() => {
-          const nome = nomeDoCsv({
-            loja: aba.loja,
-            aba: aba.aba,
-            ...(comNomeDaTabela ? { tabela } : {}),
-            periodo: aba.periodo,
-          })
-          baixar(nome, gerarCsv(colunas, linhas))
+          baixarCsv(colunas, linhas, comNomeDaTabela ? tabela : undefined)
           setBaixado(true)
-          toast.success(`CSV baixado · ${nome}`)
         }}
       >
         {baixado ? (

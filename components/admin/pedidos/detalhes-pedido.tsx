@@ -5,17 +5,6 @@ import { ptBR } from "date-fns/locale"
 import { BikeIcon, MapPinIcon, MessageCircleIcon, PhoneIcon, PrinterIcon } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { toast } from "sonner"
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
@@ -36,7 +25,6 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import { useTelaAtual } from "@/lib/admin/acesso"
 import {
@@ -50,6 +38,8 @@ import {
 } from "@/lib/admin/dados/consultas"
 import { useEscopoDoAdmin, useFilialDeLeitura } from "@/lib/admin/dados/escopo"
 import type { MotivoCancelamento, Pedido } from "@/lib/admin/dados/tipos"
+import { rotuloDaMesa } from "@/lib/admin/regras/comandas"
+import { linhaDoTempo } from "@/lib/admin/regras/historico"
 import {
   enderecoEmTexto,
   formatarTelefone,
@@ -59,12 +49,7 @@ import {
   mensagemParaMotoboy,
 } from "@/lib/admin/regras/mensagens"
 import { faltaPesar } from "@/lib/admin/regras/pesagem"
-import {
-  MOTIVOS_CANCELAMENTO,
-  rotuloCanal,
-  rotuloMotivo,
-  rotuloPagamento,
-} from "@/lib/admin/regras/rotulos"
+import { rotuloCanal, rotuloMotivo, rotuloPagamento } from "@/lib/admin/regras/rotulos"
 import { etapasDoCaminho, rotuloAcao, rotuloStatus, tomDoStatus } from "@/lib/admin/regras/status"
 import { temModulo } from "@/lib/admin/segmentos-painel"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
@@ -77,6 +62,7 @@ import { EtiquetaDeFilial } from "../filial-do-cadastro"
 import { useImpressaoDePedidos } from "../impressao/impressao-de-pedidos"
 import { acaoDeCancelar } from "./acao-de-cancelar"
 import { usePedidoAberto } from "./estado-lista"
+import { JanelaDeCancelamento } from "./janela-de-cancelamento"
 import { PesagemPedido } from "./pesagem-pedido"
 import { rotuloSituacao, SeloStatus } from "./selos"
 
@@ -285,7 +271,7 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
           )}
           {pedido.mesa && (
             <div className="flex flex-col gap-0.5 text-sm">
-              <span className="font-medium">Mesa {pedido.mesa.numero}</span>
+              <span className="font-medium">{rotuloDaMesa(pedido)}</span>
               {pedido.mesa.garcom && (
                 <span className="text-muted-foreground">Garçom: {pedido.mesa.garcom}</span>
               )}
@@ -392,6 +378,27 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
             </div>
           </Bloco>
         )}
+
+        {pedido.historico.length > 0 && (
+          <Bloco titulo="Histórico">
+            <ol aria-label="Histórico do pedido" className="flex flex-col gap-2">
+              {linhaDoTempo(pedido).map((etapa) => (
+                <li
+                  key={`${etapa.status}-${etapa.quando}`}
+                  className="flex items-baseline gap-2 text-sm"
+                >
+                  <span>{etapa.rotulo}</span>
+                  <span className="text-muted-foreground tabular-nums">{etapa.quando}</span>
+                  {etapa.minutosDepois !== null && (
+                    <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+                      {etapa.minutosDepois} min depois
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </Bloco>
+        )}
       </div>
 
       <SheetFooter className="border-t border-border/70 sm:flex-row sm:flex-wrap">
@@ -441,27 +448,28 @@ function Conteudo({ pedido }: { pedido: Pedido }) {
             </BotaoAcao>
           ))}
         {!encerrado && (
-          <ConfirmarCancelamento
-            numero={pedido.numero}
-            aoConfirmar={(motivo) =>
-              cancelar.mutate(
-                {
-                  id: pedido.id,
-                  de: pedido.status,
-                  filialId: pedido.filialId,
-                  ...(motivo ? { motivo } : {}),
-                },
-                aviso,
-              )
-            }
-          />
+          <div className="flex justify-center pt-1 sm:basis-full">
+            <ConfirmarCancelamento
+              numero={pedido.numero}
+              aoConfirmar={(motivo) =>
+                cancelar.mutate(
+                  {
+                    id: pedido.id,
+                    de: pedido.status,
+                    filialId: pedido.filialId,
+                    ...(motivo ? { motivo } : {}),
+                  },
+                  aviso,
+                )
+              }
+            />
+          </div>
         )}
       </SheetFooter>
     </>
   )
 }
 
-/** Confirmação do cancelamento, com o motivo opcional para não travar quem tem pressa. */
 function ConfirmarCancelamento({
   numero,
   aoConfirmar,
@@ -469,56 +477,26 @@ function ConfirmarCancelamento({
   numero: number
   aoConfirmar: (motivo: MotivoCancelamento | undefined) => void
 }) {
-  const [motivo, setMotivo] = useState<MotivoCancelamento | "">("")
+  const [aberta, setAberta] = useState(false)
   const tela = useTelaAtual()
   return (
-    <AlertDialog onOpenChange={(aberto) => aberto || setMotivo("")}>
-      <AlertDialogTrigger asChild>
-        <BotaoAcao
-          acao={acaoDeCancelar(tela)}
-          type="button"
-          variant="ghost"
-          className="text-destructive"
-        >
-          Cancelar pedido
-        </BotaoAcao>
-      </AlertDialogTrigger>
-      <AlertDialogContent>
-        <AlertDialogHeader>
-          <AlertDialogTitle>Cancelar o pedido #{numero}?</AlertDialogTitle>
-          <AlertDialogDescription>
-            O pedido sai da fila e da cozinha. Se já estava pago, o pagamento continua registrado.
-          </AlertDialogDescription>
-        </AlertDialogHeader>
-        <div className="grid gap-2">
-          <p id="motivo-cancelamento" className="text-sm font-medium">
-            Motivo <span className="font-normal text-muted-foreground">(opcional)</span>
-          </p>
-          <ToggleGroup
-            type="single"
-            variant="outline"
-            size="sm"
-            spacing={2}
-            aria-labelledby="motivo-cancelamento"
-            value={motivo}
-            onValueChange={(valor) => setMotivo(valor as MotivoCancelamento | "")}
-            className="flex-wrap justify-start"
-          >
-            {MOTIVOS_CANCELAMENTO.map((item) => (
-              <ToggleGroupItem key={item} value={item}>
-                {rotuloMotivo(item)}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </div>
-        <AlertDialogFooter>
-          <AlertDialogCancel>Voltar</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={() => aoConfirmar(motivo || undefined)}>
-            Sim, cancelar
-          </AlertDialogAction>
-        </AlertDialogFooter>
-      </AlertDialogContent>
-    </AlertDialog>
+    <>
+      <BotaoAcao
+        acao={acaoDeCancelar(tela)}
+        type="button"
+        variant="ghost"
+        className="text-destructive"
+        onClick={() => setAberta(true)}
+      >
+        Cancelar pedido
+      </BotaoAcao>
+      <JanelaDeCancelamento
+        aberta={aberta}
+        aoMudar={setAberta}
+        titulo={`Cancelar o pedido #${numero}?`}
+        aoConfirmar={aoConfirmar}
+      />
+    </>
   )
 }
 

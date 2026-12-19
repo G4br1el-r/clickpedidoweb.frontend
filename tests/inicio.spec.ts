@@ -126,7 +126,6 @@ test.describe("início", () => {
   test("em tela grande os produtos ficam em colunas", async ({ page }) => {
     const largura = page.viewportSize()?.width ?? 0
     test.skip(largura < 768, "uma coluna nesta largura")
-    test.skip(largura >= 1024 && largura < 1280, "com a sacola ao lado, uma coluna nesta largura")
     await abrirCardapio(page)
     const primeiro = await caixa(page.getByTestId("produto-calabresa"))
     const segundo = await caixa(page.getByTestId("produto-mussarela"))
@@ -134,79 +133,49 @@ test.describe("início", () => {
     expect(Math.abs(segundo.y - primeiro.y)).toBeLessThanOrEqual(1)
   })
 
-  test("no computador a lista ocupa a coluna principal, em duas colunas, ao lado da sacola", async ({
+  test("no computador a lista ocupa a largura da vitrine, em colunas, sem coluna de sacola ao lado", async ({
     page,
   }) => {
     const largura = page.viewportSize()?.width ?? 0
-    test.skip(largura < 1280, "duas colunas com a sacola ao lado só no computador")
+    test.skip(largura < 1280, "duas colunas só no computador")
     await abrirCardapio(page)
+    await expect(page.getByTestId("coluna-sacola")).toHaveCount(0)
     const primeiro = await caixa(page.getByTestId("produto-calabresa"))
     const terceiro = await caixa(page.getByTestId("produto-frango"))
     expect(terceiro.y, "o terceiro desce para a linha de baixo").toBeGreaterThan(primeiro.y + 10)
     const grade = await caixa(page.getByTestId("grade-produtos").first())
-    const sacola = await caixa(page.getByTestId("coluna-sacola"))
-    expect(grade.x + grade.width, "a lista termina antes da sacola").toBeLessThanOrEqual(sacola.x)
-    expect(grade.width, "a lista segue legível, sem esticar").toBeLessThanOrEqual(1480 - 48 - 320)
+    expect(grade.width, "a lista segue legível, sem esticar").toBeLessThanOrEqual(1480 - 48)
     expect(grade.width, "e sem ficar espremida").toBeGreaterThanOrEqual(840)
-    const conjuntoCentro = (grade.x + sacola.x + sacola.width) / 2
-    expect(Math.abs(conjuntoCentro - largura / 2), "o conjunto fica centrado").toBeLessThanOrEqual(
-      30,
-    )
+    const centro = grade.x + grade.width / 2
+    expect(Math.abs(centro - largura / 2), "a lista fica centrada").toBeLessThanOrEqual(30)
   })
 
-  test("a partir de 1024 px a sacola fica ao lado do cardápio, presa à rolagem, sem sombra", async ({
-    page,
-  }) => {
+  test("no computador a sacola só abre pelo ícone, em um painel debaixo dele", async ({ page }) => {
     const largura = page.viewportSize()?.width ?? 0
+    test.skip(largura < 768, "no celular a sacola sobe da barra de baixo")
     await abrirCardapio(page)
-    const coluna = page.getByTestId("coluna-sacola")
-    if (largura < 1024) {
-      await expect(coluna).toBeHidden()
-      return
-    }
-    await expect(coluna).toBeVisible()
-    await expect(coluna.getByRole("heading", { name: "Sua sacola" })).toBeVisible()
-    await expect(coluna.getByText("Sua sacola está vazia")).toBeVisible()
-    const medida = await caixa(coluna)
-    expect(Math.abs(medida.width - 360), "320 px de conteúdo mais o fio").toBeLessThanOrEqual(2)
-    const interna = coluna.locator("> div")
-    await expect(interna).toHaveCSS("box-shadow", "none")
-    await expect(interna).toHaveCSS("position", "sticky")
-
-    const cola = page.getByTestId("adicionar-refrigerante-cola")
-    await cola.scrollIntoViewIfNeeded()
-    await cola.click()
-    await expect(coluna.getByText("Refrigerante de cola 2L")).toBeVisible()
-    await expect(coluna.getByText(/Faltam R\$/).first()).toBeVisible()
-    await cola.click()
-    await expect(coluna.getByText("Pedido mínimo atingido")).toBeVisible()
-    await expect(coluna.getByRole("button", { name: /Continuar/ })).toBeEnabled()
-
-    await page.mouse.wheel(0, 1600)
-    await page.waitForTimeout(400)
-    await expect(coluna.getByRole("button", { name: /Continuar/ })).toBeInViewport({ ratio: 1 })
-    await verificarSemRolagemHorizontal(page)
-  })
-
-  test("com a coluna à vista, o ícone da sacola vira atalho e não abre painel", async ({
-    page,
-  }) => {
-    const largura = page.viewportSize()?.width ?? 0
-    test.skip(largura < 1024, "a coluna só existe a partir de 1024 px")
-    await abrirCardapio(page)
-    await page.mouse.wheel(0, 1200)
-    const icone = page.getByTestId("icone-sacola-fixo")
-    await esperarParado(icone)
-    await expect(icone).toHaveAccessibleName("Ir para a sacola")
+    await expect(page.getByTestId("coluna-sacola")).toHaveCount(0)
+    const icone = page.getByTestId("icone-sacola")
+    await expect(icone).toHaveAccessibleName("Abrir sacola")
     await icone.click()
-    await expect(page.getByRole("dialog", { name: "Sua sacola" })).toHaveCount(0)
-    await expect(page.getByTestId("coluna-sacola")).toBeFocused()
+    const painel = page.getByRole("dialog", { name: "Sua sacola" })
+    await expect(painel.getByText("Sua sacola está vazia")).toBeVisible()
+    await page.waitForTimeout(600)
+    await expect(painel).toBeInViewport({ ratio: 1 })
+    const medidaIcone = await caixa(icone)
+    const medidaPainel = await caixa(painel)
+    expect(medidaPainel.y, "o painel começa abaixo do ícone").toBeGreaterThanOrEqual(
+      medidaIcone.y + medidaIcone.height - 1,
+    )
+    await verificarSemRolagemHorizontal(page)
+    await page.keyboard.press("Escape")
+    await expect(painel).toHaveCount(0)
+    await expect(icone).toBeFocused()
   })
 
   test("a sacola é um ícone no topo que acompanha a rolagem e abre por cima de tudo", async ({
     page,
   }) => {
-    test.skip((page.viewportSize()?.width ?? 0) >= 1024, "a coluna da sacola substitui o painel")
     await abrirCardapio(page)
     await page.mouse.wheel(0, 1200)
     const icone = page.getByTestId("icone-sacola-fixo")
@@ -304,23 +273,22 @@ test.describe("início", () => {
     expect(quadros.at(-1)?.opacidade).toBe(1)
   })
 
-  test("só uma busca à vista: no painel, ou na barra quando ela gruda", async ({ page }) => {
+  test("só uma busca à vista: no painel, ou na barra quando ela gruda", async ({
+    page,
+    viewport,
+  }) => {
+    test.skip((viewport?.width ?? 0) < 768, "no celular a busca da barra abre pela doca")
     await abrirCardapio(page)
     await expect(page.getByRole("searchbox")).toHaveCount(1)
-    await expect(page.getByRole("button", { name: "Abrir busca" })).toHaveCount(0)
     await page.evaluate(() => window.scrollTo(0, 900))
-    const abrir = page.getByRole("button", { name: "Abrir busca" })
-    await expect(abrir).toBeVisible()
-    await expect(page.getByTestId("busca-painel")).not.toBeInViewport()
-    await esperarParado(abrir)
-    await abrir.click()
     const campo = page
       .getByTestId("barra-navegacao")
       .getByRole("searchbox", { name: "Buscar no cardápio" })
-    await expect(campo).toBeFocused()
+    await expect(campo).toBeVisible()
+    await expect(page.getByTestId("busca-painel")).not.toBeInViewport()
     await campo.fill("calzone")
     await expect(page.getByTestId("produto-calzone")).toBeVisible()
-    await page.getByRole("button", { name: "Fechar busca" }).click()
+    await campo.fill("")
     await expect(page.getByTestId("produto-calabresa")).toBeVisible()
   })
 })

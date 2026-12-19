@@ -23,8 +23,8 @@ export function useImpressaoDePedidos() {
   const mandar = useEffectEvent((pedido: Pedido) => {
     imprimir()
     toast(`Cupom do pedido #${pedido.numero} enviado para impressão`)
-    marcar.mutate(pedido.id)
-    setFila((resto) => resto.slice(1))
+    const proximo = () => setFila((resto) => resto.slice(1))
+    marcar.mutateAsync(pedido.id).then(proximo, proximo)
   })
   useEffect(() => {
     if (atual && loja) mandar(atual)

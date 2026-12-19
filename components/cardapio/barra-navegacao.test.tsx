@@ -2,8 +2,9 @@ import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import type { StaticImageData } from "next/image"
 import { describe, expect, test, vi } from "vitest"
+import { TooltipProvider } from "@/components/ui/tooltip"
 import type { Produto } from "@/lib/tipos"
-import { BarraNavegacao } from "./barra-navegacao"
+import { BarraNavegacao, LinkPedidos, MenuMais } from "./barra-navegacao"
 
 const foto = (arquivo: string) =>
   ({ src: `/fotos/${arquivo}`, width: 10, height: 10 }) as StaticImageData
@@ -29,7 +30,6 @@ function abrir(ativa: string | null = "tradicionais") {
       ativa={ativa}
       aoEscolher={aoEscolher}
       buscando={false}
-      aoAlternarBusca={() => {}}
       termo=""
       aoBuscar={() => {}}
       aoVerDetalhes={() => {}}
@@ -66,5 +66,35 @@ describe("BarraNavegacao", () => {
     await usuario.click(screen.getByRole("button", { name: "Bebidas" }))
 
     expect(aoEscolher).toHaveBeenCalledWith("bebidas")
+  })
+})
+
+describe("Pedidos ao lado dos três pontinhos", () => {
+  test("o menu dos três pontinhos não tem mais Pedidos", async () => {
+    const usuario = userEvent.setup()
+    render(
+      <TooltipProvider>
+        <MenuMais aoVerDetalhes={() => {}} />
+      </TooltipProvider>,
+    )
+
+    await usuario.click(screen.getByRole("button", { name: "Mais opções" }))
+
+    expect(screen.getByRole("menuitem", { name: "A loja" })).toBeInTheDocument()
+    expect(screen.queryByRole("menuitem", { name: "Pedidos" })).not.toBeInTheDocument()
+  })
+
+  test("Pedidos é um link à parte, para a lista de pedidos", () => {
+    render(<LinkPedidos />)
+
+    expect(screen.getByRole("link", { name: "Pedidos" })).toHaveAttribute("href", "/pedidos")
+  })
+
+  test("no celular, só o ícone, mantendo o nome para quem usa leitor de tela", () => {
+    render(<LinkPedidos somenteIcone />)
+
+    const link = screen.getByRole("link", { name: "Pedidos" })
+    expect(link).toHaveAttribute("href", "/pedidos")
+    expect(link).not.toHaveTextContent("Pedidos")
   })
 })

@@ -2,11 +2,11 @@
 
 import { format, startOfDay, subDays } from "date-fns"
 import { ptBR } from "date-fns/locale"
-import { CalendarRangeIcon, ChevronDownIcon } from "lucide-react"
+import { CalendarRangeIcon, ChevronDownIcon, XIcon } from "lucide-react"
 import { parseAsString, useQueryStates } from "nuqs"
 import { useMemo, useState } from "react"
-import type { DateRange } from "react-day-picker"
 import { ptBR as calendarioPtBR } from "react-day-picker/locale"
+import { Dica } from "@/components/dica"
 import { Painel, PainelDescricao, PainelTitulo } from "@/components/painel-responsivo"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
@@ -17,6 +17,7 @@ import { useTelaGrande } from "@/hooks/use-tela-grande"
 import {
   ATALHOS,
   type Atalho,
+  cliqueNoCalendario,
   diasNoPeriodo,
   MAXIMO_DE_DIAS,
   normalizarPeriodo,
@@ -25,6 +26,8 @@ import {
   rotuloDoPeriodo,
 } from "@/lib/admin/regras/periodo"
 import { FaixaRolavel } from "../faixa-rolavel"
+
+const PERIODO_PADRAO = "7d"
 
 export const PARAMETROS_PERIODO = { de: parseAsString, ate: parseAsString, data: parseAsString }
 
@@ -43,13 +46,31 @@ export function usePeriodo() {
   )
   const escolher = ({ de, ate }: Periodo) =>
     setDatas({ de: naUrl(de), ate: naUrl(ate), data: null })
-  return { agora, periodo, escolher }
+  const limpar = () => setDatas({ de: null, ate: null, data: null })
+  return { agora, periodo, escolher, limpar, personalizado: periodo?.atalho !== PERIODO_PADRAO }
 }
 
 export function textoDoPeriodo(periodo: Periodo) {
   const dias = diasNoPeriodo(periodo)
   const intervalo = dias === 1 ? curta(periodo.de) : `${curta(periodo.de)} a ${curta(periodo.ate)}`
   return `${intervalo} · ${dias === 1 ? "1 dia" : `${dias} dias`}`
+}
+
+function BotaoLimpar({ aoLimpar, className }: { aoLimpar: () => void; className?: string }) {
+  return (
+    <Dica texto="Voltar para os últimos 7 dias">
+      <Button
+        type="button"
+        variant="outline"
+        size="icon-sm"
+        className={className}
+        aria-label="Voltar para os últimos 7 dias"
+        onClick={aoLimpar}
+      >
+        <XIcon />
+      </Button>
+    </Dica>
+  )
 }
 
 function Atalhos({ aoEscolher, className }: { aoEscolher?: () => void; className?: string }) {
@@ -80,10 +101,13 @@ function Atalhos({ aoEscolher, className }: { aoEscolher?: () => void; className
 
 function CalendarioDoPeriodo({ meses, aoEscolher }: { meses: number; aoEscolher: () => void }) {
   const { agora, periodo, escolher } = usePeriodo()
-  const [rascunho, setRascunho] = useState<DateRange | undefined>(
-    periodo ? { from: periodo.de, to: periodo.ate } : undefined,
-  )
+  const [inicio, setInicio] = useState<Date | null>(null)
   if (!agora) return null
+  const rascunho = inicio
+    ? { from: inicio, to: inicio }
+    : periodo
+      ? { from: periodo.de, to: periodo.ate }
+      : undefined
   return (
     <Calendar
       mode="range"
@@ -95,36 +119,42 @@ function CalendarioDoPeriodo({ meses, aoEscolher }: { meses: number; aoEscolher:
         before: subDays(startOfDay(agora), MAXIMO_DE_DIAS - 1),
         after: agora,
       }}
-      onSelect={(intervalo) => {
-        setRascunho(intervalo)
-        if (intervalo?.from && intervalo.to && intervalo.from !== intervalo.to) {
-          escolher({ de: intervalo.from, ate: intervalo.to })
-          aoEscolher()
+      onSelect={(_, dia) => {
+        const resultado = cliqueNoCalendario(inicio, dia)
+        if ("inicio" in resultado) {
+          setInicio(resultado.inicio)
+          return
         }
+        setInicio(null)
+        escolher(resultado)
+        aoEscolher()
       }}
     />
   )
 }
 
 function FiltroEmFolha() {
-  const { periodo } = usePeriodo()
+  const { periodo, limpar, personalizado } = usePeriodo()
   const [aberto, setAberto] = useState(false)
   const fechar = () => setAberto(false)
   return (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="w-full justify-between tabular-nums max-md:min-h-11"
-        onClick={() => setAberto(true)}
-      >
-        <span className="inline-flex items-center gap-2">
-          <CalendarRangeIcon data-icon="inline-start" />
-          {periodo ? rotuloDoPeriodo(periodo) : "Escolher datas"}
-        </span>
-        <ChevronDownIcon data-icon="inline-end" />
-      </Button>
+      <div className="flex w-full items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-w-0 flex-1 justify-between tabular-nums max-md:min-h-11"
+          onClick={() => setAberto(true)}
+        >
+          <span className="inline-flex items-center gap-2">
+            <CalendarRangeIcon data-icon="inline-start" />
+            {periodo ? rotuloDoPeriodo(periodo) : "Escolher datas"}
+          </span>
+          <ChevronDownIcon data-icon="inline-end" />
+        </Button>
+        {personalizado && <BotaoLimpar aoLimpar={limpar} className="size-11" />}
+      </div>
       <Painel aberto={aberto} aoMudar={setAberto}>
         <div className="flex flex-col gap-4 overflow-y-auto p-4 pb-6">
           <PainelTitulo className="text-base font-semibold">Período</PainelTitulo>
@@ -144,7 +174,7 @@ function FiltroEmFolha() {
 }
 
 export function FiltroPeriodo({ emFolha = false }: { emFolha?: boolean }) {
-  const { periodo, agora } = usePeriodo()
+  const { periodo, agora, limpar, personalizado } = usePeriodo()
   const telaGrande = useTelaGrande()
   const [aberto, setAberto] = useState(false)
   if (emFolha && !telaGrande) return <FiltroEmFolha />
@@ -173,6 +203,7 @@ export function FiltroPeriodo({ emFolha = false }: { emFolha?: boolean }) {
           )}
         </PopoverContent>
       </Popover>
+      {personalizado && <BotaoLimpar aoLimpar={limpar} className="max-md:size-11" />}
     </div>
   )
 }

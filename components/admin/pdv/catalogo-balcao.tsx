@@ -11,21 +11,28 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCategorias, useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Produto } from "@/lib/admin/dados/tipos"
+import { CURVA_SAIDA, DURACAO } from "@/lib/admin/movimento"
 import { emQuantidade, situacaoEstoque } from "@/lib/admin/regras/estoque"
 import { normalizar } from "@/lib/admin/regras/filtro-pedidos"
 import { precoDeBalcao } from "@/lib/admin/regras/pdv"
+import { useVisaoDoCatalogo, useVisaoDoCatalogoCarregada } from "@/lib/admin/visao-do-catalogo"
 import { emReais } from "@/lib/formato"
 import { cn } from "@/lib/utils"
+import { AlternarVisao } from "../alternar-visao"
 import { Traco } from "../traco"
 
-/**
- * Tantas colunas quanto cabem, cada uma com pelo menos 7,5 rem. O número de colunas por janela não
- * serve aqui: o catálogo divide a tela com a comanda e a barra lateral, e num notebook de 1024 px
- * sobravam 70 px por produto.
- */
+const ESCALA_INICIAL_DO_CONTADOR = 0.6
+const DURACAO_DO_CONTADOR_S = 0.2
+const CARTOES_DO_ESQUELETO = 10
+const CHAVES_DO_ESQUELETO = Array.from(
+  { length: CARTOES_DO_ESQUELETO },
+  (_, posicao) => `esqueleto-${posicao}`,
+)
+const LARGURA_DA_FOTO_PX = 240
+const ALTURA_DA_FOTO_PX = 140
+
 const GRADE = "grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-2"
 
-/** Categoria do trilho: texto, e a escolhida ganha o traço embaixo. */
 const ITEM_TRILHO = cn(
   "relative h-11 shrink-0 rounded-none px-0 text-[13px] text-muted-foreground md:h-9",
   "hover:bg-transparent hover:text-foreground data-[state=on]:bg-transparent data-[state=on]:text-foreground",
@@ -35,7 +42,6 @@ const ITEM_TRILHO = cn(
   "focus-visible:ring-inset",
 )
 
-/** Quantas já estão na venda: entra com um pulo pequeno a cada toque. */
 function Contador({ quantidade }: { quantidade: number }) {
   const semMovimento = useReducedMotion()
   return (
@@ -43,10 +49,12 @@ function Contador({ quantidade }: { quantidade: number }) {
       {quantidade > 0 && (
         <motion.span
           aria-hidden="true"
-          initial={semMovimento ? { opacity: 0 } : { opacity: 0, scale: 0.6 }}
+          initial={
+            semMovimento ? { opacity: 0 } : { opacity: 0, scale: ESCALA_INICIAL_DO_CONTADOR }
+          }
           animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, transition: { duration: 0.12 } }}
-          transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+          exit={{ opacity: 0, transition: { duration: DURACAO.rapida } }}
+          transition={{ duration: DURACAO_DO_CONTADOR_S, ease: CURVA_SAIDA }}
           className="absolute top-1.5 right-1.5 flex h-6 min-w-6 items-center justify-center rounded-full bg-foreground px-1.5 text-xs font-semibold text-background tabular-nums shadow-[0_1px_2px_rgb(0_0_0/0.15)]"
         >
           <NumberFlow value={quantidade} />
@@ -56,10 +64,6 @@ function Contador({ quantidade }: { quantidade: number }) {
   )
 }
 
-/**
- * Catálogo de balcão (PDV e Garçom): busca, categorias num trilho de texto e os produtos
- * em grade densa com o preço de balcão. Tocar no produto chama `aoTocar`.
- */
 export function CatalogoBalcao({
   quantidadeNa,
   aoTocar,
@@ -67,12 +71,13 @@ export function CatalogoBalcao({
 }: {
   quantidadeNa: (produtoId: string) => number
   aoTocar: (produto: Produto) => void
-  /** Com o campo ligado ao atalho "/", a busca mostra a tecla. */
   campoBusca?: Ref<HTMLInputElement>
 }) {
   const { segmento } = useEscopoDoAdmin()
   const { data: produtos } = useProdutos()
   const { data: categorias = [] } = useCategorias()
+  useVisaoDoCatalogoCarregada()
+  const emLista = useVisaoDoCatalogo((estado) => estado.visao) === "lista"
   const [busca, setBusca] = useState("")
   const [categoria, setCategoria] = useState("todas")
 
@@ -93,26 +98,29 @@ export function CatalogoBalcao({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <InputGroup className="h-10">
-        <InputGroupAddon>
-          <SearchIcon />
-        </InputGroupAddon>
-        <InputGroupInput
-          ref={campoBusca}
-          type="search"
-          aria-label="Buscar no cardápio"
-          placeholder="Buscar produto"
-          value={busca}
-          onChange={(evento) => setBusca(evento.target.value)}
-        />
-        {campoBusca && (
-          <InputGroupAddon align="inline-end" className="max-md:hidden">
-            <kbd className="rounded border border-border px-1.5 font-sans text-[11px] text-muted-foreground">
-              /
-            </kbd>
+      <div className="flex items-center gap-2">
+        <InputGroup className="flex-1">
+          <InputGroupAddon>
+            <SearchIcon />
           </InputGroupAddon>
-        )}
-      </InputGroup>
+          <InputGroupInput
+            ref={campoBusca}
+            type="search"
+            aria-label="Buscar no cardápio"
+            placeholder="Buscar produto"
+            value={busca}
+            onChange={(evento) => setBusca(evento.target.value)}
+          />
+          {campoBusca && (
+            <InputGroupAddon align="inline-end" className="max-md:hidden">
+              <kbd className="rounded border border-border px-1.5 font-sans text-[11px] text-muted-foreground">
+                /
+              </kbd>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <AlternarVisao />
+      </div>
 
       <div className="border-b border-border/70">
         <ToggleGroup
@@ -141,9 +149,9 @@ export function CatalogoBalcao({
 
       {!produtos ? (
         <div role="status" aria-label="Carregando o cardápio" className={GRADE}>
-          {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((indice) => (
+          {CHAVES_DO_ESQUELETO.map((chave) => (
             <div
-              key={indice}
+              key={chave}
               className="flex flex-col overflow-hidden rounded-xl ring-1 ring-border/60"
             >
               <Skeleton className="h-20 rounded-none" />
@@ -161,7 +169,11 @@ export function CatalogoBalcao({
             : "Nenhum produto à venda nesta categoria."}
         </p>
       ) : (
-        <ul aria-label="Produtos" className={GRADE}>
+        <ul
+          aria-label="Produtos"
+          data-visao={emLista ? "lista" : "cards"}
+          className={emLista ? "flex flex-col divide-y divide-border/70" : GRADE}
+        >
           {vendaveis.map((produto) => {
             const quantidade = quantidadeNa(produto.id)
             const pouco =
@@ -175,37 +187,55 @@ export function CatalogoBalcao({
                   disabled={!produto.disponivel}
                   onClick={() => aoTocar(produto)}
                   className={cn(
-                    "group relative flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl bg-card text-left ring-1 ring-border/80 outline-none",
-                    "transition-[transform,box-shadow] duration-150 ease-saida hover:ring-foreground/25 active:scale-[0.97]",
+                    "group relative flex w-full cursor-pointer overflow-hidden text-left outline-none",
+                    emLista
+                      ? "min-h-14 items-center gap-3 px-1 py-1.5 hover:bg-muted/60 active:bg-muted"
+                      : "h-full flex-col rounded-xl bg-card ring-1 ring-border/80 transition-[transform,box-shadow] duration-150 ease-saida hover:ring-foreground/25 active:scale-[0.97]",
                     "focus-visible:ring-3 focus-visible:ring-ring/50",
                     "disabled:cursor-not-allowed disabled:opacity-55 disabled:active:scale-100 motion-reduce:transition-none",
-                    quantidade > 0 && "ring-foreground/40",
+                    quantidade > 0 && !emLista && "ring-foreground/40",
                   )}
                 >
                   {produto.imagem ? (
                     <Image
                       src={produto.imagem}
                       alt=""
-                      width={240}
-                      height={140}
+                      width={LARGURA_DA_FOTO_PX}
+                      height={ALTURA_DA_FOTO_PX}
                       unoptimized={produto.imagem.startsWith("data:")}
-                      className="h-20 w-full object-cover"
+                      className={
+                        emLista
+                          ? "size-11 shrink-0 rounded-md object-cover"
+                          : "h-20 w-full object-cover"
+                      }
                     />
                   ) : (
                     <span
                       aria-hidden="true"
-                      className="flex h-20 items-center justify-center bg-foreground/[0.04] text-xl font-semibold text-muted-foreground"
+                      className={cn(
+                        "flex items-center justify-center bg-foreground/[0.04] font-semibold text-muted-foreground",
+                        emLista ? "size-11 shrink-0 rounded-md text-base" : "h-20 text-xl",
+                      )}
                     >
                       {produto.nome.charAt(0)}
                     </span>
                   )}
-                  <span className="flex flex-1 flex-col gap-1 p-2.5">
+                  <span
+                    className={cn(
+                      "flex flex-1 gap-1",
+                      emLista ? "items-center justify-between pr-9" : "flex-col p-2.5",
+                    )}
+                  >
                     <span className="line-clamp-2 text-[13px] leading-snug font-medium">
-                      {/* O nome falado começa pelo que se vê: "Adicionar" só para leitor de tela. */}
                       <span className="sr-only">Adicionar </span>
                       {produto.nome}
                     </span>
-                    <span className="mt-auto text-[13px] font-semibold tabular-nums">
+                    <span
+                      className={cn(
+                        "text-[13px] font-semibold tabular-nums",
+                        !emLista && "mt-auto",
+                      )}
+                    >
                       {emReais(precoDeBalcao(produto, segmento))}
                       {produto.grupos.length > 0 && (
                         <span className="font-normal text-muted-foreground"> +</span>

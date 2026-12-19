@@ -1,7 +1,14 @@
 import { format } from "date-fns"
 import { describe, expect, test } from "vitest"
 import type { HorarioFuncionamento, Pedido, StatusPedido } from "../dados/tipos"
-import { faixasDoDia, horariosLivres, listaDaAgenda, resumoDaAgenda } from "./agenda"
+import {
+  camposDosFiltrosDaAgenda,
+  faixasDoDia,
+  horariosLivres,
+  listaDaAgenda,
+  resumoDaAgenda,
+  VISOES_PRONTAS_DA_AGENDA,
+} from "./agenda"
 import { PEDIDOS_DE_TESTE } from "./pedidos-de-teste"
 
 /** Empório: terça a sábado, das 9h às 19h; domingo e segunda fechado. */
@@ -187,5 +194,58 @@ describe("listaDaAgenda", () => {
     expect(busca({ busca: "bruna" })).toEqual([1, 3])
     expect(busca({ busca: "9111" })).toEqual([1])
     expect(busca({ status: ["em-preparo"] })).toEqual([2])
+  })
+
+  const comServico = (pedido: Pedido, nome: string): Pedido => ({
+    ...pedido,
+    itens: [{ ...pedido.itens[0], nome }],
+  })
+  const servicos = [
+    comServico(agenda[0], "Corte"),
+    comServico(agenda[1], "Escova"),
+    comServico(agenda[2], "Corte"),
+  ]
+
+  test("filtra por um ou mais serviços", () => {
+    const ids = (nomes: string[]) =>
+      listaDaAgenda(servicos, { servicos: nomes }).map((item) => item.id)
+    expect(ids(["Corte"])).toEqual([1, 3])
+    expect(ids(["Corte", "Escova"])).toEqual([2, 1, 3])
+  })
+
+  test("os campos da folha contam com o outro filtro aplicado", () => {
+    const [status, servico] = camposDosFiltrosDaAgenda(servicos, { servicos: ["Corte"] })
+
+    expect(status).toEqual({
+      id: "status",
+      titulo: "Status",
+      opcoes: [
+        { valor: "recebido", rotulo: "Marcado", quantidade: 2 },
+        { valor: "em-preparo", rotulo: "Em atendimento", quantidade: 0 },
+        { valor: "concluido", rotulo: "Concluído", quantidade: 0 },
+        { valor: "cancelado", rotulo: "Cancelado", quantidade: 0 },
+      ],
+    })
+    expect(servico).toEqual({
+      id: "servico",
+      titulo: "Serviço",
+      opcoes: [
+        { valor: "Corte", rotulo: "Corte", quantidade: 2 },
+        { valor: "Escova", rotulo: "Escova", quantidade: 1 },
+      ],
+    })
+  })
+
+  test("o período e a busca valem para as contagens", () => {
+    const [status] = camposDosFiltrosDaAgenda(servicos, { de: no(13, 0), ate: no(13, 0) })
+    expect(status.opcoes.map((opcao) => opcao.quantidade)).toEqual([0, 1, 0, 0])
+  })
+
+  test("as visões prontas falam a língua do salão", () => {
+    expect(VISOES_PRONTAS_DA_AGENDA.map((visao) => visao.nome)).toEqual([
+      "Marcados",
+      "Em atendimento",
+      "Cancelados",
+    ])
   })
 })

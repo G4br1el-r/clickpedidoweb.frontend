@@ -5,7 +5,8 @@ import { ChevronRightIcon, SearchIcon, ShoppingBagIcon, XIcon } from "lucide-rea
 import { AnimatePresence, motion, useAnimationControls } from "motion/react"
 import Image from "next/image"
 import { useEffect, useRef, useState } from "react"
-import { MenuMais } from "@/components/cardapio/barra-navegacao"
+import { LinkPedidos, MenuMais } from "@/components/cardapio/barra-navegacao"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
 import { emReais, formatoMoeda, plural } from "@/lib/formato"
@@ -92,28 +93,39 @@ export function BarraSacola({
                   exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.12 } }}
                   transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
                 >
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="toque"
-                    className="relative rounded-full"
-                    aria-label={
+                  <Dica
+                    texto={
                       buscaAberta
                         ? "Fechar busca"
                         : termo
                           ? `Abrir busca, buscando ${termo}`
                           : "Abrir busca"
                     }
-                    onClick={() => aoAlternarBusca?.(!buscaAberta)}
                   >
-                    {buscaAberta ? <XIcon /> : <SearchIcon />}
-                    {!buscaAberta && termo && (
-                      <span
-                        aria-hidden="true"
-                        className="absolute top-2 right-2 size-2 rounded-full bg-marca-acento ring-2 ring-card"
-                      />
-                    )}
-                  </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="toque"
+                      className="relative rounded-full"
+                      aria-label={
+                        buscaAberta
+                          ? "Fechar busca"
+                          : termo
+                            ? `Abrir busca, buscando ${termo}`
+                            : "Abrir busca"
+                      }
+                      onClick={() => aoAlternarBusca?.(!buscaAberta)}
+                    >
+                      {buscaAberta ? <XIcon /> : <SearchIcon />}
+                      {!buscaAberta && termo && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute top-2 right-2 size-2 rounded-full bg-marca-acento ring-2 ring-card"
+                        />
+                      )}
+                    </Button>
+                  </Dica>
+                  <LinkPedidos somenteIcone />
                   {aoVerDetalhes && <MenuMais aoVerDetalhes={aoVerDetalhes} lado="top" />}
                 </motion.div>
               )}
@@ -127,7 +139,7 @@ export function BarraSacola({
                 data-testid="barra-sacola"
                 data-alvo-sacola="principal"
                 aria-label={`Ver sacola, ${plural(quantidade, "item", "itens")}, ${emReais(subtotal)}`}
-                className="relative flex h-14 min-w-0 flex-1 items-center gap-3 rounded-[16px] pr-4 pl-2.5 text-left text-primary-foreground outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                className="relative flex h-14 min-w-0 flex-1 items-center gap-3 rounded-[16px] pr-4 pl-2.5 text-left text-primary-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 {!abertaAqui && (
                   <motion.span
@@ -248,7 +260,7 @@ export function BarraSacola({
                 data-alvo-sacola="principal"
                 aria-haspopup="dialog"
                 aria-label="Abrir sacola"
-                className="relative ml-auto flex size-14 shrink-0 items-center justify-center rounded-full text-foreground outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                className="relative ml-auto flex size-14 shrink-0 items-center justify-center rounded-full text-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               >
                 {!abertaAqui && (
                   <motion.span

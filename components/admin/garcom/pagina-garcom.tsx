@@ -12,17 +12,10 @@ import {
 import { AnimatePresence, motion, useReducedMotion } from "motion/react"
 import { useState } from "react"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { Field, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import {
   Sheet,
   SheetContent,
@@ -30,13 +23,14 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
-import { usePedido } from "@/lib/admin/dados/consultas"
+import { useFila, usePedido } from "@/lib/admin/dados/consultas"
 import { useLancarNaMesa, useMesas } from "@/lib/admin/dados/consultas-mesas"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Mesa, Produto } from "@/lib/admin/dados/tipos"
 import { useGarcom, useGarcomCarregado } from "@/lib/admin/garcom"
-import { estadoDaMesa } from "@/lib/admin/regras/mesas"
+import { agruparMesas, estadoDaMesa, tituloDoCartao } from "@/lib/admin/regras/mesas"
 import {
   adicionarItem,
   type Escolhas,
@@ -44,9 +38,11 @@ import {
   precoDeBalcao,
   totaisDaVenda,
 } from "@/lib/admin/regras/pdv"
+import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, formatoMoeda, plural } from "@/lib/formato"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { RadarAoVivo } from "../entrega/atualizando"
+import { FalhaAoCarregar } from "../falha-ao-carregar"
 import { ComandaMesa } from "../mesas/comanda-mesa"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { ItemEntrando } from "../movimento/entrada-admin"
@@ -54,6 +50,7 @@ import { type AvisoCaixa, linhaQueMudou } from "../pdv/caixa-pdv"
 import { CatalogoBalcao } from "../pdv/catalogo-balcao"
 import { JanelaOpcoes } from "../pdv/janela-opcoes"
 import { Traco } from "../traco"
+import { EscolherMesa } from "./escolher-mesa"
 
 /** Item da bandeja: o que a tela mostra e as escolhas que vão para o servidor. */
 type ItemBandeja = Omit<ItemVenda, "chave"> & { escolhas: Escolhas }
@@ -61,6 +58,8 @@ type ItemBandeja = Omit<ItemVenda, "chave"> & { escolhas: Escolhas }
 function Bandeja({
   itens,
   mesa,
+  titulo,
+  faltaComanda,
   enviando,
   aviso,
   mudarQuantidade,
@@ -69,6 +68,9 @@ function Bandeja({
 }: {
   itens: (ItemBandeja & { chave: string })[]
   mesa: Mesa | null
+  titulo: string | null
+  /** A mesa tem mais de uma comanda aberta e nenhuma foi escolhida. */
+  faltaComanda: boolean
   /** Qual lançamento espera o servidor; `null` se nenhum. */
   enviando: "cozinha" | "mesa" | null
   aviso: AvisoCaixa | null
@@ -78,12 +80,12 @@ function Bandeja({
 }) {
   const semMovimento = useReducedMotion() ?? false
   const { quantidade, total } = totaisDaVenda(itens, { modo: "reais", valor: 0 })
-  const bloqueado = !mesa || itens.length === 0 || enviando !== null
+  const bloqueado = !mesa || itens.length === 0 || enviando !== null || faltaComanda
   return (
     <section aria-label="Bandeja" className="flex flex-col gap-4">
       <h2 className="flex flex-wrap items-baseline gap-x-2 text-[15px] font-semibold">
         Rodada nova
-        {mesa && <span>· Mesa {mesa.numero}</span>}
+        {titulo && <span>· {titulo}</span>}
         {quantidade > 0 && (
           <span className="text-[13px] font-medium text-muted-foreground tabular-nums">
             {plural(quantidade, "item", "itens")}
@@ -138,33 +140,37 @@ function Bandeja({
                   </span>
                 </div>
                 <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="outline"
-                    className="max-md:size-11"
-                    aria-label="Menos um"
-                    onClick={() =>
-                      item.quantidade <= 1
-                        ? remover(item.chave)
-                        : mudarQuantidade(item.chave, item.quantidade - 1)
-                    }
-                  >
-                    {item.quantidade <= 1 ? <Trash2Icon /> : <MinusIcon />}
-                  </Button>
+                  <Dica texto="Menos um">
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      className="max-md:size-11"
+                      aria-label="Menos um"
+                      onClick={() =>
+                        item.quantidade <= 1
+                          ? remover(item.chave)
+                          : mudarQuantidade(item.chave, item.quantidade - 1)
+                      }
+                    >
+                      {item.quantidade <= 1 ? <Trash2Icon /> : <MinusIcon />}
+                    </Button>
+                  </Dica>
                   <span className="w-6 text-center text-sm font-medium tabular-nums">
                     {item.quantidade}
                   </span>
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="outline"
-                    className="max-md:size-11"
-                    aria-label="Mais um"
-                    onClick={() => mudarQuantidade(item.chave, item.quantidade + 1)}
-                  >
-                    <PlusIcon />
-                  </Button>
+                  <Dica texto="Mais um">
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="outline"
+                      className="max-md:size-11"
+                      aria-label="Mais um"
+                      onClick={() => mudarQuantidade(item.chave, item.quantidade + 1)}
+                    >
+                      <PlusIcon />
+                    </Button>
+                  </Dica>
                 </div>
               </ItemEntrando>
             ))}
@@ -182,6 +188,9 @@ function Bandeja({
         />
       </div>
       {!mesa && <p className="-mt-2 text-sm text-muted-foreground">Escolha a mesa.</p>}
+      {mesa && faltaComanda && (
+        <p className="-mt-2 text-sm text-muted-foreground">Escolha a comanda.</p>
+      )}
       {/* A ação mais comum por cima, inteira; a de bebida pronta logo abaixo. */}
       <div className="flex flex-col gap-2">
         <BotaoCarregando
@@ -256,7 +265,12 @@ export function PaginaGarcom() {
   const telaGrande = useTelaGrande()
   const nome = useGarcom((estado) => estado.nome)
   const definirNome = useGarcom((estado) => estado.definirNome)
-  const { data: mesasCarregadas, isFetching: sincronizando } = useMesas()
+  const {
+    data: mesasCarregadas,
+    isFetching: sincronizando,
+    isError: mesasFalharam,
+    refetch: recarregarMesas,
+  } = useMesas()
   const mesas = mesasCarregadas ?? []
   const lancar = useLancarNaMesa()
   const [mesaId, setMesaId] = useState<string | null>(null)
@@ -266,8 +280,27 @@ export function PaginaGarcom() {
   const [comOpcoes, setComOpcoes] = useState<Produto | null>(null)
   const [bandejaAberta, setBandejaAberta] = useState(false)
   const [vendoComanda, setVendoComanda] = useState(false)
+  const [escolhaDeComanda, setEscolhaDeComanda] = useState<number | "nova" | null>(null)
+  const [nomeDaNova, setNomeDaNova] = useState("")
+  const { data: fila } = useFila()
 
-  const mesa = mesas.find((item) => item.id === mesaId) ?? null
+  const cartoes = agruparMesas(mesas)
+  const cartao = cartoes.find(({ membros }) => membros.some((item) => item.id === mesaId)) ?? null
+  const mesa = cartao?.principal ?? null
+  const titulo = cartao ? tituloDoCartao(cartao) : null
+  const idsDasComandas = mesa?.pedidosAtivosIds ?? (mesa?.pedidoAtivoId ? [mesa.pedidoAtivoId] : [])
+  const comandaEscolhida: number | "nova" | null =
+    escolhaDeComanda === "nova"
+      ? "nova"
+      : escolhaDeComanda !== null && idsDasComandas.includes(escolhaDeComanda)
+        ? escolhaDeComanda
+        : idsDasComandas.length === 1
+          ? idsDasComandas[0]
+          : null
+  const faltaComanda = idsDasComandas.length > 1 && comandaEscolhida === null
+  const nomeDaComanda = (id: number, posicao: number) =>
+    fila?.find((item) => chaveDaLinha(item) === chaveDaLinha({ id, filialId: mesa?.filialId }))
+      ?.mesa?.nomeComanda ?? `Comanda ${posicao + 1}`
   const incluir = (item: ItemBandeja) => {
     const novos = adicionarItem<ItemBandeja & { chave: string }>(itens, item)
     setItens(novos)
@@ -298,13 +331,21 @@ export function PaginaGarcom() {
       .reduce((soma, item) => soma + item.quantidade, 0)
 
   const aoLancar = (enviarParaCozinha: boolean) => {
-    if (!mesa) return
+    if (!mesa || faltaComanda) return
+    const abreComanda = mesa.status === "livre" || comandaEscolhida === "nova"
     lancar.mutate(
       {
         mesaId: mesa.id,
         enviarParaCozinha,
+        ...(typeof comandaEscolhida === "number" ? { comandaId: comandaEscolhida } : {}),
+        ...(comandaEscolhida === "nova"
+          ? {
+              novaComanda: true,
+              ...(nomeDaNova.trim() ? { nomeComanda: nomeDaNova } : {}),
+            }
+          : {}),
         ...(nome.trim() ? { garcom: nome } : {}),
-        ...(mesa.status === "livre" && cliente.trim() ? { clienteNome: cliente } : {}),
+        ...(abreComanda && cliente.trim() ? { clienteNome: cliente } : {}),
         itens: itens.map((item) => ({
           produtoId: item.produtoId as string,
           escolhas: item.escolhas,
@@ -315,11 +356,13 @@ export function PaginaGarcom() {
       {
         onSuccess: () => {
           toast.success(
-            `Mesa ${mesa.numero}: ${enviarParaCozinha ? "enviado para a cozinha" : "lançado na comanda"}.`,
+            `${titulo}: ${enviarParaCozinha ? "enviado para a cozinha" : "lançado na comanda"}.`,
           )
           setItens([])
           setAviso(null)
           setCliente("")
+          setNomeDaNova("")
+          setEscolhaDeComanda(null)
           setBandejaAberta(false)
         },
         onError: (erro) => toast.error(erro.message),
@@ -331,6 +374,8 @@ export function PaginaGarcom() {
     <Bandeja
       itens={itens}
       mesa={mesa}
+      titulo={titulo}
+      faltaComanda={faltaComanda}
       enviando={
         lancar.isPending ? (lancar.variables?.enviarParaCozinha ? "cozinha" : "mesa") : null
       }
@@ -360,34 +405,30 @@ export function PaginaGarcom() {
         }
       />
 
+      {!mesasCarregadas && mesasFalharam && (
+        <FalhaAoCarregar
+          titulo="Não deu para carregar as mesas"
+          aoTentar={() => recarregarMesas()}
+        />
+      )}
+
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-0">
         <div className="flex min-w-0 flex-col gap-5 lg:pr-6">
           <div className="flex flex-col gap-3 border-y border-border/70 py-4">
             <div className="grid gap-3 grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]">
               <Field>
-                <FieldLabel htmlFor="garcom-mesa">Mesa</FieldLabel>
-                <Select value={mesaId ?? ""} onValueChange={setMesaId}>
-                  <SelectTrigger
-                    id="garcom-mesa"
-                    aria-label="Mesa"
-                    className="w-full data-[size=default]:max-md:h-11"
-                  >
-                    <SelectValue placeholder="Escolha a mesa" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectGroup>
-                      {mesas.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          <Traco tom={estadoDaMesa(item, undefined).tom} />
-                          Mesa {item.numero} ·{" "}
-                          {item.status === "livre" ? "livre" : item.clienteNome}
-                        </SelectItem>
-                      ))}
-                    </SelectGroup>
-                  </SelectContent>
-                </Select>
+                <FieldLabel>Mesa</FieldLabel>
+                <EscolherMesa
+                  mesas={mesas}
+                  mesaId={mesa?.id ?? null}
+                  aoEscolher={(valor) => {
+                    setMesaId(valor)
+                    setEscolhaDeComanda(null)
+                    setNomeDaNova("")
+                  }}
+                />
               </Field>
-              {mesa?.status === "livre" && (
+              {(mesa?.status === "livre" || comandaEscolhida === "nova") && (
                 <Field>
                   <FieldLabel htmlFor="garcom-cliente">Cliente</FieldLabel>
                   <Input
@@ -412,10 +453,44 @@ export function PaginaGarcom() {
                 />
               </Field>
             </div>
-            {mesa?.pedidoAtivoId && (
+            {idsDasComandas.length > 0 && (
+              <ToggleGroup
+                type="single"
+                variant="segmento"
+                size="sm"
+                aria-label="Comanda"
+                className="flex-wrap"
+                value={comandaEscolhida === null ? "" : String(comandaEscolhida)}
+                onValueChange={(valor) => {
+                  if (!valor) return
+                  setEscolhaDeComanda(valor === "nova" ? "nova" : Number(valor))
+                }}
+              >
+                {idsDasComandas.map((id, posicao) => (
+                  <ToggleGroupItem key={id} value={String(id)}>
+                    {nomeDaComanda(id, posicao)}
+                  </ToggleGroupItem>
+                ))}
+                <ToggleGroupItem value="nova">Nova comanda</ToggleGroupItem>
+              </ToggleGroup>
+            )}
+            {comandaEscolhida === "nova" && (
+              <Field>
+                <FieldLabel htmlFor="garcom-nome-comanda">Nome da comanda</FieldLabel>
+                <Input
+                  id="garcom-nome-comanda"
+                  className="max-md:h-11"
+                  maxLength={40}
+                  placeholder="Casal B, Aniversário…"
+                  value={nomeDaNova}
+                  onChange={(evento) => setNomeDaNova(evento.target.value)}
+                />
+              </Field>
+            )}
+            {typeof comandaEscolhida === "number" && mesa && (
               <ResumoDaComanda
                 mesa={mesa}
-                pedidoId={mesa.pedidoAtivoId}
+                pedidoId={comandaEscolhida}
                 aoVer={() => setVendoComanda(true)}
               />
             )}
@@ -451,7 +526,7 @@ export function PaginaGarcom() {
             <Sheet open={bandejaAberta} onOpenChange={setBandejaAberta}>
               <SheetContent side="bottom" className="max-h-[92dvh] gap-0 overflow-y-auto">
                 <SheetHeader>
-                  <SheetTitle>{mesa ? `Mesa ${mesa.numero}` : "Bandeja"}</SheetTitle>
+                  <SheetTitle>{titulo ?? "Bandeja"}</SheetTitle>
                   <SheetDescription>Confira a rodada antes de lançar.</SheetDescription>
                 </SheetHeader>
                 <div className="px-4 pb-4">{bandeja}</div>

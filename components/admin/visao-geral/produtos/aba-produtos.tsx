@@ -1,6 +1,5 @@
 "use client"
 
-import { format } from "date-fns"
 import { ChevronDownIcon } from "lucide-react"
 import Link from "next/link"
 import { useMemo, useState } from "react"
@@ -28,6 +27,7 @@ import {
 } from "@/lib/admin/regras/dashboard/produtos"
 import { emQuantidade, resumoDoEstoque } from "@/lib/admin/regras/estoque"
 import type { Periodo } from "@/lib/admin/regras/periodo"
+import { parametrosDoPeriodo } from "@/lib/admin/regras/periodo"
 import { type SegmentoPainelId, temRecurso } from "@/lib/admin/segmentos-painel"
 import { emReais, plural } from "@/lib/formato"
 import { BlocoSecao } from "../../bloco-secao"
@@ -40,8 +40,6 @@ const porcento = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
 const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 })
 
 type Medida = "faturamento" | "quantidade"
-
-const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
 const saiu = (produto: ProdutoVendido) =>
   produto.kg !== undefined ? `${decimal.format(produto.kg)} kg` : `${produto.quantidade} un.`
@@ -211,7 +209,7 @@ export function AbaProdutos({
     [produtos, pedidos, periodo],
   )
   const ativos = produtos.filter((produto) => produto.ativo).length
-  const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
+  const noPeriodo = parametrosDoPeriodo(periodo)
   const porPeso = temRecurso(segmento, "vendaPorPeso")
   const kg = vendas.reduce((soma, produto) => soma + (produto.kg ?? 0), 0)
   const unidades = vendas.reduce(

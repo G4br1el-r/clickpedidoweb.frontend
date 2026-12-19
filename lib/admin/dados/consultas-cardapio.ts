@@ -13,10 +13,11 @@ const chaves = {
   categorias: (filialId: FilialId) => ["admin", filialId, "categorias"] as const,
 }
 
-export function useProdutos() {
+export function useProdutos({ ativo = true }: { ativo?: boolean } = {}) {
   return useListaEmEscopo({
     chave: chaves.produtos,
     ler: (servidor) => servidor.produtos.listar(),
+    ativo,
   })
 }
 

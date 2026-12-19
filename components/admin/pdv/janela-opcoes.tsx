@@ -2,6 +2,7 @@
 
 import { MinusIcon, PlusIcon } from "lucide-react"
 import { useState } from "react"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -22,6 +23,7 @@ import {
   type ItemVenda,
   precoComOpcoes,
   resumoDasOpcoes,
+  TAMANHO_MAXIMO_DA_OBSERVACAO,
 } from "@/lib/admin/regras/pdv"
 import { emReais } from "@/lib/formato"
 
@@ -31,7 +33,6 @@ function regra(minimo: number, maximo: number) {
   return `De ${minimo} a ${maximo}`
 }
 
-/** Janela das opções do produto no PDV e no Garçom: escolhas, observação e quantidade. */
 export function JanelaOpcoes({
   produto,
   precoBase,
@@ -41,13 +42,11 @@ export function JanelaOpcoes({
   produto: Produto | null
   precoBase: number
   aoFechar: () => void
-  /** Recebe também as escolhas: PDV e Garçom as mandam para o servidor calcular o preço. */
   aoAdicionar: (item: Omit<ItemVenda, "chave">, escolhas: Escolhas) => void
 }) {
   const grupos = (produto?.grupos ?? [])
     .filter((grupo) => grupo.ativo)
     .toSorted((a, b) => a.ordem - b.ordem)
-  // Começa sem nada marcado: o caixa escolhe de propósito (nada de borda cobrada por engano).
   const [escolhas, setEscolhas] = useState<Escolhas>({})
   const [tentou, setTentou] = useState(false)
   const [observacao, setObservacao] = useState("")
@@ -142,37 +141,41 @@ export function JanelaOpcoes({
             <Textarea
               id="pdv-observacao-item"
               rows={2}
-              maxLength={140}
+              maxLength={TAMANHO_MAXIMO_DA_OBSERVACAO}
               value={observacao}
               onChange={(evento) => setObservacao(evento.target.value)}
               placeholder="Ex.: sem cebola"
             />
           </Field>
         </div>
-        <DialogFooter className="flex-row items-center gap-2 border-t p-4">
+        <DialogFooter className="mx-0 mb-0 flex-row items-center gap-2 rounded-none border-t p-4">
           <div className="flex items-center gap-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Diminuir"
-              disabled={quantidade <= 1}
-              onClick={() => setQuantidade(quantidade - 1)}
-            >
-              <MinusIcon />
-            </Button>
+            <Dica texto="Diminuir">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Diminuir"
+                disabled={quantidade <= 1}
+                onClick={() => setQuantidade(quantidade - 1)}
+              >
+                <MinusIcon />
+              </Button>
+            </Dica>
             <span className="w-8 text-center tabular-nums" aria-live="polite">
               {quantidade}
             </span>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              aria-label="Aumentar"
-              onClick={() => setQuantidade(quantidade + 1)}
-            >
-              <PlusIcon />
-            </Button>
+            <Dica texto="Aumentar">
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                aria-label="Aumentar"
+                onClick={() => setQuantidade(quantidade + 1)}
+              >
+                <PlusIcon />
+              </Button>
+            </Dica>
           </div>
           <Button type="button" className="flex-1" onClick={adicionar}>
             Adicionar · {emReais(unitario * quantidade)}

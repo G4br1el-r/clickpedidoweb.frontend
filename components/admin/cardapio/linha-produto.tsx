@@ -1,11 +1,22 @@
 "use client"
 
-import { CheckIcon, CopyIcon, MoreHorizontalIcon, PencilIcon, Trash2Icon } from "lucide-react"
+import {
+  CheckIcon,
+  CopyIcon,
+  EyeOffIcon,
+  type LucideIcon,
+  MoreHorizontalIcon,
+  PencilIcon,
+  StarIcon,
+  TagIcon,
+  Trash2Icon,
+} from "lucide-react"
 import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react"
 import Image from "next/image"
-import { useEffect, useRef, useState } from "react"
+import { type ReactNode, useEffect, useRef, useState } from "react"
 import { NumericFormat } from "react-number-format"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,11 +79,17 @@ function PrecoNaLinha({ produto }: { produto: Produto }) {
 
   const salvar = () => {
     if (valor === undefined || valor === produto.preco) return setValor(produto.preco)
+    const anterior = produto.preco
     definirPreco.mutate(
       { id: produto.id, preco: valor },
       {
         onSuccess: (gravado) => {
-          toast.success(`${gravado.nome}: ${emReais(gravado.preco)}`)
+          avisarComDesfazer(`${gravado.nome}: ${emReais(gravado.preco)}`, () =>
+            definirPreco.mutate(
+              { id: produto.id, preco: anterior },
+              { onError: (erro) => toast.error(erro.message) },
+            ),
+          )
           setSalvo(true)
           clearTimeout(relogio.current)
           relogio.current = setTimeout(() => setSalvo(false), TEMPO_SALVO)
@@ -141,6 +158,15 @@ function PrecoNaLinha({ produto }: { produto: Produto }) {
         />
       </ComMotivoDeBloqueio>
     </div>
+  )
+}
+
+function EtiquetaComIcone({ Icone, children }: { Icone: LucideIcon; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+      <Icone className="size-3.5" aria-hidden="true" />
+      {children}
+    </span>
   )
 }
 
@@ -302,12 +328,12 @@ export function LinhaProduto({
                 Esgotado
               </span>
             )}
-            {!produto.ativo && <span className="text-xs text-muted-foreground">Oculto</span>}
-            {produto.destaque && <span className="text-xs text-muted-foreground">Destaque</span>}
+            {!produto.ativo && <EtiquetaComIcone Icone={EyeOffIcon}>Oculto</EtiquetaComIcone>}
+            {produto.destaque && <EtiquetaComIcone Icone={StarIcon}>Destaque</EtiquetaComIcone>}
             {desconto !== null && (
-              <span className="text-xs font-medium text-muted-foreground tabular-nums">
-                −{desconto}%
-              </span>
+              <EtiquetaComIcone Icone={TagIcon}>
+                <span className="tabular-nums">−{desconto}%</span>
+              </EtiquetaComIcone>
             )}
           </div>
           {produto.medicamento && (
@@ -344,17 +370,19 @@ export function LinhaProduto({
           Editar
         </Button>
         <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Mais ações"
-              className="max-md:size-11"
-            >
-              <MoreHorizontalIcon />
-            </Button>
-          </DropdownMenuTrigger>
+          <Dica texto="Mais ações">
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Mais ações"
+                className="max-md:size-11"
+              >
+                <MoreHorizontalIcon />
+              </Button>
+            </DropdownMenuTrigger>
+          </Dica>
           <DropdownMenuContent align="end">
             <DropdownMenuGroup>
               <ComMotivoDeBloqueio motivo={bloqueioCriar.motivo}>

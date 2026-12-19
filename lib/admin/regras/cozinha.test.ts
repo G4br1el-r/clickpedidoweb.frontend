@@ -5,7 +5,11 @@ import {
   cozinhaJaPreparou,
   type FiltroCozinha,
   itensDaCozinha,
+  kpisDaCozinha,
+  listaDaCozinha,
+  minutosEmPreparo,
   minutosNaCozinha,
+  pedidosDaCozinhaDeHoje,
   rodadasNaCozinha,
   rodadasNovas,
   urgenciaNaCozinha,
@@ -41,6 +45,11 @@ function pedido(
   const criadoEm = minutosAtras(minutos)
   return { ...base, id, numero: id, status, tipo, itens, criadoEm, atualizadoEm: criadoEm }
 }
+
+const prontoHaSegundos = (pedidoBase: Pedido, segundos: number): Pedido => ({
+  ...pedidoBase,
+  atualizadoEm: new Date(AGORA.getTime() - segundos * 1000).toISOString(),
+})
 
 const nomes = (itens: ItemPedido[]) => itens.map((item) => item.nome)
 
@@ -92,9 +101,9 @@ const QUADRO = [
   // Comanda antiga com rodada nova: conta da hora em que a rodada foi lançada.
   pedido(12, "recebido", 90, "mesa", [item("Pizza", 1, true), item("Batata", 2, true, 6)]),
   pedido(13, "em-preparo", 20, "mesa"),
-  pedido(14, "pronto", 12),
-  // Pronto há mais de 15 minutos: já saiu da mão da cozinha.
-  pedido(15, "pronto", 40, "mesa"),
+  prontoHaSegundos(pedido(14, "pronto", 12), 30),
+  // Pronto há mais de 90 segundos: já saiu da tela da cozinha.
+  prontoHaSegundos(pedido(15, "pronto", 40, "mesa"), 120),
   pedido(16, "saiu-para-entrega", 30),
   pedido(17, "concluido", 60),
   pedido(18, "aguardando-pagamento", 1),
@@ -114,12 +123,29 @@ describe("colunasDaCozinha", () => {
     ])
   })
 
+  test("o pronto sai da coluna depois do tempo escolhido", () => {
+    const prontos = (segundos: number) =>
+      colunasDaCozinha(QUADRO, "todos", AGORA, segundos)[2].pedidos.map((p) => p.id)
+
+    expect(prontos(90)).toEqual([14])
+    expect(prontos(150)).toEqual([15, 14])
+    expect(prontos(20)).toEqual([])
+  })
+
   test("filtros: mesas, entrega (sem retirada) e retirada", () => {
     const ids = (filtro: FiltroCozinha) =>
       colunasDaCozinha(QUADRO, filtro, AGORA).flatMap((coluna) => coluna.pedidos.map((p) => p.id))
     expect(ids("mesas")).toEqual([12, 13])
     expect(ids("entrega")).toEqual([10, 14])
     expect(ids("retirada")).toEqual([11])
+  })
+})
+
+describe("listaDaCozinha", () => {
+  test("uma lista só, do que chegou primeiro ao último, com os prontos que ainda estão no tempo", () => {
+    const lista = listaDaCozinha(colunasDaCozinha(QUADRO, "todos", AGORA))
+
+    expect(lista.map((pedidoDaLista) => pedidoDaLista.id)).toEqual([13, 14, 11, 12, 10])
   })
 })
 
@@ -142,6 +168,43 @@ describe("rodadasNovas", () => {
   })
 })
 
+describe("minutosEmPreparo", () => {
+  const emPreparo = (historico: Pedido["historico"], atualizadoEm = minutosAtras(1)): Pedido => ({
+    ...base,
+    status: "em-preparo",
+    historico,
+    atualizadoEm,
+  })
+
+  test("conta desde o momento em que o preparo começou, não desde a chegada", () => {
+    const pedido = emPreparo([
+      { status: "recebido", em: minutosAtras(30) },
+      { status: "em-preparo", em: minutosAtras(12) },
+    ])
+
+    expect(minutosEmPreparo(pedido, AGORA)).toBe(12)
+  })
+
+  test("sem histórico do preparo, usa a última atualização do pedido", () => {
+    expect(minutosEmPreparo(emPreparo([], minutosAtras(7)), AGORA)).toBe(7)
+  })
+
+  test("se o preparo recomeçou, vale o último início", () => {
+    const pedido = emPreparo([
+      { status: "em-preparo", em: minutosAtras(40) },
+      { status: "recebido", em: minutosAtras(20) },
+      { status: "em-preparo", em: minutosAtras(3) },
+    ])
+
+    expect(minutosEmPreparo(pedido, AGORA)).toBe(3)
+  })
+
+  test("pedido que não está em preparo não tem tempo de preparo", () => {
+    expect(minutosEmPreparo({ ...base, status: "recebido" }, AGORA)).toBeNull()
+    expect(minutosEmPreparo({ ...base, status: "pronto" }, AGORA)).toBeNull()
+  })
+})
+
 describe("urgenciaNaCozinha", () => {
   test("âmbar a partir de 15 minutos e vermelho a partir de 25, contando da rodada", () => {
     expect(urgenciaNaCozinha(pedido(1, "recebido", 14), AGORA)).toBe("normal")
@@ -153,5 +216,55 @@ describe("urgenciaNaCozinha", () => {
   test("tempo em minutos desde a chegada à cozinha", () => {
     expect(minutosNaCozinha(QUADRO[2], AGORA)).toBe(6)
     expect(minutosNaCozinha(pedido(1, "recebido", 9), AGORA)).toBe(9)
+  })
+})
+
+describe("kpisDaCozinha", () => {
+  const doDia = [
+    pedido(1, "recebido", 5),
+    pedido(2, "em-preparo", 10),
+    prontoHaSegundos(pedido(3, "pronto", 12), 30),
+    pedido(4, "concluido", 40),
+    pedido(5, "concluido", 60),
+    pedido(6, "cancelado", 20),
+    pedido(7, "concluido", 60 * 30),
+  ]
+
+  test("a fazer, preparando, prontos e o que a cozinha já entregou hoje", () => {
+    const kpis = kpisDaCozinha(colunasDaCozinha(doDia, "todos", AGORA), doDia, AGORA).map(
+      ({ titulo, total }) => [titulo, total] as const,
+    )
+
+    expect(kpis).toEqual([
+      ["A fazer", 1],
+      ["Preparando", 1],
+      ["Prontos", 1],
+      ["Concluídos hoje", 2],
+    ])
+  })
+
+  test("pedido sem nada para a cozinha não entra nos concluídos", () => {
+    const sem = [pedido(8, "concluido", 30, "entrega", [item("Suco", 1, false)])]
+
+    const total = kpisDaCozinha(colunasDaCozinha(sem, "todos", AGORA), sem, AGORA).at(-1)?.total
+
+    expect(total).toBe(0)
+  })
+})
+
+describe("pedidosDaCozinhaDeHoje", () => {
+  test("o que passou pela cozinha hoje, do mais novo ao mais antigo, sem o salão nem o de ontem", () => {
+    const lista = pedidosDaCozinhaDeHoje(
+      [
+        pedido(1, "recebido", 5),
+        pedido(2, "concluido", 40),
+        pedido(3, "concluido", 60 * 30),
+        pedido(4, "pronto", 20, "atendimento"),
+        pedido(5, "concluido", 30, "entrega", [item("Suco", 1, false)]),
+      ],
+      AGORA,
+    )
+
+    expect(lista.map(({ id }) => id)).toEqual([1, 2])
   })
 })

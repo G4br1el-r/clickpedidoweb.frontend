@@ -1,6 +1,7 @@
 "use client"
 
 import { PlusIcon } from "lucide-react"
+import { parseAsStringLiteral, useQueryState } from "nuqs"
 import { useState } from "react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useEquipe } from "@/lib/acesso/equipe"
@@ -13,14 +14,18 @@ import { EsqueletoLista } from "../esqueletos"
 import { AbaFuncionarios } from "./funcionarios-da-equipe"
 import { AbaPerfis } from "./perfis-de-acesso"
 
-type AbaDaEquipe = "funcionarios" | "perfis"
+const ABAS_DA_EQUIPE = ["funcionarios", "perfis"] as const
+type AbaDaEquipe = (typeof ABAS_DA_EQUIPE)[number]
 
 export function PaginaEquipe() {
   const pronto = useEscopoCarregado()
   const lojaId = useSegmentoAtual((estado) => estado.segmento)
   const funcionarios = useEquipe((estado) => estado.funcionarios)
   const roles = useEquipe((estado) => estado.roles)
-  const [aba, setAba] = useState<AbaDaEquipe>("funcionarios")
+  const [aba, setAba] = useQueryState(
+    "aba",
+    parseAsStringLiteral(ABAS_DA_EQUIPE).withDefault("funcionarios"),
+  )
   const [funcionarioEmEdicao, editarFuncionario] = useState<Funcionario | "novo" | null>(null)
   const [perfilEmEdicao, editarPerfil] = useState<Role | "novo" | null>(null)
   const total = funcionarios.filter((funcionario) => funcionario.lojaId === lojaId).length
@@ -49,7 +54,11 @@ export function PaginaEquipe() {
           )
         }
       />
-      <Tabs value={aba} onValueChange={(valor) => setAba(valor as AbaDaEquipe)} className="gap-4">
+      <Tabs
+        value={aba}
+        onValueChange={(valor) => setAba(valor === "funcionarios" ? null : (valor as AbaDaEquipe))}
+        className="gap-4"
+      >
         <TabsList variant="line" className="justify-start max-md:h-11!">
           <TabsTrigger value="funcionarios" className="flex-none px-3">
             Funcionários

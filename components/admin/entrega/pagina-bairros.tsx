@@ -13,14 +13,15 @@ import {
   MapPinIcon,
   PencilIcon,
   PlusIcon,
-  SearchIcon,
   SearchXIcon,
   Trash2Icon,
 } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { type ReactNode, useDeferredValue, useMemo, useState } from "react"
 import { NumericFormat } from "react-number-format"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -57,15 +58,6 @@ import {
 } from "@/components/ui/empty"
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import {
   Table,
   TableBody,
@@ -81,7 +73,14 @@ import {
   useSalvarBairro,
 } from "@/lib/admin/dados/consultas-entrega"
 import type { Bairro } from "@/lib/admin/dados/tipos"
-import { normalizar } from "@/lib/admin/regras/filtro-pedidos"
+import { quantosFiltrosAtivos, type ValoresDosFiltros } from "@/lib/admin/filtros/estado"
+import {
+  camposDosFiltrosDeBairros,
+  filtrarBairros,
+  SITUACOES_DO_BAIRRO,
+  type SituacaoBairro,
+  VISOES_PRONTAS_DE_BAIRROS,
+} from "@/lib/admin/regras/filtro-bairros"
 import { efeitoDoLoteBairros } from "@/lib/admin/regras/lote-bairros"
 import { estadoDaMarcaGeral, marcarVarios } from "@/lib/admin/regras/lote-cardapio"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
@@ -104,6 +103,9 @@ import {
   SeletorDeFilialDoCadastro,
   useFilialDoCadastro,
 } from "../filial-do-cadastro"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
 import { Interruptor } from "../interruptor"
 import { BotaoCarregando } from "../movimento/botao-carregando"
 import { BlocoEntrando } from "../movimento/entrada-admin"
@@ -220,43 +222,49 @@ function AcoesDaLinha({ bairro, aoEditar }: { bairro: Bairro; aoEditar: () => vo
     <div className="flex justify-end gap-1">
       {/* Do tablet em diante cabem os dois botões; no celular, um menu só. */}
       <ComMotivoDeBloqueio motivo={edicao.motivo}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="max-sm:hidden"
-          aria-label={`Editar ${bairro.nome}`}
-          disabled={edicao.bloqueado}
-          onClick={aoEditar}
-        >
-          {edicao.bloqueado ? <Cadeado /> : <PencilIcon />}
-        </Button>
-      </ComMotivoDeBloqueio>
-      <ComMotivoDeBloqueio motivo={exclusao.motivo}>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="max-sm:hidden"
-          aria-label={`Excluir ${bairro.nome}`}
-          disabled={exclusao.bloqueado}
-          onClick={() => setConfirmando(true)}
-        >
-          {exclusao.bloqueado ? <Cadeado /> : <Trash2Icon />}
-        </Button>
-      </ComMotivoDeBloqueio>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+        <Dica texto={`Editar ${bairro.nome}`}>
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            className={cn("sm:hidden", ALVO_DE_TOQUE)}
-            aria-label={`Ações de ${bairro.nome}`}
+            className="max-sm:hidden"
+            aria-label={`Editar ${bairro.nome}`}
+            disabled={edicao.bloqueado}
+            onClick={aoEditar}
           >
-            <EllipsisIcon />
+            {edicao.bloqueado ? <Cadeado /> : <PencilIcon />}
           </Button>
-        </DropdownMenuTrigger>
+        </Dica>
+      </ComMotivoDeBloqueio>
+      <ComMotivoDeBloqueio motivo={exclusao.motivo}>
+        <Dica texto={`Excluir ${bairro.nome}`}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="max-sm:hidden"
+            aria-label={`Excluir ${bairro.nome}`}
+            disabled={exclusao.bloqueado}
+            onClick={() => setConfirmando(true)}
+          >
+            {exclusao.bloqueado ? <Cadeado /> : <Trash2Icon />}
+          </Button>
+        </Dica>
+      </ComMotivoDeBloqueio>
+      <DropdownMenu>
+        <Dica texto={`Ações de ${bairro.nome}`}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              className={cn("sm:hidden", ALVO_DE_TOQUE)}
+              aria-label={`Ações de ${bairro.nome}`}
+            >
+              <EllipsisIcon />
+            </Button>
+          </DropdownMenuTrigger>
+        </Dica>
         <DropdownMenuContent align="end">
           <ComMotivoDeBloqueio motivo={edicao.motivo}>
             <DropdownMenuItem disabled={edicao.bloqueado} onSelect={aoEditar}>
@@ -461,15 +469,20 @@ function MudarTaxa({
   )
 }
 
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  cidade: parseAsArrayOf(parseAsString).withDefault([]),
+  situacao: parseAsArrayOf(parseAsStringLiteral(SITUACOES_DO_BAIRRO)).withDefault([]),
+}
+
 /** Bairros e taxas: busca, cidade, taxa na linha e mudanças em lote. */
 export function PaginaBairros() {
   const { data: bairros, isFetching, isError: comFalha, refetch: recarregar } = useBairros()
-  const [busca, setBusca] = useState("")
-  const [cidade, setCidade] = useState("todas")
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
   const [selecao, setSelecao] = useState<RowSelectionState>({})
   const [editando, setEditando] = useState<Bairro | null | "novo">(null)
   const [mudandoTaxa, setMudandoTaxa] = useState(false)
-  const buscaAdiada = useDeferredValue(busca)
+  const buscaAdiada = useDeferredValue(filtros.busca)
   const marcados = useMemo(
     () =>
       new Set(
@@ -480,18 +493,24 @@ export function PaginaBairros() {
     [selecao],
   )
 
-  const cidades = useMemo(
-    () => [...new Set((bairros ?? []).map((bairro) => bairro.cidade))],
-    [bairros],
+  const filtrosDaLista = useMemo(
+    () => ({ busca: buscaAdiada, cidades: filtros.cidade, situacoes: filtros.situacao }),
+    [buscaAdiada, filtros.cidade, filtros.situacao],
   )
-  const visiveis = useMemo(() => {
-    const termo = normalizar(buscaAdiada).trim()
-    return (bairros ?? []).filter(
-      (bairro) =>
-        (cidade === "todas" || bairro.cidade === cidade) &&
-        (!termo || normalizar(bairro.nome).includes(termo)),
-    )
-  }, [bairros, cidade, buscaAdiada])
+  const visiveis = useMemo(
+    () => filtrarBairros(bairros ?? [], filtrosDaLista),
+    [bairros, filtrosDaLista],
+  )
+  const campos = useMemo(
+    () => camposDosFiltrosDeBairros(bairros ?? [], filtrosDaLista),
+    [bairros, filtrosDaLista],
+  )
+  const valores: ValoresDosFiltros = { situacao: filtros.situacao, cidade: filtros.cidade }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      situacao: novos.situacao?.length ? (novos.situacao as SituacaoBairro[]) : null,
+      cidade: novos.cidade?.length ? [...novos.cidade] : null,
+    })
 
   const chavesMarcaveis = useMemo(
     () => linhasDoLote(visiveis, marcados).map(chaveDaLinha),
@@ -622,7 +641,7 @@ export function PaginaBairros() {
     )
   }
   const ativos = bairros?.filter((bairro) => bairro.ativo).length ?? 0
-  const filtrando = busca.trim() !== "" || cidade !== "todas"
+  const filtrando = filtros.busca.trim() !== "" || quantosFiltrosAtivos(valores) > 0
   const classeDaColuna = (id: string) =>
     id === "cidade"
       ? "hidden md:table-cell"
@@ -680,39 +699,31 @@ export function PaginaBairros() {
         </Empty>
       ) : (
         <div className="flex flex-col gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <InputGroup className="w-full sm:max-w-xs">
-              <InputGroupAddon>
-                <SearchIcon />
-              </InputGroupAddon>
-              <InputGroupInput
-                type="search"
-                aria-label="Buscar bairro"
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <BuscaDaLista
+                rotulo="Buscar bairro"
                 placeholder="Buscar bairro"
-                value={busca}
-                onChange={(evento) => setBusca(evento.target.value)}
+                valor={filtros.busca}
+                aoMudar={(busca) => setFiltros({ busca: busca || null })}
+                className="flex-1 sm:w-72 sm:flex-none"
               />
-            </InputGroup>
-            <Select value={cidade} onValueChange={setCidade}>
-              <SelectTrigger aria-label="Cidade" className="w-full sm:w-56">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectGroup>
-                  <SelectItem value="todas">Todas as cidades</SelectItem>
-                  {cidades.map((nome) => (
-                    <SelectItem key={nome} value={nome}>
-                      {nome}
-                    </SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-            {filtrando && (
-              <span className="text-[13px] text-muted-foreground tabular-nums sm:ml-auto">
-                {plural(visiveis.length, "bairro", "bairros")} de {bairros.length}
-              </span>
-            )}
+              <FiltrosDaLista
+                tela="bairros"
+                campos={campos}
+                valores={valores}
+                aoMudar={mudarFiltros}
+                resultados={visiveis.length}
+                rotuloResultados={(quantos) => plural(quantos, "bairro", "bairros")}
+                visoesProntas={VISOES_PRONTAS_DE_BAIRROS}
+              />
+              {filtrando && (
+                <span className="text-[13px] text-muted-foreground tabular-nums sm:ml-auto">
+                  {plural(visiveis.length, "bairro", "bairros")} de {bairros.length}
+                </span>
+              )}
+            </div>
+            <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
           </div>
 
           <BlocoEntrando className="flex flex-col">
@@ -734,7 +745,7 @@ export function PaginaBairros() {
                 ))}
               </TableHeader>
               {/* Trocar o filtro troca a lista de uma vez; só cadastrar e excluir animam. */}
-              <TableBody key={`${cidade}|${buscaAdiada}`}>
+              <TableBody key={`${filtros.cidade.join()}|${filtros.situacao.join()}|${buscaAdiada}`}>
                 <AnimatePresence initial={false}>
                   {tabela.getRowModel().rows.map((linha) => (
                     <LinhaAnimada
@@ -773,10 +784,7 @@ export function PaginaBairros() {
                 <Button
                   type="button"
                   variant="outline"
-                  onClick={() => {
-                    setBusca("")
-                    setCidade("todas")
-                  }}
+                  onClick={() => setFiltros({ busca: null, cidade: null, situacao: null })}
                 >
                   Limpar a busca
                 </Button>

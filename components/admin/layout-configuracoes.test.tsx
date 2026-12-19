@@ -1,3 +1,5 @@
+import "fake-indexeddb/auto"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, test, vi } from "vitest"
@@ -14,13 +16,17 @@ vi.mock("next/navigation", () => ({
 
 function renderizar() {
   return render(
-    <TooltipProvider>
-      <SidebarProvider>
-        <LayoutConfiguracoes>
-          <p>conteúdo da seção</p>
-        </LayoutConfiguracoes>
-      </SidebarProvider>
-    </TooltipProvider>,
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <TooltipProvider>
+        <SidebarProvider>
+          <LayoutConfiguracoes>
+            <p>conteúdo da seção</p>
+          </LayoutConfiguracoes>
+        </SidebarProvider>
+      </TooltipProvider>
+    </QueryClientProvider>,
   )
 }
 

@@ -1,13 +1,13 @@
 "use client"
 
 import { format, startOfDay, subDays } from "date-fns"
-import { SearchIcon, SearchXIcon } from "lucide-react"
+import { SearchXIcon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useDeferredValue, useState } from "react"
 import { toast } from "sonner"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import {
   Select,
   SelectContent,
@@ -26,23 +26,25 @@ import {
 } from "@/components/ui/table"
 import { useAvancarPedido, useCancelarPedido } from "@/lib/admin/dados/consultas"
 import type { Pedido, StatusPedido } from "@/lib/admin/dados/tipos"
-import { type FiltroAgenda, listaDaAgenda } from "@/lib/admin/regras/agenda"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
+import {
+  camposDosFiltrosDaAgenda,
+  type FiltroAgenda,
+  listaDaAgenda,
+  VISOES_PRONTAS_DA_AGENDA,
+} from "@/lib/admin/regras/agenda"
+import { ORDEM_STATUS } from "@/lib/admin/regras/campos-filtro-pedidos"
 import { alternarSelecao } from "@/lib/admin/regras/lote-pedidos"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { emReais, plural } from "@/lib/formato"
 import { ALVO_DA_CAIXA, LinhaAnimada } from "../entrega/linha-animada"
 import { EtiquetaDeFilial } from "../filial-do-cadastro"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { SeloStatus } from "../pedidos/selos"
 import { BarraDeLoteAgenda } from "./barra-de-lote-agenda"
-
-const STATUS: { valor: string; rotulo: string; status?: StatusPedido[] }[] = [
-  { valor: "todos", rotulo: "Todos" },
-  { valor: "marcados", rotulo: "Marcados", status: ["recebido"] },
-  { valor: "atendimento", rotulo: "Em atendimento", status: ["em-preparo"] },
-  { valor: "concluidos", rotulo: "Concluídos", status: ["concluido"] },
-  { valor: "cancelados", rotulo: "Cancelados", status: ["cancelado"] },
-]
 
 const PERIODOS = [
   { valor: "proximos", rotulo: "De hoje em diante" },
@@ -51,7 +53,16 @@ const PERIODOS = [
   { valor: "todos", rotulo: "Todo o período" },
 ] as const
 
-function periodo(valor: (typeof PERIODOS)[number]["valor"], agora: Date): FiltroAgenda {
+type Periodo = (typeof PERIODOS)[number]["valor"]
+
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  periodo: parseAsStringLiteral(PERIODOS.map((item) => item.valor)).withDefault("proximos"),
+  status: parseAsArrayOf(parseAsStringLiteral(ORDEM_STATUS)).withDefault([]),
+  servico: parseAsArrayOf(parseAsString).withDefault([]),
+}
+
+function periodo(valor: Periodo, agora: Date): FiltroAgenda {
   const hoje = startOfDay(agora)
   if (valor === "proximos") return { de: hoje }
   if (valor === "hoje") return { de: hoje, ate: hoje }
@@ -103,19 +114,25 @@ export function ListaAgenda({
   agora: Date
   aoAbrir: (pedido: Pedido) => void
 }) {
-  const [busca, setBusca] = useState("")
-  const [status, setStatus] = useState("todos")
-  const [quando, setQuando] = useState<(typeof PERIODOS)[number]["valor"]>("proximos")
+  const [estado, setEstado] = useQueryStates(PARAMETROS)
   const [marcados, setMarcados] = useState<ReadonlySet<string>>(new Set())
-  const buscaAdiada = useDeferredValue(busca)
+  const buscaAdiada = useDeferredValue(estado.busca)
   const avancar = useAvancarPedido()
   const cancelar = useCancelarPedido()
-  const escolhido = STATUS.find((item) => item.valor === status)?.status
-  const lista = listaDaAgenda(pedidos, {
+  const filtros: FiltroAgenda = {
     busca: buscaAdiada,
-    ...(escolhido ? { status: escolhido } : {}),
-    ...periodo(quando, agora),
-  })
+    status: estado.status,
+    servicos: estado.servico,
+    ...periodo(estado.periodo, agora),
+  }
+  const lista = listaDaAgenda(pedidos, filtros)
+  const campos = camposDosFiltrosDaAgenda(pedidos, filtros)
+  const valores: ValoresDosFiltros = { status: estado.status, servico: estado.servico }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setEstado({
+      status: novos.status?.length ? (novos.status as StatusPedido[]) : null,
+      servico: novos.servico?.length ? [...novos.servico] : null,
+    })
   // Só vale o que está na lista visível: o filtro esconde, e o lote não mexe no escondido.
   const selecionados = lista.filter((pedido) => marcados.has(chaveDaLinha(pedido)))
   const todosMarcados = lista.length > 0 && selecionados.length === lista.length
@@ -163,21 +180,32 @@ export function ListaAgenda({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <InputGroup className="w-full max-md:h-11 sm:max-w-xs">
-          <InputGroupAddon>
-            <SearchIcon />
-          </InputGroupAddon>
-          <InputGroupInput
-            type="search"
-            aria-label="Buscar na agenda"
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <BuscaDaLista
+            rotulo="Buscar na agenda"
             placeholder="Cliente, telefone ou serviço"
-            value={busca}
-            onChange={(evento) => setBusca(evento.target.value)}
+            valor={estado.busca}
+            aoMudar={(busca) => setEstado({ busca: busca || null })}
+            className="w-full sm:w-72"
           />
-        </InputGroup>
-        <Filtro rotulo="Status" valor={status} opcoes={STATUS} aoMudar={setStatus} />
-        <Filtro rotulo="Período" valor={quando} opcoes={PERIODOS} aoMudar={setQuando} />
+          <Filtro
+            rotulo="Período"
+            valor={estado.periodo}
+            opcoes={PERIODOS}
+            aoMudar={(valor) => setEstado({ periodo: valor })}
+          />
+          <FiltrosDaLista
+            tela="agendamentos"
+            campos={campos}
+            valores={valores}
+            aoMudar={mudarFiltros}
+            resultados={lista.length}
+            rotuloResultados={(quantos) => plural(quantos, "atendimento", "atendimentos")}
+            visoesProntas={VISOES_PRONTAS_DA_AGENDA}
+          />
+        </div>
+        <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
       </div>
 
       {lista.length === 0 ? (
@@ -217,7 +245,9 @@ export function ListaAgenda({
               </TableRow>
             </TableHeader>
             {/* Trocar o filtro troca a lista de uma vez; só o que muda de status sai com fade. */}
-            <TableBody key={`${status}|${quando}|${buscaAdiada}`}>
+            <TableBody
+              key={`${estado.status.join()}|${estado.servico.join()}|${estado.periodo}|${buscaAdiada}`}
+            >
               <AnimatePresence initial={false}>
                 {lista.map((pedido) => (
                   <LinhaAnimada

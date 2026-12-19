@@ -7,12 +7,12 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react"
 import { EntradaAoRolar } from "@/components/entrada"
 import { ProdutoSheet } from "@/components/produto/produto-sheet"
 import { BarraSacola } from "@/components/sacola/barra-sacola"
-import { ColunaSacola } from "@/components/sacola/coluna-sacola"
 import { IlhaSacola } from "@/components/sacola/ilha-sacola"
 import { VooParaSacola } from "@/components/sacola/voo-para-sacola"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { useCardapio } from "@/hooks/use-cardapio"
+import { useTelaGrande } from "@/hooks/use-tela-grande"
 import { useValorAssentado } from "@/hooks/use-valor-assentado"
 import { idsComDetalhe } from "@/lib/etiqueta"
 import { plural } from "@/lib/formato"
@@ -33,6 +33,7 @@ import { ProdutoLinha } from "./produto-itens"
 import { RodapeLoja } from "./rodape-loja"
 
 const ALTURA_BARRA = 66
+const ALTURA_BARRA_DUAS_LINHAS = 112
 const ESPERA_CATEGORIA_MS = 200
 const EVENTOS_ROLAGEM = ["wheel", "touchmove", "keydown"] as const
 
@@ -47,6 +48,7 @@ function CardapioLido() {
   const lojaEscolhida = useLoja()
   const router = useRouter()
   const { data: categorias } = useCardapio()
+  const alturaBarra = useTelaGrande() ? ALTURA_BARRA_DUAS_LINHAS : ALTURA_BARRA
 
   const [produtoAberto, setProdutoAberto] = useState<Produto | null>(null)
   const [painelProdutoAberto, setPainelProdutoAberto] = useState(false)
@@ -101,7 +103,7 @@ function CardapioLido() {
         return secao ? [{ id, caixa: secao.getBoundingClientRect() }] : []
       })
       if (ordem.length === 0) return
-      const limite = ALTURA_BARRA + 120
+      const limite = alturaBarra + 120
       let ativa = ordem[0].id
       for (const { id, caixa } of ordem) if (caixa.top <= limite) ativa = id
       const noFim = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2
@@ -118,7 +120,7 @@ function CardapioLido() {
       window.removeEventListener("resize", agendar)
       cancelAnimationFrame(quadro)
     }
-  }, [categorias, categoriasVisiveis])
+  }, [categorias, categoriasVisiveis, alturaBarra])
 
   useEffect(() => {
     if (ativaAssentada && !rolagemPorClique.current) setCategoriaAtiva(ativaAssentada)
@@ -130,7 +132,7 @@ function CardapioLido() {
     rolagemPorClique.current = true
     const secao = refsSecoes.current.get(id)
     if (secao) {
-      const destino = secao.getBoundingClientRect().top + window.scrollY - ALTURA_BARRA - 12
+      const destino = secao.getBoundingClientRect().top + window.scrollY - alturaBarra - 12
       window.scrollTo({ top: Math.max(0, destino) })
     }
     const liberar = () => {
@@ -189,7 +191,6 @@ function CardapioLido() {
         ativa={categoriaAtiva}
         aoEscolher={irParaCategoria}
         buscando={buscando}
-        aoAlternarBusca={alternarBusca}
         termo={termo}
         aoBuscar={setTermo}
         aoVerDetalhes={() => setDetalhesAbertos(true)}
@@ -198,10 +199,7 @@ function CardapioLido() {
       />
 
       <div
-        className={cn(
-          "mx-auto w-full max-w-(--coluna-vitrine) lg:grid lg:grid-cols-[minmax(0,1fr)_360px] lg:pr-6",
-          termoNormalizado && "min-h-dvh",
-        )}
+        className={cn("mx-auto w-full max-w-(--coluna-vitrine)", termoNormalizado && "min-h-dvh")}
       >
         <div className="min-w-0">
           <main>
@@ -261,7 +259,7 @@ function CardapioLido() {
                           else refsSecoes.current.delete(categoria.id)
                         }}
                         aria-labelledby={`titulo-${categoria.id}`}
-                        className="scroll-mt-[80px] px-4 md:px-6"
+                        className="scroll-mt-[80px] px-4 md:scroll-mt-[126px] md:px-6"
                       >
                         <EntradaAoRolar>
                           <div className="flex items-baseline justify-between gap-4">
@@ -314,7 +312,6 @@ function CardapioLido() {
             )}
           </main>
         </div>
-        <ColunaSacola aoContinuar={irParaFinalizar} />
       </div>
 
       <RodapeLoja />

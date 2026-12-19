@@ -12,9 +12,11 @@ import { permissoesCompletas } from "@/lib/acesso/permissoes"
 import { somenteVer, verComoPerfil } from "@/lib/acesso/usuario-de-teste"
 import { ProvedorDeTela } from "@/lib/admin/acesso"
 import { reiniciarServidores } from "@/lib/admin/dados/consultas"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import { usePreferenciasFila } from "@/lib/admin/preferencias-fila"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { useUsuarioAtual } from "@/lib/admin/usuario-atual"
+import { colunaDoQuadro } from "../exibicao/coluna-de-teste"
 import { PaginaFila } from "./pagina-fila"
 
 vi.mock("react-to-print", () => ({ useReactToPrint: () => vi.fn() }))
@@ -45,8 +47,7 @@ function renderizar() {
   )
 }
 
-const coluna = async (nome: string) =>
-  within(await screen.findByRole("region", { name: new RegExp(`^${nome}`) }, { timeout: 8000 }))
+const coluna = (nome: string) => colunaDoQuadro(nome)
 
 async function abrirDetalhesDoPrimeiroNovo(usuario: ReturnType<typeof userEvent.setup>) {
   const [cartao] = (await coluna("Novos")).getAllByRole("article")
@@ -56,6 +57,8 @@ async function abrirDetalhesDoPrimeiroNovo(usuario: ReturnType<typeof userEvent.
 }
 
 beforeEach(async () => {
+  localStorage.clear()
+  useExibicaoDePedidos.setState(useExibicaoDePedidos.getInitialState(), true)
   vi.useFakeTimers({ toFake: ["Date"] })
   vi.setSystemTime(new Date(2026, 10, 13, 20, 30))
   await clear()

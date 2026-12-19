@@ -54,6 +54,19 @@ describe("Cardapio antes de ler a loja salva", () => {
   })
 })
 
+describe("Cardapio e a sacola", () => {
+  test("não deixa uma coluna da sacola fixa ao lado: a sacola só abre pelo ícone", async () => {
+    abrir()
+    await act(async () => {
+      await useLojaAtual.persist.rehydrate()
+      await useFilialDaVitrine.persist.rehydrate()
+      useRegistroDeFiliais.setState({ hidratado: true })
+    })
+    await screen.findByRole("heading", { name: "Casa da Pizza" })
+    expect(screen.queryByRole("complementary", { name: "Sua sacola" })).not.toBeInTheDocument()
+  })
+})
+
 describe("Cardapio sem resultados na busca", () => {
   async function buscarSemResultado() {
     abrir()

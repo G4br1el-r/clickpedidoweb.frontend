@@ -3,6 +3,7 @@
 import { format, parseISO } from "date-fns"
 import { ArrowLeftRightIcon, SnowflakeIcon, Trash2Icon } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useState } from "react"
 import { toast } from "sonner"
 import {
@@ -13,11 +14,19 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useAgora } from "@/hooks/use-agora"
 import { useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import { useFarmacia } from "@/lib/admin/farmacia-estado"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
 import { situacaoDoLote, type ValidadeLote } from "@/lib/admin/regras/farmacia"
+import {
+  camposDosFiltrosDaValidade,
+  filtrarLotes,
+  REPOSICOES_DO_LOTE,
+  type ReposicaoLote,
+  VALIDADES_DO_LOTE,
+  VISOES_PRONTAS_DA_VALIDADE,
+} from "@/lib/admin/regras/filtro-validade"
 import {
   type DestinoDoLote,
   divisaoDosLotes,
@@ -37,20 +46,19 @@ import { BarraEmLote } from "../estoque/barra-em-lote"
 import { FioDeAtualizacao } from "../estoque/fio-de-atualizacao"
 import { LinhaAnimada } from "../estoque/linha-animada"
 import { MarcadorDaLinha } from "../estoque/marcador-de-linha"
-import { FaixaRolavel } from "../faixa-rolavel"
 import { FalhaAoCarregar } from "../falha-ao-carregar"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
+import { VazioDoFiltro } from "../filtros/vazio-do-filtro"
 import { Traco } from "../traco"
 import { SeloTarja } from "./selos"
 
-type Filtro = "todos" | "vencido" | "vence-em-30" | "vence-em-90" | "baixo"
-
-const FILTROS: { id: Filtro; rotulo: string }[] = [
-  { id: "todos", rotulo: "Todos" },
-  { id: "vencido", rotulo: "Vencidos" },
-  { id: "vence-em-30", rotulo: "Vencem em 30 dias" },
-  { id: "vence-em-90", rotulo: "Vencem em 90 dias" },
-  { id: "baixo", rotulo: "Estoque baixo" },
-]
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  validade: parseAsArrayOf(parseAsStringLiteral(VALIDADES_DO_LOTE)).withDefault([]),
+  reposicao: parseAsArrayOf(parseAsStringLiteral(REPOSICOES_DO_LOTE)).withDefault([]),
+}
 
 /**
  * Tom de cada validade: vencido é o de cancelado (sai da prateleira); até 30 dias, o de
@@ -81,7 +89,7 @@ function textoValidade(dias: number) {
 export function PaginaValidade() {
   const agora = useAgora()
   const { data: produtos, isFetching, isError: comFalha, refetch: recarregar } = useProdutos()
-  const [filtro, setFiltro] = useState<Filtro>("todos")
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
   const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(new Set())
   /** O que já foi separado: o lote fica na lista, marcado, até desfazer. Fica salvo neste navegador. */
   const tratados = useFarmacia((estado) => estado.lotes)
@@ -108,10 +116,19 @@ export function PaginaValidade() {
       produto: produtos.find((produto) => produto.id === lote.produtoId),
     }))
     .toSorted((a, b) => a.situacao.dias - b.situacao.dias)
-  const passa = (filtroAtual: Filtro, item: (typeof lotes)[number]) =>
-    filtroAtual === "todos" ||
-    (filtroAtual === "baixo" ? item.situacao.estoqueBaixo : item.situacao.validade === filtroAtual)
-  const visiveis = lotes.filter((item) => passa(filtro, item))
+  const filtrosDaLista = {
+    busca: filtros.busca,
+    validades: filtros.validade,
+    reposicao: filtros.reposicao,
+  }
+  const visiveis = filtrarLotes(lotes, filtrosDaLista)
+  const campos = camposDosFiltrosDaValidade(lotes, filtrosDaLista)
+  const valores: ValoresDosFiltros = { validade: filtros.validade, reposicao: filtros.reposicao }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      validade: novos.validade?.length ? (novos.validade as ValidadeLote[]) : null,
+      reposicao: novos.reposicao?.length ? (novos.reposicao as ReposicaoLote[]) : null,
+    })
 
   // Só entra na ação quem está na lista e ainda não foi separado.
   const pendentesVisiveis = visiveis.filter(({ lote }) => !tratados[lote.id])
@@ -134,41 +151,27 @@ export function PaginaValidade() {
     <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
       <CabecalhoPagina titulo="Lotes e validade" resumo={RESUMO} />
 
-      {/* No celular o controle rola de lado dentro da própria faixa; a página não. */}
-      <FaixaRolavel className="-mx-4 px-4 md:mx-0 md:px-0">
-        <ToggleGroup
-          type="single"
-          variant="segmento"
-          size="sm"
-          value={filtro}
-          onValueChange={(valor) => valor && setFiltro(valor as Filtro)}
-          aria-label="Situação do lote"
-        >
-          {FILTROS.map(({ id, rotulo }) => {
-            const quantos = lotes.filter((item) => passa(id, item)).length
-            return (
-              <ToggleGroupItem
-                key={id}
-                value={id}
-                className="cursor-pointer gap-1.5 px-2.5 max-md:h-11"
-              >
-                {rotulo}{" "}
-                <span
-                  className={cn(
-                    "text-xs tabular-nums",
-                    // Vencido com lote é o único número que pede atenção já no filtro.
-                    id === "vencido" && quantos > 0
-                      ? "font-semibold text-destructive"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {quantos}
-                </span>
-              </ToggleGroupItem>
-            )
-          })}
-        </ToggleGroup>
-      </FaixaRolavel>
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center gap-2">
+          <BuscaDaLista
+            rotulo="Buscar lote"
+            placeholder="Produto ou lote"
+            valor={filtros.busca}
+            aoMudar={(busca) => setFiltros({ busca: busca || null })}
+            className="flex-1 md:w-80 md:flex-none"
+          />
+          <FiltrosDaLista
+            tela="validade"
+            campos={campos}
+            valores={valores}
+            aoMudar={mudarFiltros}
+            resultados={visiveis.length}
+            rotuloResultados={(quantos) => plural(quantos, "lote", "lotes")}
+            visoesProntas={VISOES_PRONTAS_DA_VALIDADE}
+          />
+        </div>
+        <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
+      </div>
 
       <FioDeAtualizacao ativo={isFetching} rotulo="Atualizando os lotes" />
 
@@ -295,6 +298,13 @@ export function PaginaValidade() {
             </AnimatePresence>
           </TableBody>
         </Table>
+        {visiveis.length === 0 && (
+          <VazioDoFiltro
+            titulo="Nenhum lote com esses filtros"
+            descricao="A busca olha o produto e o código do lote. Mude a busca ou os filtros."
+            aoLimpar={() => setFiltros(null)}
+          />
+        )}
       </div>
 
       <BarraEmLote

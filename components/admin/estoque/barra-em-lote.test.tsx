@@ -1,9 +1,26 @@
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
+import { useRodapeReservado } from "@/lib/admin/rodape-reservado"
 import { BarraEmLote } from "./barra-em-lote"
 
 describe("BarraEmLote", () => {
+  it("aberta, reserva o rodapé para os avisos subirem", () => {
+    useRodapeReservado.setState(useRodapeReservado.getInitialState(), true)
+    const { rerender } = render(
+      <BarraEmLote aberta texto="2 produtos selecionados" aoLimpar={() => {}}>
+        <button type="button">Fazer</button>
+      </BarraEmLote>,
+    )
+    expect(useRodapeReservado.getState().reservas).toBe(1)
+    rerender(
+      <BarraEmLote aberta={false} texto="2 produtos selecionados" aoLimpar={() => {}}>
+        <button type="button">Fazer</button>
+      </BarraEmLote>,
+    )
+    expect(useRodapeReservado.getState().reservas).toBe(0)
+  })
+
   it("sem nada marcado, não aparece", () => {
     render(
       <BarraEmLote aberta={false} texto="2 produtos selecionados" aoLimpar={() => {}}>

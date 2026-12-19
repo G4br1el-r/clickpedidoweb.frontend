@@ -86,3 +86,49 @@ export async function botoesCortados(page: Page) {
     }),
   )
 }
+
+/**
+ * Texto que sai com reticências dentro do cabeçalho do painel: a pessoa lê "Con…" no lugar do
+ * título. Esconder o título é aceito; cortar, não.
+ */
+export async function titulosCortadosNoCabecalho(page: Page) {
+  return page
+    .locator("header")
+    .first()
+    .evaluate((cabecalho) =>
+      Array.from(cabecalho.querySelectorAll<HTMLElement>("*")).flatMap((elemento) => {
+        if (!elemento.checkVisibility({ visibilityProperty: true })) return []
+        if (getComputedStyle(elemento).textOverflow !== "ellipsis") return []
+        if (elemento.scrollWidth <= elemento.clientWidth) return []
+        return [
+          `${elemento.textContent?.trim()}: ${elemento.clientWidth}px de ${elemento.scrollWidth}px`,
+        ]
+      }),
+    )
+}
+
+/** Campo vazio cujo texto de exemplo não cabe: a pessoa lê "Nº, cliente, telefo". */
+export async function exemplosCortados(page: Page) {
+  return page.evaluate(() => {
+    const regua = document.createElement("canvas").getContext("2d")
+    if (!regua) return ["sem régua para medir o texto"]
+    return Array.from(document.querySelectorAll<HTMLInputElement>("input[placeholder]")).flatMap(
+      (campo) => {
+        if (campo.value || !campo.placeholder) return []
+        if (!campo.checkVisibility({ visibilityProperty: true })) return []
+        if (campo.closest("[aria-hidden='true'], [inert]")) return []
+        const estilo = getComputedStyle(campo)
+        regua.font = `${estilo.fontWeight} ${estilo.fontSize} ${estilo.fontFamily}`
+        const texto = regua.measureText(campo.placeholder).width
+        const espaco =
+          campo.clientWidth -
+          Number.parseFloat(estilo.paddingLeft) -
+          Number.parseFloat(estilo.paddingRight)
+        if (texto <= espaco) return []
+        return [
+          `${campo.placeholder}: precisa de ${Math.ceil(texto)}px e tem ${Math.floor(espaco)}px`,
+        ]
+      },
+    )
+  })
+}

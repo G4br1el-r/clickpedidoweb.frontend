@@ -1,9 +1,9 @@
 "use client"
 
-import { PlusIcon, SearchIcon, SearchXIcon, TagsIcon } from "lucide-react"
+import { PackagePlusIcon, PlusIcon, SearchXIcon, TagsIcon } from "lucide-react"
 import { AnimatePresence, useIsPresent } from "motion/react"
 import Link from "next/link"
-import { parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useCallback, useMemo } from "react"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -15,20 +15,27 @@ import {
   EmptyMedia,
   EmptyTitle,
 } from "@/components/ui/empty"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCategorias, useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import type { Categoria, Produto } from "@/lib/admin/dados/tipos"
-import { contarSituacoes, filtrarProdutos, type Situacao } from "@/lib/admin/regras/cardapio"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
+import {
+  camposDosFiltrosDoCardapio,
+  filtrarProdutos,
+  ORDENS_DO_CARDAPIO,
+  type OrdemDoCardapio,
+  ordenarProdutos,
+  SITUACOES_DO_PRODUTO,
+  type SituacaoProduto,
+  VISOES_PRONTAS_DO_CARDAPIO,
+} from "@/lib/admin/regras/cardapio"
 import { temRecurso, tituloDoModulo } from "@/lib/admin/segmentos-painel"
 import { agruparPorFilial } from "@/lib/filiais/agrupar-por-filial"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
@@ -36,8 +43,10 @@ import type { FilialId } from "@/lib/filiais/tipos"
 import { plural } from "@/lib/formato"
 import { BotaoAcao } from "../acao-protegida"
 import { CabecalhoPagina } from "../cabecalho-pagina"
-import { FaixaRolavel } from "../faixa-rolavel"
 import { FalhaAoCarregar } from "../falha-ao-carregar"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { AtualizandoLista } from "./atualizando-lista"
 import { BarraDeLoteCardapio } from "./barra-de-lote-cardapio"
@@ -46,19 +55,19 @@ import { FormularioProduto } from "./formulario-produto"
 import { LinhaProduto } from "./linha-produto"
 import { useLoteCardapio } from "./use-lote-cardapio"
 
-const SITUACOES: { id: Situacao; rotulo: string }[] = [
-  { id: "todos", rotulo: "Todos" },
-  { id: "disponiveis", rotulo: "Disponíveis" },
-  { id: "esgotados", rotulo: "Esgotados" },
-  { id: "ocultos", rotulo: "Ocultos" },
-  { id: "destaques", rotulo: "Destaques" },
-  { id: "ofertas", rotulo: "Ofertas" },
-]
-
 const PARAMETROS = {
   busca: parseAsString.withDefault(""),
-  categoria: parseAsString,
-  situacao: parseAsStringLiteral(SITUACOES.map((situacao) => situacao.id)).withDefault("todos"),
+  categoria: parseAsArrayOf(parseAsString).withDefault([]),
+  situacao: parseAsArrayOf(parseAsStringLiteral(SITUACOES_DO_PRODUTO)).withDefault([]),
+  ordem: parseAsStringLiteral(ORDENS_DO_CARDAPIO).withDefault("cardapio"),
+}
+
+const ROTULO_DA_ORDEM: Record<OrdemDoCardapio, string> = {
+  cardapio: "Ordem do cardápio",
+  nome: "Nome",
+  "menor-preco": "Menor preço",
+  "maior-preco": "Maior preço",
+  "menor-margem": "Menor margem",
 }
 
 const PARAMETROS_DO_PRODUTO = {
@@ -181,15 +190,6 @@ function SecoesDasCategorias({
   )
 }
 
-function categoriasUnicas(categorias: Categoria[]) {
-  const vistas = new Set<string>()
-  return categorias.filter((categoria) => {
-    if (vistas.has(categoria.id)) return false
-    vistas.add(categoria.id)
-    return true
-  })
-}
-
 /** Cardápio da loja: produtos por categoria, com busca, filtros e ações na própria linha. */
 export function PaginaCardapio() {
   const { segmento, escopo, filiais } = useEscopoDoAdmin()
@@ -208,20 +208,32 @@ export function PaginaCardapio() {
   const { abrir: abrirProduto } = useProdutoAberto()
   const mostrarBalcao = temRecurso(segmento, "precoBalcao")
 
+  const filtrosDaLista = useMemo(
+    () => ({ busca: filtros.busca, categorias: filtros.categoria, situacoes: filtros.situacao }),
+    [filtros.busca, filtros.categoria, filtros.situacao],
+  )
   const filtrados = useMemo(
     () =>
-      produtos
-        ? filtrarProdutos(produtos, {
-            busca: filtros.busca,
-            categoriaId: filtros.categoria,
-            situacao: filtros.situacao,
-          })
-        : [],
-    [produtos, filtros.busca, filtros.categoria, filtros.situacao],
+      produtos ? ordenarProdutos(filtrarProdutos(produtos, filtrosDaLista), filtros.ordem) : [],
+    [produtos, filtrosDaLista, filtros.ordem],
   )
-  const contagem = useMemo(() => contarSituacoes(produtos ?? []), [produtos])
+  const campos = useMemo(
+    () => camposDosFiltrosDoCardapio(produtos ?? [], categorias ?? [], filtrosDaLista),
+    [produtos, categorias, filtrosDaLista],
+  )
+  const valores: ValoresDosFiltros = { situacao: filtros.situacao, categoria: filtros.categoria }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      situacao: novos.situacao?.length ? (novos.situacao as SituacaoProduto[]) : null,
+      categoria: novos.categoria?.length ? [...novos.categoria] : null,
+    })
   const limpar = () => setFiltros({ busca: null, categoria: null, situacao: null })
-  const lote = useLoteCardapio(filtrados)
+  const lote = useLoteCardapio(filtrados, produtos)
+  const filialDoLote = lote.selecionados[0]?.filialId
+  const categoriasDoLote = useMemo(
+    () => (categorias ?? []).filter((categoria) => categoria.filialId === filialDoLote),
+    [categorias, filialDoLote],
+  )
   const grupos = useMemo(() => agruparPorFilial(filtrados, filiais), [filtrados, filiais])
   const editar = (produto: Produto) =>
     abrirProduto(produto.id, escopo.consolidado ? produto.filialId : undefined)
@@ -254,60 +266,25 @@ export function PaginaCardapio() {
       />
 
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
-          <InputGroup className="lg:max-w-xs">
-            <InputGroupAddon>
-              <SearchIcon />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              aria-label="Buscar produto"
-              placeholder="Nome ou descrição"
-              value={filtros.busca}
-              onChange={(evento) => setFiltros({ busca: evento.target.value || null })}
-            />
-          </InputGroup>
-          <Select
-            value={filtros.categoria ?? "todas"}
-            onValueChange={(valor) => setFiltros({ categoria: valor === "todas" ? null : valor })}
-          >
-            <SelectTrigger aria-label="Categoria" className="lg:w-56">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="todas">Todas as categorias</SelectItem>
-                {categoriasUnicas(categorias ?? []).map((categoria) => (
-                  <SelectItem key={categoria.id} value={categoria.id}>
-                    {categoria.nome}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+        <div className="flex items-center gap-2">
+          <BuscaDaLista
+            rotulo="Buscar produto"
+            placeholder="Nome ou descrição"
+            valor={filtros.busca}
+            aoMudar={(busca) => setFiltros({ busca: busca || null })}
+            className="flex-1 md:w-80 md:flex-none"
+          />
+          <FiltrosDaLista
+            tela="cardapio"
+            campos={campos}
+            valores={valores}
+            aoMudar={mudarFiltros}
+            resultados={filtrados.length}
+            rotuloResultados={(quantos) => plural(quantos, "produto", "produtos")}
+            visoesProntas={VISOES_PRONTAS_DO_CARDAPIO}
+          />
         </div>
-        {/* No celular o controle rola de lado dentro da própria faixa; a página não. */}
-        <FaixaRolavel className="-mx-4 px-4 md:mx-0 md:px-0">
-          <ToggleGroup
-            type="single"
-            variant="segmento"
-            size="sm"
-            aria-label="Situação"
-            value={filtros.situacao}
-            onValueChange={(valor) => valor && setFiltros({ situacao: valor as Situacao })}
-          >
-            {SITUACOES.map(({ id, rotulo }) => (
-              <ToggleGroupItem
-                key={id}
-                value={id}
-                className="cursor-pointer gap-1.5 px-2.5 max-md:h-10"
-              >
-                {rotulo}
-                <span className="text-xs text-muted-foreground tabular-nums">{contagem[id]}</span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </FaixaRolavel>
+        <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
       </div>
 
       {!produtos || !categorias ? (
@@ -322,6 +299,26 @@ export function PaginaCardapio() {
         ) : (
           <EsqueletoCardapio />
         )
+      ) : produtos.length === 0 ? (
+        <BlocoEntrando>
+          <Empty className="border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <PackagePlusIcon />
+              </EmptyMedia>
+              <EmptyTitle>Nenhum produto cadastrado ainda</EmptyTitle>
+              <EmptyDescription>
+                Cadastre os produtos para eles aparecerem na loja, no PDV e no garçom.
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              <BotaoAcao acao="criar" type="button" size="sm" onClick={() => abrirProduto("novo")}>
+                <PlusIcon data-icon="inline-start" />
+                Criar o primeiro produto
+              </BotaoAcao>
+            </EmptyContent>
+          </Empty>
+        </BlocoEntrando>
       ) : filtrados.length === 0 ? (
         <BlocoEntrando>
           <Empty className="border-t border-border/70">
@@ -356,11 +353,32 @@ export function PaginaCardapio() {
                 onCheckedChange={(marcar) => lote.marcarTodos(marcar === true)}
                 className="max-md:size-5"
               />
-              Marcar todos os visíveis
+              <span>
+                Marcar todos<span className="max-sm:hidden"> os visíveis</span>
+              </span>
             </label>
-            <span className="text-[13px] text-muted-foreground tabular-nums">
-              {plural(filtrados.length, "produto", "produtos")}
-            </span>
+            <div className="flex items-center gap-3">
+              <span className="text-[13px] text-muted-foreground tabular-nums max-sm:hidden">
+                {plural(filtrados.length, "produto", "produtos")}
+              </span>
+              <Select
+                value={filtros.ordem}
+                onValueChange={(ordem) =>
+                  setFiltros({ ordem: ordem === "cardapio" ? null : (ordem as OrdemDoCardapio) })
+                }
+              >
+                <SelectTrigger aria-label="Ordenar">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end">
+                  {ORDENS_DO_CARDAPIO.map((ordem) => (
+                    <SelectItem key={ordem} value={ordem}>
+                      {ROTULO_DA_ORDEM[ordem]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
           <div className="flex flex-col gap-8">
             {escopo.consolidado ? (
@@ -406,7 +424,10 @@ export function PaginaCardapio() {
 
       <BarraDeLoteCardapio
         selecionados={lote.selecionados}
+        categorias={categoriasDoLote}
         aoAplicar={lote.aplicar}
+        aoAjustarPreco={lote.ajustarPreco}
+        aoOfertar={lote.ofertar}
         aoLimpar={lote.limpar}
         aplicando={lote.aplicando}
       />

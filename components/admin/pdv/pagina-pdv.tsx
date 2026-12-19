@@ -42,7 +42,10 @@ import type { Pedido, Produto } from "@/lib/admin/dados/tipos"
 import {
   adicionarItem,
   bloqueioDaVenda,
+  type Escolhas,
   precoDeBalcao,
+  QUANTIDADE_MAXIMA_NA_LINHA,
+  TAMANHO_MAXIMO_DO_NOME_AVULSO,
   totaisDaVenda,
   troco,
 } from "@/lib/admin/regras/pdv"
@@ -62,8 +65,8 @@ import {
 } from "./caixa-pdv"
 import { CatalogoBalcao } from "./catalogo-balcao"
 import { JanelaOpcoes } from "./janela-opcoes"
+import { JanelaPeso } from "./janela-peso"
 
-/** Ticket da venda, no formato do cupom de 80 mm, pronto para imprimir. */
 function Ticket({ pedido, aoFechar }: { pedido: Pedido; aoFechar: () => void }) {
   const { data: loja } = useLoja()
   const area = useRef<HTMLDivElement>(null)
@@ -172,7 +175,7 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
         <FieldLabel htmlFor="avulso-nome">Item avulso</FieldLabel>
         <Input
           id="avulso-nome"
-          maxLength={80}
+          maxLength={TAMANHO_MAXIMO_DO_NOME_AVULSO}
           value={nome}
           onChange={(evento) => setNome(evento.target.value)}
         />
@@ -183,7 +186,7 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
           id="avulso-qtd"
           type="number"
           min={1}
-          max={999}
+          max={QUANTIDADE_MAXIMA_NA_LINHA}
           value={quantidade}
           onChange={(evento) => setQuantidade(Math.max(Number(evento.target.value) || 1, 1))}
         />
@@ -209,7 +212,14 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
   )
 }
 
-/** PDV: vender no balcão com o catálogo de um lado e a caixa do outro. */
+type Pesagem = {
+  produto: Produto
+  precoKg: number
+  opcoes: string[]
+  escolhas: Escolhas
+  observacao?: string
+}
+
 export function PaginaPdv() {
   const { segmento } = useEscopoDoAdmin()
   const telaGrande = useTelaGrande()
@@ -218,6 +228,7 @@ export function PaginaPdv() {
   const semPermissaoParaVender = useBloqueio("criar").bloqueado
   const [caixa, setCaixa] = useState<EstadoCaixa>(CAIXA_VAZIA)
   const [comOpcoes, setComOpcoes] = useState<Produto | null>(null)
+  const [comPeso, setComPeso] = useState<Pesagem | null>(null)
   const [ticket, setTicket] = useState<Pedido | null>(null)
   const [caixaAberta, setCaixaAberta] = useState(false)
   const campoBusca = useRef<HTMLInputElement>(null)
@@ -228,7 +239,6 @@ export function PaginaPdv() {
   const incluir = (item: Omit<ItemCaixa, "chave">) => {
     const itens = adicionarItem<ItemCaixa>(caixa.itens, item)
     setCaixa({ ...caixa, itens })
-    // A linha que entrou ou cresceu: acende na caixa e é anunciada.
     const linha = linhaQueMudou(caixa.itens, itens)
     if (linha) {
       setAviso((atual) => ({
@@ -241,6 +251,14 @@ export function PaginaPdv() {
 
   const tocarProduto = (produto: Produto) => {
     if (produto.grupos.some((grupo) => grupo.ativo)) return setComOpcoes(produto)
+    if (produto.unidade === "kg") {
+      return setComPeso({
+        produto,
+        precoKg: precoDeBalcao(produto, segmento),
+        opcoes: [],
+        escolhas: {},
+      })
+    }
     incluir({
       produtoId: produto.id,
       nome: produto.nome,
@@ -255,10 +273,13 @@ export function PaginaPdv() {
     if (semPermissaoParaVender || bloqueioDaVenda(caixa) || finalizar.isPending) return
     finalizar.mutate(
       {
-        // Do cardápio vão só as escolhas: o preço é do servidor. O avulso leva o digitado.
         itens: caixa.itens.map((item) => ({
           ...(item.produtoId
-            ? { produtoId: item.produtoId, escolhas: item.escolhas }
+            ? {
+                produtoId: item.produtoId,
+                escolhas: item.escolhas,
+                ...(item.pesoGramas ? { pesoGramas: item.pesoGramas } : {}),
+              }
             : { avulso: { nome: item.nome, preco: item.precoUnitario } }),
           quantidade: item.quantidade,
           ...(item.observacao ? { observacao: item.observacao } : {}),
@@ -284,7 +305,6 @@ export function PaginaPdv() {
     )
   }
 
-  // "/" pela tecla produzida: funciona em qualquer layout de teclado.
   useHotkeys("/", () => campoBusca.current?.focus(), { preventDefault: true, useKey: true })
   useHotkeys("f9", fechar, { preventDefault: true, enableOnFormTags: true, useKey: true }, [
     caixa,
@@ -309,7 +329,6 @@ export function PaginaPdv() {
   )
 
   return (
-    // No celular, espaço no fim para a barra "Ver venda" não cobrir os últimos produtos.
     <div className="flex flex-1 flex-col gap-5 p-4 pb-24 md:p-6 lg:px-8 lg:pb-6">
       <CabecalhoPagina
         titulo="PDV"
@@ -388,7 +407,6 @@ export function PaginaPdv() {
         </div>
 
         {telaGrande ? (
-          // Caixa plana, separada do catálogo por um fio; acompanha a rolagem.
           <aside className="lg:sticky lg:top-20 lg:border-l lg:border-border/70 lg:pl-6">
             {painelDaCaixa}
           </aside>
@@ -431,8 +449,32 @@ export function PaginaPdv() {
           precoBase={precoDeBalcao(comOpcoes, segmento)}
           aoFechar={() => setComOpcoes(null)}
           aoAdicionar={(item, escolhas) => {
-            incluir({ ...item, escolhas })
+            if (comOpcoes.unidade === "kg") {
+              setComPeso({
+                produto: comOpcoes,
+                precoKg: item.precoUnitario,
+                opcoes: item.opcoes,
+                escolhas,
+                observacao: item.observacao,
+              })
+            } else {
+              incluir({ ...item, escolhas })
+            }
             setComOpcoes(null)
+          }}
+        />
+      )}
+      {comPeso && (
+        <JanelaPeso
+          key={comPeso.produto.id}
+          produto={comPeso.produto}
+          precoKg={comPeso.precoKg}
+          opcoes={comPeso.opcoes}
+          observacao={comPeso.observacao}
+          aoFechar={() => setComPeso(null)}
+          aoAdicionar={(item) => {
+            incluir({ ...item, escolhas: comPeso.escolhas })
+            setComPeso(null)
           }}
         />
       )}

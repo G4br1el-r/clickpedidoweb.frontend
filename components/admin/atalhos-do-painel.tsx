@@ -1,9 +1,16 @@
 "use client"
 
-import { MonitorIcon, MoonIcon, SunIcon } from "lucide-react"
+import {
+  MonitorIcon,
+  MoonIcon,
+  PackageIcon,
+  PackagePlusIcon,
+  ReceiptIcon,
+  SunIcon,
+} from "lucide-react"
 import { usePathname, useRouter } from "next/navigation"
 import { useTheme } from "next-themes"
-import { useEffect, useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   Command,
   CommandDialog,
@@ -23,28 +30,29 @@ import {
 } from "@/components/ui/dialog"
 import { useAcesso, useSecoesPermitidas } from "@/lib/admin/acesso"
 import { ehCampoDeTexto, interpretarTecla } from "@/lib/admin/atalhos"
-import { modulosDaPaleta, pontuarComando } from "@/lib/admin/comandos"
+import { buscarNaPaleta, type ResultadoDaPaleta } from "@/lib/admin/busca-da-paleta"
+import { pontuarComando } from "@/lib/admin/comandos"
+import { usePedidos } from "@/lib/admin/dados/consultas"
+import { useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
+import { useModulosPermitidos } from "@/lib/admin/modulos-permitidos"
 import { usePaleta } from "@/lib/admin/paleta"
-import { segmentosEmEscopo } from "@/lib/filiais/segmentos"
+import { AJUDA_DA_LISTA_DE_PEDIDOS } from "@/lib/admin/regras/teclado-da-lista"
+import { useTeclasDaPaleta } from "@/lib/admin/use-teclas-da-paleta"
 import { type GrupoDeContexto, useGruposDeContexto } from "./opcoes-de-contexto"
 
 const PREFIXO_DO_PDV = "/admin/pdv"
 const TECLA_DA_PALETA = "k"
 const SELETOR_DE_BUSCA = '[data-busca-do-painel], input[type="search"], [role="searchbox"]'
 const SEM_ESPERA = null
+const SELETOR_DE_FORA_DO_ALCANCE = "[inert], [hidden], [aria-hidden='true']"
 
 function buscaVisivel(): HTMLElement | null {
   const candidatos = document.querySelectorAll<HTMLElement>(SELETOR_DE_BUSCA)
-  return Array.from(candidatos).find((campo) => !campo.hasAttribute("disabled")) ?? null
-}
-
-function useModulosPermitidos() {
-  const { escopo } = useEscopoDoAdmin()
-  const { pode } = useAcesso()
-  return useMemo(
-    () => modulosDaPaleta(segmentosEmEscopo(escopo), (id) => pode(id, "ver")),
-    [escopo, pode],
+  return (
+    Array.from(candidatos).find(
+      (campo) => !campo.hasAttribute("disabled") && !campo.closest(SELETOR_DE_FORA_DO_ALCANCE),
+    ) ?? null
   )
 }
 
@@ -71,6 +79,66 @@ function GrupoDaPaleta({ grupo, fechar }: { grupo: GrupoDeContexto; fechar: () =
   )
 }
 
+const SEM_DADOS: never[] = []
+
+function useBuscaDeDados(aberta: boolean, busca: string) {
+  const { pode } = useAcesso()
+  const verPedidos = pode("pedidos", "ver")
+  const verCardapio = pode("cardapio", "ver")
+  const { data: pedidos } = usePedidos(undefined, { ativo: aberta && verPedidos })
+  const { data: produtos } = useProdutos({ ativo: aberta && verCardapio })
+  const achados = useMemo(
+    () =>
+      buscarNaPaleta(busca, {
+        pedidos: verPedidos ? (pedidos ?? SEM_DADOS) : SEM_DADOS,
+        produtos: verCardapio ? (produtos ?? SEM_DADOS) : SEM_DADOS,
+      }),
+    [busca, pedidos, produtos, verPedidos, verCardapio],
+  )
+  const { escopo } = useEscopoDoAdmin()
+  const nomeDaFilial = useMemo(() => {
+    const nomes = new Map(escopo.emEscopo.map((filial) => [filial.id, filial.nome]))
+    const varias = escopo.emEscopo.length > 1
+    return (filialId?: string) => (varias && filialId ? nomes.get(filialId) : undefined)
+  }, [escopo.emEscopo])
+  return { ...achados, nomeDaFilial, criarProduto: pode("cardapio", "criar") }
+}
+
+function GrupoDeDados({
+  titulo,
+  itens,
+  icone: Icone,
+  nomeDaFilial,
+  ir,
+}: {
+  titulo: string
+  itens: readonly ResultadoDaPaleta[]
+  icone: typeof PackageIcon
+  nomeDaFilial: (filialId?: string) => string | undefined
+  ir: (href: string) => void
+}) {
+  if (itens.length === 0) return null
+  return (
+    <CommandGroup heading={titulo} forceMount>
+      {itens.map(({ id, titulo: rotulo, href, filialId }) => {
+        const filial = nomeDaFilial(filialId)
+        return (
+          <CommandItem
+            key={`${filialId ?? ""}-${id}`}
+            value={`${titulo} ${filialId ?? ""} ${id} ${rotulo}`}
+            forceMount
+            onSelect={() => ir(href)}
+          >
+            <Icone />
+            <span>{rotulo}</span>
+            {filial && <span className="text-xs text-muted-foreground">{filial}</span>}
+          </CommandItem>
+        )
+      })}
+    </CommandGroup>
+  )
+}
+
 function PaletaDeComandos() {
   const aberta = usePaleta((estado) => estado.aberta)
   const definirPaleta = usePaleta((estado) => estado.definirPaleta)
@@ -79,27 +147,65 @@ function PaletaDeComandos() {
   const modulos = useModulosPermitidos()
   const secoes = useSecoesPermitidas()
   const { filial, segmento, usuario } = useGruposDeContexto()
+  const [busca, setBusca] = useState("")
+  const dados = useBuscaDeDados(aberta, busca)
   const fechar = () => definirPaleta(false)
+  const mudarAbertura = (abrir: boolean) => {
+    if (!abrir) setBusca("")
+    definirPaleta(abrir)
+  }
   const grupos = [filial, segmento, usuario].filter(
     (grupo): grupo is GrupoDeContexto => grupo !== null,
   )
 
   const ir = (href: string) => {
     roteador.push(href)
-    fechar()
+    mudarAbertura(false)
   }
 
   return (
     <CommandDialog
       open={aberta}
-      onOpenChange={definirPaleta}
+      onOpenChange={mudarAbertura}
       title="Paleta de comandos"
-      description="Vá para uma tela, troque o contexto ou o tema."
+      description="Ache pedidos e produtos, vá para uma tela, troque o contexto ou o tema."
     >
       <Command filter={pontuarComando}>
-        <CommandInput placeholder="Ir para, trocar filial, segmento ou tema" />
+        <CommandInput
+          placeholder="Buscar pedido, produto ou tela"
+          value={busca}
+          onValueChange={setBusca}
+        />
         <CommandList>
-          <CommandEmpty>Nada encontrado.</CommandEmpty>
+          {dados.pedidos.length + dados.produtos.length === 0 && (
+            <CommandEmpty>Nada encontrado.</CommandEmpty>
+          )}
+          <GrupoDeDados
+            titulo="Pedidos"
+            itens={dados.pedidos}
+            icone={ReceiptIcon}
+            nomeDaFilial={dados.nomeDaFilial}
+            ir={ir}
+          />
+          <GrupoDeDados
+            titulo="Produtos"
+            itens={dados.produtos}
+            icone={PackageIcon}
+            nomeDaFilial={dados.nomeDaFilial}
+            ir={ir}
+          />
+          {dados.criarProduto && (
+            <CommandGroup heading="Ações">
+              <CommandItem
+                value="Novo produto"
+                keywords={["criar produto", "cadastrar produto"]}
+                onSelect={() => ir("/admin/cardapio?produto=novo")}
+              >
+                <PackagePlusIcon />
+                <span>Novo produto</span>
+              </CommandItem>
+            </CommandGroup>
+          )}
           <CommandGroup heading="Ir para">
             {modulos.map(({ id, titulo, href, atalho }) => (
               <CommandItem key={id} value={titulo} keywords={["ir para"]} onSelect={() => ir(href)}>
@@ -170,8 +276,9 @@ function PaletaDeComandos() {
   )
 }
 
+const CAMINHO_DE_PEDIDOS = "/admin/pedidos"
+
 const ATALHOS_GERAIS: readonly { teclas: string; descricao: string }[] = [
-  { teclas: "Ctrl K", descricao: "Abrir a paleta de comandos" },
   { teclas: "/", descricao: "Ir para a busca da tela" },
   { teclas: "?", descricao: "Mostrar esta lista" },
 ]
@@ -180,6 +287,12 @@ function AjudaDeAtalhos() {
   const aberta = usePaleta((estado) => estado.ajudaAberta)
   const definirAjuda = usePaleta((estado) => estado.definirAjuda)
   const modulos = useModulosPermitidos()
+  const teclasDaPaleta = useTeclasDaPaleta()
+  const naListaDePedidos = usePathname().startsWith(CAMINHO_DE_PEDIDOS)
+  const gerais = [
+    { teclas: teclasDaPaleta, descricao: "Abrir a paleta de comandos" },
+    ...ATALHOS_GERAIS,
+  ]
 
   return (
     <Dialog open={aberta} onOpenChange={definirAjuda}>
@@ -189,7 +302,7 @@ function AjudaDeAtalhos() {
           <DialogDescription>Não valem dentro de campos de texto nem no PDV.</DialogDescription>
         </DialogHeader>
         <dl className="flex flex-col divide-y divide-border/60 text-sm">
-          {ATALHOS_GERAIS.map(({ teclas, descricao }) => (
+          {gerais.map(({ teclas, descricao }) => (
             <div key={teclas} className="flex items-center justify-between gap-3 py-2">
               <dt>{descricao}</dt>
               <dd>
@@ -212,6 +325,25 @@ function AjudaDeAtalhos() {
               </div>
             ))}
         </dl>
+        {naListaDePedidos && (
+          <section aria-labelledby="atalhos-da-lista" className="flex flex-col gap-1">
+            <h3 id="atalhos-da-lista" className="text-sm font-medium">
+              Na lista de pedidos
+            </h3>
+            <dl className="flex flex-col divide-y divide-border/60 text-sm">
+              {AJUDA_DA_LISTA_DE_PEDIDOS.map(({ teclas, descricao }) => (
+                <div key={teclas} className="flex items-center justify-between gap-3 py-2">
+                  <dt>{descricao}</dt>
+                  <dd>
+                    <kbd className="rounded-sm border border-border px-1.5 py-0.5 text-xs">
+                      {teclas}
+                    </kbd>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
       </DialogContent>
     </Dialog>
   )

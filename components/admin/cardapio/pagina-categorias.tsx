@@ -28,6 +28,7 @@ import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -164,18 +165,20 @@ function LinhaCategoria({
       >
         <div className="flex min-w-0 flex-1 basis-full items-center gap-1 sm:basis-auto">
           <ComMotivoDeBloqueio motivo={edicao.motivo}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Arrastar para reordenar"
-              disabled={edicao.bloqueado}
-              className={cn("cursor-grab touch-none text-muted-foreground", BOTAO_ICONE)}
-              {...ordenavel.attributes}
-              {...ordenavel.listeners}
-            >
-              {edicao.bloqueado ? <Cadeado /> : <GripVerticalIcon />}
-            </Button>
+            <Dica texto="Arrastar para reordenar">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Arrastar para reordenar"
+                disabled={edicao.bloqueado}
+                className={cn("cursor-grab touch-none text-muted-foreground", BOTAO_ICONE)}
+                {...ordenavel.attributes}
+                {...ordenavel.listeners}
+              >
+                {edicao.bloqueado ? <Cadeado /> : <GripVerticalIcon />}
+              </Button>
+            </Dica>
           </ComMotivoDeBloqueio>
           <span
             aria-hidden="true"
@@ -233,30 +236,34 @@ function LinhaCategoria({
         </div>
         <div className="ml-auto flex">
           <ComMotivoDeBloqueio motivo={edicao.motivo}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Subir"
-              className={BOTAO_ICONE}
-              disabled={!anterior || edicao.bloqueado}
-              onClick={() => anterior && aoMover(anterior, "subiu")}
-            >
-              <ArrowUpIcon />
-            </Button>
+            <Dica texto="Subir">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Subir"
+                className={BOTAO_ICONE}
+                disabled={!anterior || edicao.bloqueado}
+                onClick={() => anterior && aoMover(anterior, "subiu")}
+              >
+                <ArrowUpIcon />
+              </Button>
+            </Dica>
           </ComMotivoDeBloqueio>
           <ComMotivoDeBloqueio motivo={edicao.motivo}>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Descer"
-              className={BOTAO_ICONE}
-              disabled={!proxima || edicao.bloqueado}
-              onClick={() => proxima && aoMover(proxima, "desceu")}
-            >
-              <ArrowDownIcon />
-            </Button>
+            <Dica texto="Descer">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Descer"
+                className={BOTAO_ICONE}
+                disabled={!proxima || edicao.bloqueado}
+                onClick={() => proxima && aoMover(proxima, "desceu")}
+              >
+                <ArrowDownIcon />
+              </Button>
+            </Dica>
           </ComMotivoDeBloqueio>
           <AlertDialog>
             <Tooltip>

@@ -1,6 +1,5 @@
 "use client"
 
-import { format } from "date-fns"
 import Link from "next/link"
 import { useMemo } from "react"
 import type { Pedido, TaxasPagamento } from "@/lib/admin/dados/tipos"
@@ -13,6 +12,7 @@ import {
 } from "@/lib/admin/regras/dashboard/financeiro"
 import { margemDoPeriodo } from "@/lib/admin/regras/dashboard/produtos"
 import type { Periodo } from "@/lib/admin/regras/periodo"
+import { parametrosDoPeriodo } from "@/lib/admin/regras/periodo"
 import { rotuloPagamento, rotuloTaxa } from "@/lib/admin/regras/rotulos"
 import { emReais, plural } from "@/lib/formato"
 import { Indicador, Regua } from "../../regua"
@@ -22,8 +22,6 @@ import { ListaDeFatias, Secao } from "../partes"
 const porcento = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 })
 const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 })
 const lista = new Intl.ListFormat("pt-BR", { style: "long", type: "conjunction" })
-
-const dia = (data: Date) => format(data, "yyyy-MM-dd")
 
 export function AbaFinanceiro({
   pedidos,
@@ -43,7 +41,7 @@ export function AbaFinanceiro({
   const margem = useMemo(() => margemDoPeriodo(pedidos, periodo), [pedidos, periodo])
   const receber = useMemo(() => aReceber(pedidos, periodo), [pedidos, periodo])
   const formas = useMemo(() => formasDePagamento(pedidos, periodo), [pedidos, periodo])
-  const noPeriodo = `de=${dia(periodo.de)}&ate=${dia(periodo.ate)}`
+  const noPeriodo = parametrosDoPeriodo(periodo)
   const abertos = [
     receber.naEntrega.pedidos > 0 &&
       `${plural(receber.naEntrega.pedidos, "pedido", "pedidos")} na entrega`,

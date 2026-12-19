@@ -11,6 +11,7 @@ import { reiniciarServidores, servidorDo } from "@/lib/admin/dados/consultas"
 import type { Produto } from "@/lib/admin/dados/tipos"
 import { useGarcom } from "@/lib/admin/garcom"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
+import { useVisaoDoCatalogo } from "@/lib/admin/visao-do-catalogo"
 import { PaginaGarcom } from "./pagina-garcom"
 
 vi.mock("react-to-print", () => ({ useReactToPrint: () => () => {} }))
@@ -83,8 +84,10 @@ async function abrir() {
 }
 
 async function escolherMesa(usuario: ReturnType<typeof userEvent.setup>, numero: number) {
-  await usuario.click(await screen.findByRole("combobox", { name: "Mesa" }))
-  await usuario.click(await screen.findByRole("option", { name: new RegExp(`^Mesa ${numero}\\b`) }))
+  await usuario.click(await screen.findByRole("button", { name: /^(Escolher a mesa|Mesas? \d)/ }))
+  await usuario.click(
+    await screen.findByRole("button", { name: new RegExp(`^Abrir Mesa ${numero}\\b`) }),
+  )
 }
 
 const bandeja = () => within(screen.getByRole("region", { name: "Bandeja" }))
@@ -110,6 +113,36 @@ afterEach(() => {
 })
 
 describe("PaginaGarcom", () => {
+  test("se a carga das mesas falha, avisa em vez de dizer que não há mesa, e Tentar de novo traz as mesas", async () => {
+    await api().mesas.criar({ numero: 77 })
+    vi.spyOn(api().mesas, "listar").mockRejectedValueOnce(new Error("sem rede"))
+    const usuario = await abrir()
+
+    const alerta = await screen.findByRole("alert")
+    expect(alerta).toHaveTextContent("Não deu para carregar as mesas")
+
+    await usuario.click(within(alerta).getByRole("button", { name: "Tentar de novo" }))
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+    await escolherMesa(usuario, 77)
+    expect(screen.getByRole("button", { name: /^Mesa 77/ })).toBeInTheDocument()
+  })
+
+  test("os produtos podem ser vistos em lista, e a escolha fica guardada", async () => {
+    localStorage.clear()
+    useVisaoDoCatalogo.setState(useVisaoDoCatalogo.getInitialState(), true)
+    const { simples } = await produtos()
+    const usuario = await abrir()
+    const grade = screen.getByRole("list", { name: "Produtos" })
+    expect(grade).not.toHaveAttribute("data-visao", "lista")
+
+    await usuario.click(screen.getByRole("radio", { name: "Lista" }))
+
+    expect(screen.getByRole("list", { name: "Produtos" })).toHaveAttribute("data-visao", "lista")
+    expect(botao(simples.nome)).toBeInTheDocument()
+    expect(useVisaoDoCatalogo.getState().visao).toBe("lista")
+    useVisaoDoCatalogo.setState(useVisaoDoCatalogo.getInitialState(), true)
+  })
+
   test("sem mesa não dá para lançar", async () => {
     const usuario = await abrir()
     const { simples } = await produtos()
@@ -156,6 +189,19 @@ describe("PaginaGarcom", () => {
     expect(comanda?.itens).toMatchObject([
       { produtoId: simples.id, quantidade: 2, vaiParaCozinha: true },
     ])
+  })
+
+  test("na janela de opções, o rodapé não passa por cima das bordas: sem margem negativa", async () => {
+    await api().mesas.criar({ numero: 72 })
+    const usuario = await abrir()
+    const { comOpcoes } = await produtos()
+    await escolherMesa(usuario, 72)
+
+    await usuario.click(botao(comOpcoes.nome))
+    const janela = screen.getByRole("dialog", { name: `Opções de ${comOpcoes.nome}` })
+    const rodape = janela.querySelector("[data-slot=dialog-footer]")
+
+    expect(rodape?.className).not.toMatch(/(^|\s)-m[xb]-4/)
   })
 
   test("produto com opções passa pela janela; lançar na mesa não vai para a cozinha", async () => {
@@ -224,7 +270,7 @@ describe("PaginaGarcom", () => {
 describe("PaginaGarcom: ordem e feedback", () => {
   test("a mesa vem antes do nome: é o que o garçom escolhe a cada rodada", async () => {
     await abrir()
-    const mesa = screen.getByRole("combobox", { name: "Mesa" })
+    const mesa = screen.getByRole("button", { name: /^(Escolher a mesa|Mesas? \d)/ })
     const nome = screen.getByRole("textbox", { name: "Seu nome" })
     expect(mesa.compareDocumentPosition(nome) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })

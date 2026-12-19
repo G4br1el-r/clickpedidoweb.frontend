@@ -17,7 +17,7 @@ import {
   type ComparacaoHoje,
   textosDaSemanaPassada,
 } from "@/lib/admin/regras/dashboard/semana-passada"
-import { diasNoPeriodo, type Periodo } from "@/lib/admin/regras/periodo"
+import { diasNoPeriodo, type Periodo, parametrosDoPeriodo } from "@/lib/admin/regras/periodo"
 import type { SegmentoPainelId } from "@/lib/admin/segmentos-painel"
 import type { LinhaPorFilial } from "@/lib/filiais/por-filial"
 import type { Filial } from "@/lib/filiais/tipos"
@@ -29,6 +29,7 @@ import { AoVivoRadar } from "./ao-vivo"
 import { BlocoMeta } from "./bloco-meta"
 import { EsqueletoGrafico } from "./esqueletos-visao-geral"
 import { FaixaAtencao } from "./faixa-atencao"
+import { textoDoPeriodo } from "./filtro-periodo"
 import type { MedidaDoGrafico } from "./grafico-por-dia"
 import { inteiro, Numero } from "./numero"
 import { Secao, Variacao } from "./partes"
@@ -119,6 +120,10 @@ export function AbaResumo({
   const complementos = destaquesSemAlerta(destaques, alertas)
   const [destaqueUnico] = complementos.length === 1 ? complementos : []
   const anteriores = dias === 1 ? "o dia anterior" : `os ${dias} dias anteriores`
+  const pedidosDoPeriodo = {
+    href: `/admin/pedidos?${parametrosDoPeriodo(periodo)}`,
+    rotulo: "ver os pedidos do período",
+  }
 
   return (
     <div className="flex flex-col gap-10">
@@ -126,9 +131,15 @@ export function AbaResumo({
       <Secao
         titulo="Hoje"
         descricao={
-          <AoVivoRadar sincronizando={sincronizando} atualizadoEm={atualizadoEm}>
-            Ao vivo, desde a abertura
-          </AoVivoRadar>
+          <span className="flex flex-wrap items-center gap-x-2">
+            <AoVivoRadar sincronizando={sincronizando} atualizadoEm={atualizadoEm}>
+              Ao vivo, desde a abertura
+            </AoVivoRadar>
+            <span aria-hidden="true" className="max-sm:hidden">
+              ·
+            </span>
+            <span className="max-sm:basis-full">Não muda com o período</span>
+          </span>
         }
       >
         <Regua>
@@ -213,10 +224,11 @@ export function AbaResumo({
         </Secao>
       )}
 
-      <Secao titulo="Desempenho do período" descricao={dias === 1 ? "1 dia" : `${dias} dias`}>
+      <Secao titulo="Desempenho do período" descricao={textoDoPeriodo(periodo)}>
         <Regua>
           <Indicador
             rotulo="Faturamento"
+            link={pedidosDoPeriodo}
             detalhe={
               kpi.variacao === null ? (
                 "Sem vendas no período anterior"
@@ -229,6 +241,7 @@ export function AbaResumo({
           </Indicador>
           <Indicador
             rotulo={n.Pedidos}
+            link={pedidosDoPeriodo}
             detalhe={`${inteiro.format(kpi.mediaPorDia)} por dia · ${plural(kpi.cancelados, "cancelado", "cancelados")}`}
           >
             <Numero valor={kpi.pedidos} />

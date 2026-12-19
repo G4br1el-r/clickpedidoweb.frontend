@@ -18,6 +18,7 @@ import {
   PEDIDOS_DE_TESTE,
   PERIODO_DE_TESTE,
 } from "@/lib/admin/regras/pedidos-de-teste"
+import { periodoDoAtalho } from "@/lib/admin/regras/periodo"
 import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { useUsuarioAtual } from "@/lib/admin/usuario-atual"
 import { useRegistroDeFiliais } from "@/lib/filiais/registro"
@@ -262,6 +263,36 @@ describe("abas do painel", () => {
     ).toHaveTextContent("Sem base na sexta passada")
   })
 
+  test("o Hoje avisa que não segue o período e o período mostra as datas do filtro", () => {
+    renderizarResumo()
+    expect(regiao("Hoje").getByText("Não muda com o período")).toBeInTheDocument()
+    expect(regiao("Desempenho do período").getByText("12/11 a 13/11 · 2 dias")).toBeInTheDocument()
+  })
+
+  test("com um atalho de período, o desempenho mostra as datas e não o nome do atalho", () => {
+    const seteDias = { ...periodoDoAtalho("7d", AGORA_DE_TESTE), atalho: "7d" as const }
+    renderizarResumo({ periodo: seteDias })
+    expect(regiao("Desempenho do período").getByText("07/11 a 13/11 · 7 dias")).toBeInTheDocument()
+  })
+
+  test("os números do período abrem Pedidos já filtrado pelo período", () => {
+    renderizarResumo()
+    for (const link of screen.getAllByRole("link", { name: /ver os pedidos do período/ })) {
+      expect(link).not.toHaveAttribute("aria-label")
+    }
+    const periodo = regiao("Desempenho do período")
+    const pedidos = within(periodo.getByText("Pedidos").closest("[data-indicador]") as HTMLElement)
+    expect(
+      pedidos.getByRole("link", { name: /^\S.*, ver os pedidos do período$/ }),
+    ).toHaveAttribute("href", "/admin/pedidos?de=2026-11-12&ate=2026-11-13")
+    const faturamento = within(
+      periodo.getByText("Faturamento").closest("[data-indicador]") as HTMLElement,
+    )
+    expect(
+      faturamento.getByRole("link", { name: /^\S.*, ver os pedidos do período$/ }),
+    ).toHaveAttribute("href", "/admin/pedidos?de=2026-11-12&ate=2026-11-13")
+  })
+
   test("mostra os indicadores do período, com a variação e o melhor dia", () => {
     renderizarResumo()
     const periodo = regiao("Desempenho do período")
@@ -345,6 +376,23 @@ describe("VisaoGeral", () => {
     expect(
       screen.queryByRole("status", { name: "Carregando a visão geral" }),
     ).not.toBeInTheDocument()
+  })
+
+  test("se a carga dos pedidos falha, mostra o erro no lugar do esqueleto, e Tentar de novo traz os números", async () => {
+    const usuario = userEvent.setup()
+    vi.spyOn(servidorDo("pizzaria").pedidos, "listar").mockRejectedValueOnce(new Error("sem rede"))
+    render(<VisaoGeral />, { wrapper: Provedores })
+
+    const alerta = await screen.findByRole("alert", {}, { timeout: 8000 })
+    expect(alerta).toHaveTextContent("Não deu para carregar a visão geral")
+    expect(
+      screen.queryByRole("status", { name: "Carregando a visão geral" }),
+    ).not.toBeInTheDocument()
+
+    await usuario.click(within(alerta).getByRole("button", { name: "Tentar de novo" }))
+    expect(
+      await screen.findByRole("region", { name: "Hoje" }, { timeout: 8000 }),
+    ).toBeInTheDocument()
   })
 
   test("no Resumo, hoje vem comparado com a sexta passada, mesmo no período de hoje", async () => {

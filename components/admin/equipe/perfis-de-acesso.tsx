@@ -5,6 +5,7 @@ import { EyeIcon, LockIcon, PencilIcon, Trash2Icon } from "lucide-react"
 import { useId, useState } from "react"
 import { useForm } from "react-hook-form"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,6 +55,11 @@ import { useSegmentoAtual } from "@/lib/admin/segmento-atual"
 import { BotaoAcao } from "../acao-protegida"
 import { avisarComDesfazer } from "../avisar-com-desfazer"
 import { BotaoCarregando } from "../movimento/botao-carregando"
+import {
+  type ProtecaoDoFormulario,
+  useAvisarSujo,
+  useFecharComConfirmacao,
+} from "../protecao-de-saida"
 import { MatrizDePermissoes } from "./matriz-de-permissoes"
 
 const plural = (quantidade: number) => `${quantidade} ${quantidade === 1 ? "pessoa" : "pessoas"}`
@@ -73,11 +79,13 @@ function FormularioDoPerfil({
   role,
   outros,
   aoFechar,
+  aoCancelar,
+  aoMudarSujo,
 }: {
   role?: Role
   outros: Role[]
   aoFechar: () => void
-}) {
+} & ProtecaoDoFormulario) {
   const roles = useEquipe((estado) => estado.roles)
   const salvar = useEquipe((estado) => estado.salvarRole)
   const usuario = useUsuarioDoAdmin()
@@ -90,7 +98,7 @@ function FormularioDoPerfil({
     handleSubmit,
     setValue,
     watch,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isDirty },
   } = useForm<FormularioRole, unknown, ReturnType<typeof esquemaRole.parse>>({
     resolver: zodResolver(esquemaRole),
     defaultValues: {
@@ -99,6 +107,7 @@ function FormularioDoPerfil({
       permissoes: role?.permissoes ?? {},
     },
   })
+  useAvisarSujo(isDirty, aoMudarSujo)
   const permissoes = watch("permissoes") as Permissoes
   const definirPermissoes = (novas: Permissoes) =>
     setValue("permissoes", novas, { shouldValidate: Boolean(errors.permissoes) })
@@ -207,7 +216,7 @@ function FormularioDoPerfil({
         </div>
       </FieldGroup>
       <DialogFooter>
-        <Button type="button" variant="ghost" onClick={aoFechar}>
+        <Button type="button" variant="ghost" onClick={aoCancelar}>
           {somenteLeitura ? "Fechar" : "Cancelar"}
         </Button>
         {!somenteLeitura && (
@@ -238,6 +247,7 @@ export function AbaPerfis({
   const usuario = useUsuarioDoAdmin()
   const [excluindo, setExcluindo] = useState<Role | null>(null)
   const fechar = () => aoEditar(null)
+  const { tentarFechar, marcarSujo, confirmacao } = useFecharComConfirmacao(fechar)
   const daLoja = funcionarios.filter((funcionario) => funcionario.lojaId === lojaId)
 
   const excluir = (alvo: Role) => {
@@ -297,15 +307,17 @@ export function AbaPerfis({
               <TableCell>
                 <div className="flex justify-end gap-1">
                   {role.protegido ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Ver perfil ${role.nome}`}
-                      onClick={() => aoEditar(role)}
-                    >
-                      <EyeIcon />
-                    </Button>
+                    <Dica texto={`Ver perfil ${role.nome}`}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Ver perfil ${role.nome}`}
+                        onClick={() => aoEditar(role)}
+                      >
+                        <EyeIcon />
+                      </Button>
+                    </Dica>
                   ) : (
                     <BotaoAcao
                       acao="editar"
@@ -335,7 +347,7 @@ export function AbaPerfis({
           ))}
         </TableBody>
       </Table>
-      <Dialog open={editando !== null} onOpenChange={(aberto) => !aberto && fechar()}>
+      <Dialog open={editando !== null} onOpenChange={(aberto) => !aberto && tentarFechar()}>
         <DialogContent className="sm:max-w-3xl">
           {editando !== null && (
             <FormularioDoPerfil
@@ -343,10 +355,13 @@ export function AbaPerfis({
               role={editando === "novo" ? undefined : editando}
               outros={roles.filter((candidato) => candidato !== editando)}
               aoFechar={fechar}
+              aoCancelar={tentarFechar}
+              aoMudarSujo={marcarSujo}
             />
           )}
         </DialogContent>
       </Dialog>
+      {confirmacao}
       <AlertDialog
         open={excluindo !== null}
         onOpenChange={(aberto) => !aberto && setExcluindo(null)}

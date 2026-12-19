@@ -216,6 +216,23 @@ describe("PaginaFiliais: nova filial", () => {
   }, 20_000)
 })
 
+describe("PaginaFiliais: fechar sem salvar", () => {
+  test("a filial com campos mudados pergunta antes de fechar pelo Esc", async () => {
+    const usuario = userEvent.setup()
+    renderizar()
+    await usuario.click(screen.getByRole("button", { name: "Nova filial" }))
+    const janela = within(screen.getByRole("dialog", { name: "Nova filial" }))
+    await usuario.type(janela.getByRole("textbox", { name: "Nome da filial" }), "Zona Leste")
+
+    await usuario.keyboard("{Escape}")
+    await usuario.click(screen.getByRole("button", { name: "Descartar" }))
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Nova filial" })).not.toBeInTheDocument(),
+    )
+  })
+})
+
 describe("PaginaFiliais: editar", () => {
   test("abre com os dados da filial e salva a mudança, sem deixar trocar o modo", async () => {
     const usuario = userEvent.setup()

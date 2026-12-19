@@ -1,20 +1,52 @@
 import type { Produto } from "../dados/tipos"
+import { reais } from "./dashboard/comum"
+
+type AcaoSimples =
+  | "disponivel"
+  | "indisponivel"
+  | "visivel"
+  | "oculto"
+  | "destacar"
+  | "tirar-destaque"
+  | "preco"
+  | "oferta"
+  | "tirar-oferta"
+  | "excluir"
 
 /** O que a barra de lote do cardápio faz com os produtos marcados. */
-export type AcaoDoLote = "disponivel" | "indisponivel" | "visivel" | "oculto" | "excluir"
+export type AcaoDoLote = AcaoSimples | { mover: string }
 
-/** Campo do produto que a ação troca; `null` quando a ação não é uma troca (excluir). */
-export function campoDaAcao(acao: AcaoDoLote): "disponivel" | "ativo" | null {
+export type AjusteDePreco = {
+  modo: "percentual" | "valor"
+  direcao: "aumentar" | "diminuir"
+  quanto: number
+}
+
+const CEM_POR_CENTO = 100
+
+const ehMover = (acao: AcaoDoLote): acao is { mover: string } => typeof acao === "object"
+
+export const chaveDaAcao = (acao: AcaoDoLote): string =>
+  ehMover(acao) ? `mover:${acao.mover}` : acao
+
+/** Campo do produto que a ação troca; `null` quando a ação não é uma troca. */
+export function campoDaAcao(acao: AcaoDoLote): "disponivel" | "ativo" | "destaque" | null {
   if (acao === "disponivel" || acao === "indisponivel") return "disponivel"
   if (acao === "visivel" || acao === "oculto") return "ativo"
+  if (acao === "destacar" || acao === "tirar-destaque") return "destaque"
   return null
 }
 
-const PRECISA_MUDAR: Record<AcaoDoLote, (produto: Produto) => boolean> = {
+const PRECISA_MUDAR: Record<AcaoSimples, (produto: Produto) => boolean> = {
   disponivel: (produto) => !produto.disponivel,
   indisponivel: (produto) => produto.disponivel,
   visivel: (produto) => !produto.ativo,
   oculto: (produto) => produto.ativo,
+  destacar: (produto) => !produto.destaque,
+  "tirar-destaque": (produto) => produto.destaque,
+  preco: () => true,
+  oferta: () => true,
+  "tirar-oferta": (produto) => produto.oferta,
   excluir: () => true,
 }
 
@@ -23,7 +55,47 @@ const PRECISA_MUDAR: Record<AcaoDoLote, (produto: Produto) => boolean> = {
  * fica de fora: a troca do servidor inverte o campo, então mexer nele desfaria o pedido.
  */
 export function produtosQueMudam(produtos: Produto[], acao: AcaoDoLote) {
+  if (ehMover(acao)) return produtos.filter((produto) => produto.categoriaId !== acao.mover)
   return produtos.filter(PRECISA_MUDAR[acao])
+}
+
+export function precoAjustado(preco: number, { modo, direcao, quanto }: AjusteDePreco) {
+  const sinal = direcao === "aumentar" ? 1 : -1
+  const delta = modo === "percentual" ? (preco * quanto) / CEM_POR_CENTO : quanto
+  const novo = reais(preco + sinal * delta)
+  return novo > 0 ? novo : null
+}
+
+export function produtoEmOferta(produto: Produto, percentual: number): Produto {
+  const de = produto.oferta && produto.precoOriginal ? produto.precoOriginal : produto.preco
+  return {
+    ...produto,
+    precoOriginal: de,
+    preco: reais(de * (1 - percentual / CEM_POR_CENTO)),
+    oferta: true,
+  }
+}
+
+export function produtoSemOferta(produto: Produto): Produto {
+  const { precoOriginal, ...resto } = produto
+  return { ...resto, preco: precoOriginal ?? produto.preco, oferta: false }
+}
+
+export function ordemNoFimDaCategoria(produtos: readonly Produto[], categoriaId: string) {
+  return (
+    Math.max(
+      0,
+      ...produtos.filter((item) => item.categoriaId === categoriaId).map((item) => item.ordem),
+    ) + 1
+  )
+}
+
+export function produtoNaCategoria(
+  produto: Produto,
+  categoriaId: string,
+  produtos: readonly Produto[],
+): Produto {
+  return { ...produto, categoriaId, ordem: ordemNoFimDaCategoria(produtos, categoriaId) }
 }
 
 export function textoDoLoteDeProdutos(quantidade: number) {
@@ -66,17 +138,24 @@ export function marcadosVisiveis(marcados: ReadonlySet<string>, visiveis: Produt
   return visiveis.filter((produto) => marcados.has(produto.id))
 }
 
-const FRASE_DO_RESULTADO: Record<AcaoDoLote, { um: string; varios: string }> = {
+const FRASE_DE_MOVER = { um: "mudou de categoria", varios: "mudaram de categoria" }
+
+const FRASE_DO_RESULTADO: Record<AcaoSimples, { um: string; varios: string }> = {
   disponivel: { um: "ficou disponível", varios: "ficaram disponíveis" },
   indisponivel: { um: "ficou indisponível", varios: "ficaram indisponíveis" },
   visivel: { um: "ficou visível", varios: "ficaram visíveis" },
   oculto: { um: "ficou oculto", varios: "ficaram ocultos" },
+  destacar: { um: "ficou em destaque", varios: "ficaram em destaque" },
+  "tirar-destaque": { um: "saiu do destaque", varios: "saíram do destaque" },
+  preco: { um: "teve o preço ajustado", varios: "tiveram o preço ajustado" },
+  oferta: { um: "entrou em oferta", varios: "entraram em oferta" },
+  "tirar-oferta": { um: "saiu da oferta", varios: "saíram da oferta" },
   excluir: { um: "foi excluído", varios: "foram excluídos" },
 }
 
 /** Avisos depois do lote: o que deu certo e, à parte, o que falhou (cada um só se houver). */
 export function textoDoResultado(acao: AcaoDoLote, feitos: number, falhas: number) {
-  const frase = FRASE_DO_RESULTADO[acao]
+  const frase = ehMover(acao) ? FRASE_DE_MOVER : FRASE_DO_RESULTADO[acao]
   const texto: { sucesso?: string; erro?: string } = {}
   if (feitos > 0) {
     texto.sucesso = `${feitos} ${feitos === 1 ? `produto ${frase.um}` : `produtos ${frase.varios}`}.`

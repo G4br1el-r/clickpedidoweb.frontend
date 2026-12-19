@@ -19,6 +19,8 @@ import { SidebarTrigger } from "@/components/ui/sidebar"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
 import { usePaleta } from "@/lib/admin/paleta"
 import { type ModuloId, tituloDoModulo } from "@/lib/admin/segmentos-painel"
+import { useTeclasDaPaleta } from "@/lib/admin/use-teclas-da-paleta"
+import { CentralDeAvisos } from "./central-de-avisos"
 import { ContextoNoCelular } from "./contexto-no-celular"
 import { MenuDemonstracao } from "./menu-demonstracao"
 import { SeletorFilial } from "./seletor-filial"
@@ -30,14 +32,15 @@ export function CabecalhoAdmin({ trilha, acoes }: { trilha: Trilha; acoes?: Reac
   const { segmento } = useEscopoDoAdmin()
   const { trocar } = useTemaSuave()
   const definirPaleta = usePaleta((estado) => estado.definirPaleta)
+  const teclas = useTeclasDaPaleta()
   return (
     <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-card/90 px-3 backdrop-blur md:rounded-t-2xl md:px-4">
       <SidebarTrigger className="-ml-1" />
       <Separator
         orientation="vertical"
-        className="mr-1 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
+        className="mr-1 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center max-sm:hidden"
       />
-      <Breadcrumb className="min-w-0">
+      <Breadcrumb className="min-w-0 max-sm:hidden">
         <BreadcrumbList className="flex-nowrap">
           {trilha.map(({ modulo, ...resto }, indice) => {
             const item = modulo ? { ...resto, titulo: tituloDoModulo(modulo, segmento) } : resto
@@ -70,19 +73,20 @@ export function CabecalhoAdmin({ trilha, acoes }: { trilha: Trilha; acoes?: Reac
         <div className="flex min-w-0 lg:hidden">
           <ContextoNoCelular />
         </div>
-        <Dica texto="Paleta de comandos (Ctrl K)">
+        <Dica texto={`Paleta de comandos (${teclas})`}>
           <Button
             type="button"
             variant="ghost"
             size="toque"
             aria-label="Abrir a paleta de comandos"
-            className="max-sm:hidden"
+            aria-keyshortcuts={teclas.startsWith("⌘") ? "Meta+K" : "Control+K"}
             onClick={() => definirPaleta(true)}
           >
             <CommandIcon className="size-5" />
           </Button>
         </Dica>
-        <AlternarTema aoTrocar={trocar} />
+        <CentralDeAvisos />
+        <AlternarTema aoTrocar={trocar} className="max-sm:hidden" />
       </div>
     </header>
   )

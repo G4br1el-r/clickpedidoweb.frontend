@@ -1,5 +1,6 @@
 import { addDays, addMinutes, endOfDay, startOfDay } from "date-fns"
 import type { HorarioFuncionamento, Pedido, StatusPedido } from "../dados/tipos"
+import type { CampoDeFiltro, VisaoDeFiltros } from "../filtros/estado"
 import { filtrarPedidos } from "./filtro-pedidos"
 
 /** De quanto em quanto tempo a agenda oferece horários. */
@@ -159,17 +160,76 @@ export function resumoDaAgenda(pedidos: Pedido[], agora: Date) {
   }
 }
 
-export type FiltroAgenda = { busca?: string; status?: StatusPedido[]; de?: Date; ate?: Date }
+export type FiltroAgenda = {
+  busca?: string
+  status?: readonly StatusPedido[]
+  servicos?: readonly string[]
+  de?: Date
+  ate?: Date
+}
 
-/** Lista da agenda: só agendamentos, pelo período e a hora do atendimento, com busca e status. */
-export function listaDaAgenda(pedidos: Pedido[], { busca, status, de, ate }: FiltroAgenda) {
+const STATUS_DA_AGENDA: readonly { valor: StatusPedido; rotulo: string }[] = [
+  { valor: "recebido", rotulo: "Marcado" },
+  { valor: "em-preparo", rotulo: "Em atendimento" },
+  { valor: "concluido", rotulo: "Concluído" },
+  { valor: "cancelado", rotulo: "Cancelado" },
+]
+
+export const VISOES_PRONTAS_DA_AGENDA: readonly VisaoDeFiltros[] = [
+  { id: "marcados", nome: "Marcados", valores: { status: ["recebido"] } },
+  { id: "em-atendimento", nome: "Em atendimento", valores: { status: ["em-preparo"] } },
+  { id: "cancelados", nome: "Cancelados", valores: { status: ["cancelado"] } },
+]
+
+const servicosDe = (pedido: Pedido) => pedido.itens.map((item) => item.nome)
+
+/** Lista da agenda: só agendamentos, pelo período e a hora do atendimento, com busca, status e serviço. */
+export function listaDaAgenda(
+  pedidos: readonly Pedido[],
+  { busca, status, servicos, de, ate }: FiltroAgenda,
+) {
   const inicio = de ? startOfDay(de).getTime() : -Infinity
   const fim = ate ? endOfDay(ate).getTime() : Infinity
   const doPeriodo = pedidos.filter(
-    (pedido) => pedido.agendamento && inicioDe(pedido) >= inicio && inicioDe(pedido) <= fim,
+    (pedido) =>
+      pedido.agendamento &&
+      inicioDe(pedido) >= inicio &&
+      inicioDe(pedido) <= fim &&
+      (!servicos?.length || servicosDe(pedido).some((nome) => servicos.includes(nome))),
   )
   return filtrarPedidos(doPeriodo, {
     ...(busca ? { busca } : {}),
-    ...(status ? { status } : {}),
+    ...(status?.length ? { status: [...status] } : {}),
   }).toSorted((a, b) => inicioDe(a) - inicioDe(b))
+}
+
+export function camposDosFiltrosDaAgenda(
+  pedidos: readonly Pedido[],
+  filtros: FiltroAgenda,
+): [CampoDeFiltro, CampoDeFiltro] {
+  const semStatus = listaDaAgenda(pedidos, { ...filtros, status: undefined })
+  const porServico = new Map<string, number>()
+  for (const pedido of listaDaAgenda(pedidos, { ...filtros, servicos: undefined })) {
+    for (const nome of new Set(servicosDe(pedido))) {
+      porServico.set(nome, (porServico.get(nome) ?? 0) + 1)
+    }
+  }
+  return [
+    {
+      id: "status",
+      titulo: "Status",
+      opcoes: STATUS_DA_AGENDA.map(({ valor, rotulo }) => ({
+        valor,
+        rotulo,
+        quantidade: semStatus.filter((pedido) => pedido.status === valor).length,
+      })),
+    },
+    {
+      id: "servico",
+      titulo: "Serviço",
+      opcoes: [...porServico]
+        .toSorted(([a, x], [b, y]) => y - x || a.localeCompare(b, "pt-BR"))
+        .map(([nome, quantidade]) => ({ valor: nome, rotulo: nome, quantidade })),
+    },
+  ]
 }

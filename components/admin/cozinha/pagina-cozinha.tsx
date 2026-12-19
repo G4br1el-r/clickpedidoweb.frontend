@@ -1,20 +1,19 @@
 "use client"
 
-import NumberFlow from "@number-flow/react"
-import { ChefHatIcon, CloudOffIcon, MaximizeIcon } from "lucide-react"
-import { AnimatePresence } from "motion/react"
+import { startOfDay } from "date-fns"
+import { ChefHatIcon, CloudOffIcon, TvIcon } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useAgora } from "@/hooks/use-agora"
 import { useTelaGrande } from "@/hooks/use-tela-grande"
-import { useAvancarPedido, useCozinha } from "@/lib/admin/dados/consultas"
+import { useAvancarPedido, useCozinha, usePedidos } from "@/lib/admin/dados/consultas"
 import type { Pedido } from "@/lib/admin/dados/tipos"
+import { useExibicaoDePedidos } from "@/lib/admin/exibicao-de-pedidos"
 import {
   usePreferenciasCarregadas,
   usePreferenciasFila,
@@ -24,15 +23,23 @@ import {
   type ColunaCozinha,
   colunasDaCozinha,
   type FiltroCozinha,
+  kpisDaCozinha,
+  listaDaCozinha,
+  pedidosDaCozinhaDeHoje,
   rodadasNaCozinha,
   rodadasNovas,
 } from "@/lib/admin/regras/cozinha"
-import { tomDoStatus } from "@/lib/admin/regras/status"
 import { tocarAlerta } from "@/lib/admin/som"
 import { chaveDaLinha } from "@/lib/filiais/chave-de-linha"
 import { CabecalhoPagina } from "../cabecalho-pagina"
+import { BarraDeExibicao } from "../exibicao/barra-de-exibicao"
+import { ExibicaoDePedidos } from "../exibicao/exibicao-de-pedidos"
+import { FaixaDeKpis } from "../faixa-de-kpis"
 import { Interruptor } from "../interruptor"
-import { Traco } from "../traco"
+import { ListaDoDia } from "../lista-do-dia"
+import { ModoTelevisao } from "../modo-televisao"
+import { DetalhesPedido } from "../pedidos/detalhes-pedido"
+import { usePedidoAberto } from "../pedidos/estado-lista"
 import { TicketCozinha } from "./ticket-cozinha"
 
 const FILTROS: { valor: FiltroCozinha; rotulo: string }[] = [
@@ -65,55 +72,6 @@ function useAlertaDeRodadas(pedidos: Pedido[] | undefined) {
   }, [pedidos, somLigado, tipoSom])
 }
 
-function Coluna({
-  coluna,
-  agora,
-  emAndamento,
-  aoAvancar,
-  comTitulo,
-}: {
-  coluna: ColunaCozinha
-  agora: Date
-  emAndamento: string | undefined
-  aoAvancar: (pedido: Pedido) => void
-  comTitulo: boolean
-}) {
-  return (
-    <section
-      aria-label={`${coluna.titulo}, ${coluna.pedidos.length}`}
-      // Coluna sem bandeja: os tickets ficam direto na folha, e um fio separa as colunas.
-      className="flex min-w-0 flex-col gap-2.5 md:px-3 md:first:pl-0 md:last:pr-0"
-    >
-      {comTitulo && (
-        <h2 className="flex items-center gap-2 pb-1 text-[15px] font-semibold">
-          <Traco tom={tomDoStatus(coluna.status)} />
-          {coluna.titulo}
-          <span className="ml-auto text-[13px] font-medium text-muted-foreground tabular-nums">
-            <NumberFlow value={coluna.pedidos.length} />
-          </span>
-        </h2>
-      )}
-      {coluna.pedidos.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-[13px] text-balance text-muted-foreground">
-          {VAZIA[coluna.id]}
-        </p>
-      ) : (
-        <AnimatePresence initial={false}>
-          {coluna.pedidos.map((pedido) => (
-            <TicketCozinha
-              key={chaveDaLinha(pedido)}
-              pedido={pedido}
-              agora={agora}
-              ocupado={emAndamento === chaveDaLinha(pedido)}
-              aoAvancar={() => aoAvancar(pedido)}
-            />
-          ))}
-        </AnimatePresence>
-      )}
-    </section>
-  )
-}
-
 /**
  * Tela da cozinha (KDS): o que preparar agora, da rodada nova de cada comanda e dos
  * pedidos do site e do balcão. Pronto sai daqui: entrega e retirada seguem pela Fila
@@ -124,26 +82,102 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
   const agora = useAgora(15_000)
   const telaGrande = useTelaGrande()
   const { data: pedidos, isError: falhou, refetch: recarregar } = useCozinha(intervalo)
+  const hoje = agora ? startOfDay(agora) : undefined
+  const { data: doDia = [] } = usePedidos(hoje ? { de: hoje, ate: hoje } : undefined, {
+    ativo: Boolean(hoje),
+  })
+  const [, abrirPedido] = usePedidoAberto()
+  const [vista, setVista] = useState<"andamento" | "hoje">("andamento")
+  const [modoTv, setModoTv] = useState(false)
   const avancar = useAvancarPedido()
   const [filtro, setFiltro] = useState<FiltroCozinha>("todos")
   const somLigado = usePreferenciasFila((estado) => estado.somLigado)
   const ligarSom = usePreferenciasFila((estado) => estado.ligarSom)
   const tipoSom = useSomDoAparelho()
-  const quadro = useRef<HTMLDivElement>(null)
   useAlertaDeRodadas(pedidos)
 
-  const colunas = pedidos && agora ? colunasDaCozinha(pedidos, filtro, agora) : null
+  const segundosDosProntos = useExibicaoDePedidos((estado) => estado.segundosDosProntos)
+  const modoDaTv = useExibicaoDePedidos((estado) => estado.modoDaTv)
+  const colunas =
+    pedidos && agora ? colunasDaCozinha(pedidos, filtro, agora, segundosDosProntos) : null
+  const lista = colunas ? listaDaCozinha(colunas) : []
+  const aoAbrir = (pedido: Pedido) => abrirPedido(pedido)
   const aoAvancar = (pedido: Pedido) =>
     avancar.mutate(
       { id: pedido.id, de: pedido.status, filialId: pedido.filialId },
       { onError: (erro) => toast.error(erro.message) },
     )
+  const todosDeHoje = pedidos ? [...pedidos, ...doDia] : doDia
+  const kpis = colunas && agora ? kpisDaCozinha(colunas, todosDeHoje, agora) : null
+  const listaDeHoje = agora ? pedidosDaCozinhaDeHoje(todosDeHoje, agora) : []
   const emAndamento =
     avancar.isPending && avancar.variables ? chaveDaLinha(avancar.variables) : undefined
 
+  const quadroDePedidos = (naTv: boolean) =>
+    !colunas && falhou ? (
+      <Empty className="border border-dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <CloudOffIcon />
+          </EmptyMedia>
+          <EmptyTitle>Não deu para carregar a cozinha</EmptyTitle>
+          <EmptyDescription>Confira a conexão e tente de novo.</EmptyDescription>
+        </EmptyHeader>
+        <Button type="button" variant="outline" onClick={() => recarregar()}>
+          Tentar de novo
+        </Button>
+      </Empty>
+    ) : !colunas || !agora ? (
+      <div role="status" aria-label="Carregando a cozinha" className="grid gap-3 md:grid-cols-3">
+        {[0, 1, 2].map((indice) => (
+          <div key={indice} className="flex flex-col gap-2.5 max-md:not-first:hidden">
+            <Skeleton className="mb-1 h-4 w-24" />
+            <Skeleton className="h-48 rounded-xl" />
+            <Skeleton className="h-36 rounded-xl" />
+          </div>
+        ))}
+      </div>
+    ) : (
+      <ExibicaoDePedidos
+        colunas={colunas.filter((coluna) => coluna.status !== "pronto")}
+        emFila
+        prontos={colunas.find((coluna) => coluna.status === "pronto")?.pedidos}
+        pedidos={lista}
+        emColunas={telaGrande}
+        vazioDaColuna={(id) => VAZIA[id as ColunaCozinha["id"]]}
+        agora={agora}
+        naTv={naTv}
+        mostrarTotal={false}
+        aoAbrir={aoAbrir}
+        vazio={
+          <Empty className="border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                <ChefHatIcon />
+              </EmptyMedia>
+              <EmptyTitle>Nada para preparar</EmptyTitle>
+              <EmptyDescription>
+                Os pedidos e as rodadas novas aparecem aqui sozinhos.
+              </EmptyDescription>
+            </EmptyHeader>
+          </Empty>
+        }
+        renderCard={(pedido) => (
+          <TicketCozinha
+            key={chaveDaLinha(pedido)}
+            segundosDosProntos={segundosDosProntos}
+            pedido={pedido}
+            agora={agora}
+            ocupado={emAndamento === chaveDaLinha(pedido)}
+            aoAvancar={() => aoAvancar(pedido)}
+            aoAbrir={() => aoAbrir(pedido)}
+          />
+        )}
+      />
+    )
+
   return (
-    // Em tela cheia o quadro vira a página toda: precisa do próprio fundo.
-    <div ref={quadro} className="flex flex-1 flex-col gap-5 bg-background p-4 md:p-6 lg:px-8">
+    <div className="flex flex-1 flex-col gap-5 p-4 md:p-6 lg:px-8">
       <CabecalhoPagina
         titulo="Cozinha"
         vivo
@@ -153,19 +187,27 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
             : "Carregando a cozinha…"
         }
         acoes={
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void quadro.current?.requestFullscreen?.()}
-          >
-            <MaximizeIcon data-icon="inline-start" />
-            Tela cheia
+          <Button type="button" variant="outline" size="sm" onClick={() => setModoTv(true)}>
+            <TvIcon data-icon="inline-start" />
+            Modo televisão
           </Button>
         }
       />
 
+      {kpis && <FaixaDeKpis itens={kpis} />}
+
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-y border-border/70 py-3">
+        <ToggleGroup
+          type="single"
+          variant="segmento"
+          size="sm"
+          aria-label="Visão"
+          value={vista}
+          onValueChange={(valor) => valor && setVista(valor as "andamento" | "hoje")}
+        >
+          <ToggleGroupItem value="andamento">Em andamento</ToggleGroupItem>
+          <ToggleGroupItem value="hoje">Todos de hoje</ToggleGroupItem>
+        </ToggleGroup>
         <ToggleGroup
           type="single"
           variant="segmento"
@@ -196,84 +238,25 @@ export function PaginaCozinha({ intervalo = 4_000 }: { intervalo?: number }) {
         </div>
       </div>
 
-      {!colunas && falhou ? (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <CloudOffIcon />
-            </EmptyMedia>
-            <EmptyTitle>Não deu para carregar a cozinha</EmptyTitle>
-            <EmptyDescription>Confira a conexão e tente de novo.</EmptyDescription>
-          </EmptyHeader>
-          <Button type="button" variant="outline" onClick={() => recarregar()}>
-            Tentar de novo
-          </Button>
-        </Empty>
-      ) : !colunas || !agora ? (
-        // Esqueleto no formato do quadro: as pistas com o título e dois tickets.
-        <div role="status" aria-label="Carregando a cozinha" className="grid gap-3 md:grid-cols-3">
-          {[0, 1, 2].map((indice) => (
-            <div key={indice} className="flex flex-col gap-2.5 max-md:not-first:hidden">
-              <Skeleton className="mb-1 h-4 w-24" />
-              <Skeleton className="h-48 rounded-xl" />
-              <Skeleton className="h-36 rounded-xl" />
-            </div>
-          ))}
-        </div>
-      ) : colunas.every((coluna) => coluna.pedidos.length === 0) ? (
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <ChefHatIcon />
-            </EmptyMedia>
-            <EmptyTitle>Nada para preparar</EmptyTitle>
-            <EmptyDescription>
-              Os pedidos e as rodadas novas aparecem aqui sozinhos.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : telaGrande ? (
-        <div className="grid grid-cols-3 items-stretch divide-x divide-border/70">
-          {colunas.map((coluna) => (
-            <Coluna
-              key={coluna.id}
-              coluna={coluna}
-              agora={agora}
-              emAndamento={emAndamento}
-              aoAvancar={aoAvancar}
-              comTitulo
-            />
-          ))}
-        </div>
+      {modoTv ? (
+        <ModoTelevisao
+          titulo="Cozinha"
+          aoSair={() => setModoTv(false)}
+          semRolagem={modoDaTv !== "rolar"}
+        >
+          <BarraDeExibicao naTv />
+          {quadroDePedidos(true)}
+        </ModoTelevisao>
+      ) : vista === "hoje" ? (
+        <ListaDoDia pedidos={listaDeHoje} aoAbrir={aoAbrir} />
       ) : (
-        <Tabs defaultValue={colunas[0].id}>
-          <TabsList className="w-full">
-            {colunas.map((coluna) => (
-              // Texto da aba inativa mais forte: o padrão não passa no contraste sobre o fundo cinza.
-              <TabsTrigger
-                key={coluna.id}
-                value={coluna.id}
-                className="gap-1.5 text-foreground/80 dark:text-foreground/80"
-              >
-                <Traco tom={tomDoStatus(coluna.status)} />
-                {coluna.titulo}
-                <span className="text-xs tabular-nums">{coluna.pedidos.length}</span>
-              </TabsTrigger>
-            ))}
-          </TabsList>
-          {colunas.map((coluna) => (
-            <TabsContent key={coluna.id} value={coluna.id}>
-              <Coluna
-                coluna={coluna}
-                agora={agora}
-                emAndamento={emAndamento}
-                aoAvancar={aoAvancar}
-                comTitulo={false}
-              />
-            </TabsContent>
-          ))}
-        </Tabs>
+        <>
+          <BarraDeExibicao naTv={false} />
+          {quadroDePedidos(false)}
+        </>
       )}
+
+      <DetalhesPedido />
     </div>
   )
 }

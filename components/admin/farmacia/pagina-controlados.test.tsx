@@ -1,8 +1,9 @@
 import "fake-indexeddb/auto"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { clear } from "idb-keyval"
+import { NuqsTestingAdapter } from "nuqs/adapters/testing"
 import { type ReactNode, useState } from "react"
 import { beforeEach, describe, expect, test, vi } from "vitest"
 import { Toaster } from "@/components/ui/sonner"
@@ -17,12 +18,14 @@ function Provedores({ children }: { children: ReactNode }) {
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   )
   return (
-    <QueryClientProvider client={cliente}>
-      <TooltipProvider>
-        {children}
-        <Toaster />
-      </TooltipProvider>
-    </QueryClientProvider>
+    <NuqsTestingAdapter hasMemory>
+      <QueryClientProvider client={cliente}>
+        <TooltipProvider>
+          {children}
+          <Toaster />
+        </TooltipProvider>
+      </QueryClientProvider>
+    </NuqsTestingAdapter>
   )
 }
 
@@ -61,6 +64,32 @@ describe("PaginaControlados", () => {
     expect(linhaSaldo("Amoxicilina 500 mg").getByText("ATM")).toBeInTheDocument()
   })
 
+  test("as movimentações têm busca e folha de filtros", async () => {
+    const usuario = await abrir()
+    const movimentos = () => within(screen.getByRole("table", { name: "Movimentações" }))
+
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar movimentação" }), "clonaz")
+    await waitFor(() => {
+      for (const linha of movimentos().getAllByRole("row").slice(1)) {
+        expect(linha).toHaveTextContent("Clonazepam")
+      }
+    })
+    await usuario.clear(screen.getByRole("searchbox", { name: "Buscar movimentação" }))
+
+    await usuario.click(screen.getByRole("button", { name: "Filtros" }))
+    await usuario.click(screen.getByRole("checkbox", { name: /^Perda, \d+$/ }))
+    await usuario.click(screen.getByRole("button", { name: /^Ver \d+ movimentaç(ão|ões)$/ }))
+    await waitFor(() => {
+      for (const linha of movimentos().getAllByRole("row").slice(1)) {
+        expect(linha).toHaveTextContent("Perda")
+      }
+    })
+    expect(saldo().getAllByRole("row")).toHaveLength(9)
+    expect(
+      screen.getByRole("button", { name: "Tirar o filtro Movimento: Perda" }),
+    ).toBeInTheDocument()
+  })
+
   test("a receita aprovada entra como saída e baixa o saldo", async () => {
     useFarmacia.setState({
       decisoes: {
@@ -91,6 +120,18 @@ describe("PaginaControlados", () => {
     const usuario = await abrir()
     await usuario.click(screen.getByRole("button", { name: "Exportar para o SNGPC" }))
     expect(await screen.findByText(/Arquivo do SNGPC gerado/)).toBeInTheDocument()
+  })
+})
+
+describe("PaginaControlados: filtro sem resultado", () => {
+  test("a busca que não acha movimentação avisa, e Limpar filtros traz o livro de volta", async () => {
+    const usuario = await abrir()
+    await usuario.type(screen.getByRole("searchbox", { name: "Buscar movimentação" }), "zzz")
+
+    expect(await screen.findByText("Nenhuma movimentação com esses filtros")).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Limpar filtros" }))
+
+    expect(screen.getByRole("searchbox", { name: "Buscar movimentação" })).toHaveValue("")
   })
 })
 

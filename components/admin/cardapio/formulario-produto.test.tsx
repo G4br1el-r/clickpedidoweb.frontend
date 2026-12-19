@@ -161,6 +161,94 @@ describe("FormularioProduto: salvar", () => {
     })
   })
 
+  test("Salvar e criar outro grava e deixa o formulário limpo, na mesma categoria", async () => {
+    const usuario = userEvent.setup()
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    abrir("pizzaria", "novo", aoMudar)
+    const campos = await formulario()
+
+    await usuario.type(campos.getByLabelText("Nome"), "Pizza da casa")
+    await usuario.click(campos.getByRole("combobox", { name: "Categoria" }))
+    await usuario.click(await screen.findByRole("option", { name: "Tradicionais" }))
+    await usuario.type(campos.getByLabelText("Preço"), "59,90")
+    await usuario.click(campos.getByRole("button", { name: "Salvar e criar outro" }))
+
+    expect(await screen.findByText("Produto salvo. Pode criar o próximo.")).toBeInTheDocument()
+    expect(aoMudar).not.toHaveBeenCalled()
+    expect(campos.getByLabelText("Nome")).toHaveValue("")
+    await waitFor(() => expect(campos.getByLabelText("Nome")).toHaveFocus())
+    expect(campos.getByLabelText("Preço")).toHaveValue("")
+    expect(campos.getByRole("combobox", { name: "Categoria" })).toHaveTextContent("Tradicionais")
+    const nomes = (await servidorDo("pizzaria").produtos.listar()).map((p) => p.nome)
+    expect(nomes).toContain("Pizza da casa")
+  })
+
+  test("editar não oferece Salvar e criar outro", async () => {
+    const [primeiro] = await servidorDo("pizzaria").produtos.listar()
+    abrir("pizzaria", primeiro.id)
+    const campos = await formulario()
+    expect(campos.queryByRole("button", { name: "Salvar e criar outro" })).not.toBeInTheDocument()
+  })
+
+  test("Duplicar cria a cópia e abre a cópia no formulário", async () => {
+    const usuario = userEvent.setup()
+    const aoMudar = vi.fn<OnUrlUpdateFunction>()
+    const [primeiro] = await servidorDo("pizzaria").produtos.listar()
+    abrir("pizzaria", primeiro.id, aoMudar)
+    const campos = await formulario()
+
+    await usuario.click(campos.getByRole("button", { name: "Duplicar" }))
+
+    expect(await screen.findByText("Cópia criada.")).toBeInTheDocument()
+    const copia = (await servidorDo("pizzaria").produtos.listar()).find(
+      (p) => p.nome === `${primeiro.nome} (Cópia)`,
+    )
+    expect(copia).toBeDefined()
+    expect(aoMudar.mock.lastCall?.[0].searchParams.get("produto")).toBe(copia?.id)
+  })
+
+  test("com mudanças por salvar, Duplicar fica travado e diz por quê", async () => {
+    const usuario = userEvent.setup()
+    const [primeiro] = await servidorDo("pizzaria").produtos.listar()
+    abrir("pizzaria", primeiro.id)
+    const campos = await formulario()
+    await usuario.type(campos.getByLabelText("Nome"), " grande")
+
+    const duplicar = campos.getByRole("button", { name: "Duplicar" })
+    expect(duplicar).toBeDisabled()
+    expect(duplicar).toHaveAccessibleDescription("Salve as mudanças antes de duplicar.")
+  })
+
+  test("Usar na categoria toda salva o que mudou antes de copiar as opções", async () => {
+    const usuario = userEvent.setup()
+    const produtos = await servidorDo("pizzaria").produtos.listar()
+    const origem = produtos.find(
+      (p) =>
+        p.grupos.length > 0 &&
+        produtos.some((outro) => outro.id !== p.id && outro.categoriaId === p.categoriaId),
+    )
+    if (!origem) throw new Error("A demonstração precisa de um produto com opções")
+    abrir("pizzaria", origem.id)
+    const campos = await formulario()
+
+    const grupo = within(campos.getByRole("group", { name: "Grupo 1" }))
+    const nomeDoGrupo = grupo.getByLabelText("Nome do grupo")
+    await usuario.clear(nomeDoGrupo)
+    await usuario.type(nomeDoGrupo, "Borda recheada")
+    await usuario.click(campos.getByRole("button", { name: "Usar na categoria toda" }))
+    const confirmacao = await screen.findByRole("alertdialog")
+    expect(confirmacao).toHaveTextContent("As mudanças deste produto são salvas antes.")
+    await usuario.click(
+      within(confirmacao).getByRole("button", { name: "Salvar e usar na categoria" }),
+    )
+
+    await screen.findByText(/^Produto salvo e opções copiadas para \d+ produtos\.$/)
+    const depois = await servidorDo("pizzaria").produtos.listar()
+    const daCategoria = depois.filter((p) => p.categoriaId === origem.categoriaId)
+    expect(daCategoria.every((p) => p.grupos[0]?.nome === "Borda recheada")).toBe(true)
+    expect(campos.getByRole("button", { name: "Duplicar" })).toBeEnabled()
+  })
+
   test("mínimo maior que o máximo avisa no próprio grupo", async () => {
     const usuario = userEvent.setup()
     abrir("pizzaria")
@@ -252,6 +340,39 @@ describe("FormularioProduto: salvar", () => {
     const [primeiro] = await servidorDo("pizzaria").produtos.listar()
     abrir("pizzaria", primeiro.id)
     expect(await (await formulario()).findByDisplayValue(primeiro.nome)).toBeInTheDocument()
+  })
+})
+
+describe("FormularioProduto: fechar sem salvar", () => {
+  test("sem mudanças, Esc fecha direto", async () => {
+    const usuario = userEvent.setup()
+    abrir("pizzaria")
+    await formulario()
+
+    await usuario.keyboard("{Escape}")
+
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /produto/i })).not.toBeInTheDocument(),
+    )
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  test("com mudanças, Esc e Cancelar perguntam antes de perder o que foi digitado", async () => {
+    const usuario = userEvent.setup()
+    abrir("pizzaria")
+    const painel = await formulario()
+    await usuario.type(painel.getByRole("textbox", { name: "Nome" }), "Pizza da casa")
+
+    await usuario.keyboard("{Escape}")
+    expect(screen.getByRole("alertdialog", { name: "Descartar as mudanças?" })).toBeInTheDocument()
+    await usuario.click(screen.getByRole("button", { name: "Continuar editando" }))
+    expect(painel.getByRole("textbox", { name: "Nome" })).toHaveValue("Pizza da casa")
+
+    await usuario.click(painel.getByRole("button", { name: "Cancelar" }))
+    await usuario.click(screen.getByRole("button", { name: "Descartar" }))
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: /produto/i })).not.toBeInTheDocument(),
+    )
   })
 })
 

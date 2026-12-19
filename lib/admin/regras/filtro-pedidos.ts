@@ -6,6 +6,7 @@ import type {
   StatusPedido,
   TipoPedido,
 } from "../dados/tipos"
+import { contarComOsOutrosFiltros } from "../filtros/facetas"
 import { telefoneDoCliente } from "./dashboard/clientes"
 import { ehValido } from "./dashboard/comum"
 
@@ -94,6 +95,39 @@ export function filtrarPedidos(
   )
 }
 
+type CampoFacetado = Exclude<keyof FiltrosLista, "busca">
+
+const VALOR_DA_FACETA: Record<CampoFacetado, (pedido: Pedido) => string | undefined> = {
+  status: (pedido) => pedido.status,
+  tipos: (pedido) => pedido.tipo,
+  pagamentos: (pedido) => pedido.pagamento,
+  origens: (pedido) => pedido.origem,
+  motivos: motivoDoPedido,
+  bairros: (pedido) => pedido.endereco?.bairro,
+  motoboys: motoboyDoPedido,
+  clientes: (pedido) => telefoneDoCliente(pedido.cliente.telefone) ?? undefined,
+}
+
+export function facetasDosPedidos(
+  pedidos: readonly Pedido[],
+  filtros: FiltrosLista,
+): Record<CampoFacetado, Map<string, number>> {
+  const filtrar = (lista: readonly Pedido[], valores: FiltrosLista) =>
+    filtrarPedidos([...lista], valores)
+  const contar = (campo: CampoFacetado) =>
+    contarComOsOutrosFiltros(pedidos, filtros, campo, filtrar, VALOR_DA_FACETA[campo])
+  return {
+    status: contar("status"),
+    tipos: contar("tipos"),
+    pagamentos: contar("pagamentos"),
+    origens: contar("origens"),
+    motivos: contar("motivos"),
+    bairros: contar("bairros"),
+    motoboys: contar("motoboys"),
+    clientes: contar("clientes"),
+  }
+}
+
 /** Quantos pedidos a lista tem e quanto somam as vendas válidas. */
 export function totaisDaLista(pedidos: Pedido[]) {
   const validos = pedidos.filter(ehValido)
@@ -102,11 +136,4 @@ export function totaisDaLista(pedidos: Pedido[]) {
     validos: validos.length,
     faturamento: Math.round(validos.reduce((soma, pedido) => soma + pedido.total, 0) * 100) / 100,
   }
-}
-
-/** Contagem por valor de um campo, para mostrar ao lado de cada opção dos filtros. */
-export function contarPor<K extends "status" | "tipo" | "pagamento">(pedidos: Pedido[], campo: K) {
-  const contagem = new Map<Pedido[K], number>()
-  for (const pedido of pedidos) contagem.set(pedido[campo], (contagem.get(pedido[campo]) ?? 0) + 1)
-  return contagem
 }

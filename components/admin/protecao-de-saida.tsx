@@ -1,6 +1,6 @@
 "use client"
 
-import { type ReactNode, useEffect, useRef, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,18 +52,91 @@ export function useProtecaoDeSaida(sujo: boolean): ReactNode {
   }
 
   return (
-    <AlertDialog open={pendente !== null} onOpenChange={(aberto) => !aberto && setPendente(null)}>
+    <DialogoSemSalvar
+      aberto={pendente !== null}
+      aoDesistir={() => setPendente(null)}
+      aoConfirmar={sair}
+      titulo="Sair sem salvar?"
+      texto="Você mudou campos que ainda não foram salvos. Se sair agora, essas mudanças se perdem."
+      confirmar="Sair sem salvar"
+    />
+  )
+}
+
+export function useFecharComConfirmacao(fechar: () => void) {
+  const sujo = useRef(false)
+  const [perguntando, setPerguntando] = useState(false)
+
+  const marcarSujo = useCallback((valor: boolean) => {
+    sujo.current = valor
+  }, [])
+
+  const tentarFechar = () => {
+    if (sujo.current) {
+      setPerguntando(true)
+      return
+    }
+    fechar()
+  }
+
+  const descartar = () => {
+    setPerguntando(false)
+    sujo.current = false
+    fechar()
+  }
+
+  const confirmacao = (
+    <DialogoSemSalvar
+      aberto={perguntando}
+      aoDesistir={() => setPerguntando(false)}
+      aoConfirmar={descartar}
+      titulo="Descartar as mudanças?"
+      texto="Você mudou campos que ainda não foram salvos. Se fechar agora, essas mudanças se perdem."
+      confirmar="Descartar"
+    />
+  )
+
+  return { tentarFechar, marcarSujo, confirmacao }
+}
+
+export type ProtecaoDoFormulario = {
+  aoCancelar: () => void
+  aoMudarSujo: (sujo: boolean) => void
+}
+
+export function useAvisarSujo(sujo: boolean, aoMudarSujo: (sujo: boolean) => void) {
+  useEffect(() => {
+    aoMudarSujo(sujo)
+    return () => aoMudarSujo(false)
+  }, [sujo, aoMudarSujo])
+}
+
+function DialogoSemSalvar({
+  aberto,
+  aoDesistir,
+  aoConfirmar,
+  titulo,
+  texto,
+  confirmar,
+}: {
+  aberto: boolean
+  aoDesistir: () => void
+  aoConfirmar: () => void
+  titulo: string
+  texto: string
+  confirmar: string
+}) {
+  return (
+    <AlertDialog open={aberto} onOpenChange={(abrir) => !abrir && aoDesistir()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Sair sem salvar?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Você mudou campos que ainda não foram salvos. Se sair agora, essas mudanças se perdem.
-          </AlertDialogDescription>
+          <AlertDialogTitle>{titulo}</AlertDialogTitle>
+          <AlertDialogDescription>{texto}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Continuar editando</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" onClick={sair}>
-            Sair sem salvar
+          <AlertDialogAction variant="destructive" onClick={aoConfirmar}>
+            {confirmar}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

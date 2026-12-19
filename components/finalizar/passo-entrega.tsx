@@ -278,7 +278,7 @@ function BlocoEndereco() {
                         ref={field.ref}
                         aria-invalid={Boolean(errors.bairro)}
                         aria-describedby={errors.bairro ? "bairro-erro" : undefined}
-                        className="h-12! w-full rounded-xl bg-background px-3.5 text-base focus-visible:ring-ring"
+                        className="h-12! w-full rounded-xl bg-background px-3.5 text-base"
                       >
                         <SelectValue placeholder="Escolha o bairro">{field.value}</SelectValue>
                       </SelectTrigger>

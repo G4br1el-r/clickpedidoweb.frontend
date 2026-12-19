@@ -310,3 +310,87 @@ describe("PaginaPdv", () => {
     expect(await screen.findByRole("dialog", { name: /^Venda #\d+/ })).toBeInTheDocument()
   })
 })
+
+async function corteDoAcougue() {
+  useSegmentoAtual.setState({ segmento: "acougue", hidratado: true })
+  const api = servidorDo("acougue")
+  const corte = (await api.produtos.listar()).find(
+    (produto) =>
+      produto.unidade === "kg" &&
+      produto.disponivel &&
+      !produto.grupos.some((grupo) => grupo.ativo),
+  )
+  if (!corte) throw new Error("O açougue de demonstração precisa de um corte por quilo")
+  await api.produtos.salvar({ ...corte, preco: 49.9, precoBalcao: undefined })
+  return corte
+}
+
+describe("PaginaPdv no açougue", () => {
+  test("o corte por quilo abre a pesagem, o teclado monta o peso e a venda sai pelo peso", async () => {
+    const corte = await corteDoAcougue()
+    const usuario = await abrir()
+
+    await usuario.click(botao(corte.nome))
+    const janela = within(screen.getByRole("dialog", { name: `Pesar ${corte.nome}` }))
+    expect(janela.getByText("0,000 kg")).toBeInTheDocument()
+    expect(janela.getByRole("button", { name: "Incluir na venda" })).toBeDisabled()
+
+    for (const tecla of ["6", "0", "0"]) {
+      await usuario.click(janela.getByRole("button", { name: new RegExp(`^${tecla}$`) }))
+    }
+    expect(janela.getByText("0,600 kg")).toBeInTheDocument()
+    expect(janela.getByText("R$ 29,94")).toBeInTheDocument()
+    await usuario.click(janela.getByRole("button", { name: "Incluir na venda" }))
+
+    expect(caixa().getByText(/0,600 kg/)).toBeInTheDocument()
+    await usuario.click(caixa().getByRole("radio", { name: "Pix" }))
+    await usuario.click(caixa().getByRole("button", { name: /Finalizar venda/ }))
+    const ticket = await screen.findByRole("dialog", { name: /^Venda #\d+/ })
+    expect(ticket).toHaveTextContent("R$ 29,94")
+  })
+
+  test("os pesos prontos e o teclado do computador também montam o peso", async () => {
+    const corte = await corteDoAcougue()
+    const usuario = await abrir()
+
+    await usuario.click(botao(corte.nome))
+    const janela = within(screen.getByRole("dialog", { name: `Pesar ${corte.nome}` }))
+    await usuario.click(janela.getByRole("button", { name: "500 g" }))
+    expect(janela.getByText("0,500 kg")).toBeInTheDocument()
+
+    await usuario.keyboard("{Backspace}{Backspace}{Backspace}75")
+    expect(janela.getByText("0,075 kg")).toBeInTheDocument()
+  })
+})
+
+describe("PaginaPdv no açougue: corte com opções", () => {
+  test("o corte por quilo com opções pede as opções, depois o peso, e a venda fecha", async () => {
+    useSegmentoAtual.setState({ segmento: "acougue", hidratado: true })
+    const corte = (await servidorDo("acougue").produtos.listar()).find(
+      (produto) =>
+        produto.unidade === "kg" &&
+        produto.disponivel &&
+        produto.grupos.some((grupo) => grupo.ativo && grupo.minimo >= 1),
+    )
+    if (!corte) throw new Error("O açougue de demonstração precisa de um corte com opções")
+    const grupo = corte.grupos.find((item) => item.ativo && item.minimo >= 1)
+    const opcao = grupo?.itens.find((item) => item.ativo)
+    if (!grupo || !opcao) throw new Error("O grupo precisa de uma opção ativa")
+    const usuario = await abrir()
+
+    await usuario.click(botao(corte.nome))
+    const opcoes = within(screen.getByRole("dialog", { name: `Opções de ${corte.nome}` }))
+    await usuario.click(opcoes.getByLabelText(new RegExp(`^${escapar(opcao.nome)}`)))
+    await usuario.click(opcoes.getByRole("button", { name: /^Adicionar/ }))
+
+    const peso = within(await screen.findByRole("dialog", { name: `Pesar ${corte.nome}` }))
+    await usuario.click(peso.getByRole("button", { name: "1 kg" }))
+    await usuario.click(peso.getByRole("button", { name: "Incluir na venda" }))
+
+    expect(caixa().getByText(/1,000 kg/)).toBeInTheDocument()
+    expect(caixa().getByText(new RegExp(escapar(opcao.nome)))).toBeInTheDocument()
+    await usuario.click(caixa().getByRole("radio", { name: "Pix" }))
+    await usuario.click(caixa().getByRole("button", { name: /Finalizar venda/ }))
+    expect(await screen.findByRole("dialog", { name: /^Venda #\d+/ })).toBeInTheDocument()
+  })
+})

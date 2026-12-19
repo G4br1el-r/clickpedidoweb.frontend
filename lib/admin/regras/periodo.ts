@@ -1,6 +1,8 @@
 import {
   differenceInCalendarDays,
   format,
+  isBefore,
+  isSameDay,
   isValid,
   max,
   min,
@@ -95,4 +97,20 @@ export function rotuloDoPeriodo(periodo: Periodo & { atalho?: Atalho }): string 
   if (periodo.atalho) return ROTULO_POR_EXTENSO[periodo.atalho]
   const de = format(periodo.de, "dd/MM")
   return diasNoPeriodo(periodo) === 1 ? de : `${de} a ${format(periodo.ate, "dd/MM")}`
+}
+
+export function cliqueNoCalendario(inicio: Date | null, dia: Date): { inicio: Date } | Periodo {
+  if (!inicio) return { inicio: dia }
+  if (isSameDay(inicio, dia)) return { de: inicio, ate: inicio }
+  return isBefore(dia, inicio) ? { de: dia, ate: inicio } : { de: inicio, ate: dia }
+}
+
+const diaNaUrl = (data: Date) => format(data, "yyyy-MM-dd")
+
+export function parametrosDoPeriodo({ de, ate }: Periodo): string {
+  return `de=${diaNaUrl(de)}&ate=${diaNaUrl(ate)}`
+}
+
+export function chegaAteHoje({ ate }: Periodo, agora: Date): boolean {
+  return !isBefore(ate, startOfDay(agora))
 }

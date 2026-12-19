@@ -1,9 +1,21 @@
 import { arrayMove } from "@dnd-kit/sortable"
-import type { GrupoOpcao, ItemOpcao, Produto } from "../dados/tipos"
+import type { Categoria, GrupoOpcao, ItemOpcao, Produto } from "../dados/tipos"
+import type { CampoDeFiltro, VisaoDeFiltros } from "../filtros/estado"
 import { normalizar } from "./filtro-pedidos"
 
-export type Situacao = "todos" | "disponiveis" | "esgotados" | "ocultos" | "destaques" | "ofertas"
-export type FiltrosCardapio = { busca?: string; categoriaId?: string | null; situacao?: Situacao }
+export type SituacaoProduto =
+  | "disponiveis"
+  | "esgotados"
+  | "ocultos"
+  | "destaques"
+  | "ofertas"
+  | "sem-foto"
+  | "sem-descricao"
+export type FiltrosCardapio = {
+  busca?: string
+  categorias?: readonly string[]
+  situacoes?: readonly SituacaoProduto[]
+}
 export type GerarId = () => string
 
 const NOME_MAXIMO = 80
@@ -15,36 +27,95 @@ export function percentualOferta(produto: Produto): number | null {
   return Math.round((1 - produto.preco / produto.precoOriginal) * 100)
 }
 
-const NA_SITUACAO: Record<Situacao, (produto: Produto) => boolean> = {
-  todos: () => true,
+const NA_SITUACAO: Record<SituacaoProduto, (produto: Produto) => boolean> = {
   disponiveis: (produto) => produto.disponivel && produto.ativo,
   esgotados: (produto) => !produto.disponivel,
   ocultos: (produto) => !produto.ativo,
   destaques: (produto) => produto.destaque,
   ofertas: (produto) => percentualOferta(produto) !== null,
+  "sem-foto": (produto) => !produto.imagem,
+  "sem-descricao": (produto) => !produto.descricao.trim(),
 }
 
+const ROTULO_DA_SITUACAO: Record<SituacaoProduto, string> = {
+  disponiveis: "Disponíveis",
+  esgotados: "Esgotados",
+  ocultos: "Ocultos",
+  destaques: "Destaques",
+  ofertas: "Em oferta",
+  "sem-foto": "Sem foto",
+  "sem-descricao": "Sem descrição",
+}
+
+export const SITUACOES_DO_PRODUTO = Object.keys(NA_SITUACAO) as SituacaoProduto[]
+
 export function filtrarProdutos(
-  produtos: Produto[],
-  { busca = "", categoriaId, situacao = "todos" }: FiltrosCardapio,
+  produtos: readonly Produto[],
+  { busca = "", categorias, situacoes }: FiltrosCardapio,
 ) {
   const termo = normalizar(busca).trim()
   return produtos.filter(
     (produto) =>
-      (!categoriaId || produto.categoriaId === categoriaId) &&
-      NA_SITUACAO[situacao](produto) &&
+      (!categorias?.length || categorias.includes(produto.categoriaId)) &&
+      (!situacoes?.length || situacoes.some((situacao) => NA_SITUACAO[situacao](produto))) &&
       (!termo || normalizar(`${produto.nome} ${produto.descricao}`).includes(termo)),
   )
 }
 
-export function contarSituacoes(produtos: Produto[]): Record<Situacao, number> {
-  return Object.fromEntries(
-    Object.entries(NA_SITUACAO).map(([situacao, aceita]) => [
-      situacao,
-      produtos.filter(aceita).length,
-    ]),
-  ) as Record<Situacao, number>
+export function categoriasUnicas(categorias: readonly Categoria[]): Categoria[] {
+  const vistas = new Set<string>()
+  return categorias.filter((categoria) => {
+    if (vistas.has(categoria.id)) return false
+    vistas.add(categoria.id)
+    return true
+  })
 }
+
+export function camposDosFiltrosDoCardapio(
+  produtos: readonly Produto[],
+  categorias: readonly Categoria[],
+  filtros: FiltrosCardapio,
+): [CampoDeFiltro, CampoDeFiltro] {
+  const semSituacao = filtrarProdutos(produtos, { ...filtros, situacoes: undefined })
+  const semCategoria = filtrarProdutos(produtos, { ...filtros, categorias: undefined })
+  return [
+    {
+      id: "situacao",
+      titulo: "Situação",
+      opcoes: SITUACOES_DO_PRODUTO.map((situacao) => ({
+        valor: situacao,
+        rotulo: ROTULO_DA_SITUACAO[situacao],
+        quantidade: semSituacao.filter(NA_SITUACAO[situacao]).length,
+      })),
+    },
+    {
+      id: "categoria",
+      titulo: "Categoria",
+      opcoes: categoriasUnicas(categorias).map((categoria) => ({
+        valor: categoria.id,
+        rotulo: categoria.nome,
+        quantidade: semCategoria.filter((produto) => produto.categoriaId === categoria.id).length,
+      })),
+    },
+  ]
+}
+
+const VISOES_DE_SITUACAO: readonly SituacaoProduto[] = [
+  "esgotados",
+  "ocultos",
+  "ofertas",
+  "destaques",
+  "sem-foto",
+  "sem-descricao",
+]
+
+export const VISOES_PRONTAS_DO_CARDAPIO: readonly VisaoDeFiltros[] = VISOES_DE_SITUACAO.map(
+  (situacao) => ({
+    id: situacao,
+    nome: ROTULO_DA_SITUACAO[situacao],
+    valores: { situacao: [situacao] },
+  }),
+)
 
 /** Grupos de opções com ids novos: a cópia não divide nada com o original. */
 function copiarGrupos(grupos: GrupoOpcao[], gerarId: GerarId): GrupoOpcao[] {
@@ -154,4 +225,31 @@ export function opcaoDoProduto(produto: Produto, ordem: number, gerarId: GerarId
     ativo: produto.ativo && produto.disponivel,
     produtoId: produto.id,
   }
+}
+
+export const ORDENS_DO_CARDAPIO = [
+  "cardapio",
+  "nome",
+  "menor-preco",
+  "maior-preco",
+  "menor-margem",
+] as const
+
+export type OrdemDoCardapio = (typeof ORDENS_DO_CARDAPIO)[number]
+
+const margem = (produto: Produto) =>
+  produto.custo === undefined
+    ? Number.POSITIVE_INFINITY
+    : (produto.preco - produto.custo) / produto.preco
+
+const COMPARAR: Record<OrdemDoCardapio, (a: Produto, b: Produto) => number> = {
+  cardapio: (a, b) => a.ordem - b.ordem,
+  nome: (a, b) => a.nome.localeCompare(b.nome, "pt-BR", { sensitivity: "base" }),
+  "menor-preco": (a, b) => a.preco - b.preco,
+  "maior-preco": (a, b) => b.preco - a.preco,
+  "menor-margem": (a, b) => margem(a) - margem(b),
+}
+
+export function ordenarProdutos(produtos: readonly Produto[], ordem: OrdemDoCardapio): Produto[] {
+  return [...produtos].sort(COMPARAR[ordem])
 }

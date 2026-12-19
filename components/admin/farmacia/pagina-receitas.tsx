@@ -10,6 +10,7 @@ import {
   XIcon,
 } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useState } from "react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
@@ -29,14 +30,25 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useAgora } from "@/hooks/use-agora"
 import { useProdutos } from "@/lib/admin/dados/consultas-cardapio"
-import type { Produto, Receita } from "@/lib/admin/dados/tipos"
+import type { Produto, Receita, TipoReceita } from "@/lib/admin/dados/tipos"
 import { type DecisaoReceita, useFarmacia } from "@/lib/admin/farmacia-estado"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
 import {
   conferirReceita,
   INFO_RECEITA,
   saidasDaReceita,
   situacaoDaReceita,
 } from "@/lib/admin/regras/farmacia"
+import {
+  CANAIS_DA_RECEITA,
+  type CanalReceita,
+  camposDosFiltrosDeReceitas,
+  filtrarReceitas,
+  PENDENCIAS_DA_RECEITA,
+  type PendenciaReceita,
+  TIPOS_DE_RECEITA,
+  VISOES_PRONTAS_DE_RECEITAS,
+} from "@/lib/admin/regras/filtro-receitas"
 import {
   notaDasReceitas,
   planoDeAprovacao,
@@ -54,6 +66,9 @@ import { BarraEmLote } from "../estoque/barra-em-lote"
 import { FioDeAtualizacao } from "../estoque/fio-de-atualizacao"
 import { FaixaRolavel } from "../faixa-rolavel"
 import { FalhaAoCarregar } from "../falha-ao-carregar"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
 import { BlocoEntrando, ItemEntrando } from "../movimento/entrada-admin"
 import { Traco } from "../traco"
 import { SeloReceita, SeloTarja } from "./selos"
@@ -431,6 +446,14 @@ const ABAS: { id: Aba; rotulo: string }[] = [
 const RESUMO =
   "Confira cada receita antes de separar o pedido. Controlados e antibióticos só saem com a via retida."
 
+const PARAMETROS = {
+  aba: parseAsStringLiteral(ABAS.map((item) => item.id)).withDefault("aguardando"),
+  busca: parseAsString.withDefault(""),
+  tipo: parseAsArrayOf(parseAsStringLiteral(TIPOS_DE_RECEITA)).withDefault([]),
+  canal: parseAsArrayOf(parseAsStringLiteral(CANAIS_DA_RECEITA)).withDefault([]),
+  pendencia: parseAsArrayOf(parseAsStringLiteral(PENDENCIAS_DA_RECEITA)).withDefault([]),
+}
+
 /** Farmácia: o farmacêutico confere cada receita que chega antes de o pedido ser separado. */
 export function PaginaReceitas() {
   const agora = useAgora()
@@ -438,12 +461,34 @@ export function PaginaReceitas() {
   const decisoes = useFarmacia((estado) => estado.decisoes)
   const aprovar = useFarmacia((estado) => estado.aprovar)
   const desfazerDecisao = useFarmacia((estado) => estado.desfazer)
-  const [aba, setAba] = useState<Aba>("aguardando")
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
+  const aba = filtros.aba
   const [selecionadas, setSelecionadas] = useState<ReadonlySet<string>>(new Set())
   const [confirmouVia, setConfirmouVia] = useState(false)
   const [recusandoLote, setRecusandoLote] = useState(false)
 
-  const receitas = agora ? receitasDemo(agora) : []
+  const todas = agora ? receitasDemo(agora) : []
+  const temPendencia = (receita: Receita) =>
+    Boolean(agora && produtos && conferirReceita(receita, produtos, agora).length > 0)
+  const filtrosDaLista = {
+    busca: filtros.busca,
+    tipos: filtros.tipo,
+    canais: filtros.canal,
+    pendencia: filtros.pendencia,
+  }
+  const receitas = filtrarReceitas(todas, temPendencia, filtrosDaLista)
+  const campos = camposDosFiltrosDeReceitas(todas, temPendencia, filtrosDaLista)
+  const valores: ValoresDosFiltros = {
+    tipo: filtros.tipo,
+    canal: filtros.canal,
+    pendencia: filtros.pendencia,
+  }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      tipo: novos.tipo?.length ? (novos.tipo as TipoReceita[]) : null,
+      canal: novos.canal?.length ? (novos.canal as CanalReceita[]) : null,
+      pendencia: novos.pendencia?.length ? (novos.pendencia as PendenciaReceita[]) : null,
+    })
   const grupos: Record<Aba, Receita[]> = {
     aguardando: receitas.filter((receita) => !decisoes[receita.id]),
     aprovadas: receitas.filter((receita) => decisoes[receita.id]?.situacao === "aprovada"),
@@ -505,80 +550,109 @@ export function PaginaReceitas() {
       ) : !agora || !produtos ? (
         <EsqueletoReceitas />
       ) : (
-        <Tabs value={aba} onValueChange={(valor) => setAba(valor as Aba)} className="gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-            <FaixaRolavel className="-mx-4 max-w-[calc(100%+2rem)] px-4 md:mx-0 md:max-w-full md:px-0">
-              <TabsList className="max-md:h-11!">
-                {ABAS.map(({ id, rotulo }) => (
-                  // O cinza do shadcn não alcança 4,5:1 sobre o fundo das cores do segmento.
-                  <TabsTrigger
-                    key={id}
-                    value={id}
-                    className="px-2.5 text-muted-foreground! data-active:text-foreground!"
-                  >
-                    {rotulo}{" "}
-                    <span className="text-xs text-muted-foreground tabular-nums">
-                      {grupos[id].length}
-                    </span>
-                  </TabsTrigger>
-                ))}
-              </TabsList>
-            </FaixaRolavel>
-            {comPendencia > 0 && (
-              <p className="flex items-center gap-2 text-[13px] font-medium">
-                <Traco tom="cancelado" />
-                {comPendencia === 1
-                  ? "1 receita aguardando tem pendência."
-                  : `${comPendencia} receitas aguardando têm pendência.`}
-              </p>
-            )}
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <BuscaDaLista
+                rotulo="Buscar receita"
+                placeholder="Paciente, prescritor, telefone ou pedido"
+                valor={filtros.busca}
+                aoMudar={(busca) => setFiltros({ busca: busca || null })}
+                className="flex-1 max-sm:basis-full md:w-96 md:max-w-none md:flex-none"
+              />
+              <FiltrosDaLista
+                tela="receitas"
+                campos={campos}
+                valores={valores}
+                aoMudar={mudarFiltros}
+                resultados={receitas.length}
+                rotuloResultados={(quantos) => plural(quantos, "receita", "receitas")}
+                visoesProntas={VISOES_PRONTAS_DE_RECEITAS}
+              />
+            </div>
+            <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
           </div>
-
-          <FioDeAtualizacao ativo={isFetching} rotulo="Atualizando as receitas" />
-
-          {ABAS.map(({ id }) => (
-            <TabsContent key={id} value={id}>
-              {grupos[id].length === 0 ? (
-                <BlocoEntrando>
-                  <Empty className="rounded-2xl border border-dashed border-border">
-                    <EmptyHeader>
-                      <EmptyMedia variant="icon">
-                        <FileHeartIcon />
-                      </EmptyMedia>
-                      <EmptyTitle>Nenhuma receita aqui</EmptyTitle>
-                      <EmptyDescription>
-                        {id === "aguardando"
-                          ? "Tudo conferido. As novas receitas do site e do WhatsApp aparecem aqui."
-                          : "As receitas que você decidir aparecem aqui."}
-                      </EmptyDescription>
-                    </EmptyHeader>
-                  </Empty>
-                </BlocoEntrando>
-              ) : (
-                <div className="grid gap-3 xl:grid-cols-2">
-                  <AnimatePresence>
-                    {grupos[id].map((receita, indice) => (
-                      <CartaoReceita
-                        key={receita.id}
-                        indice={indice}
-                        receita={receita}
-                        produtos={produtos}
-                        agora={agora}
-                        decisao={decisoes[receita.id]}
-                        marcada={id === "aguardando" ? selecionadas.has(receita.id) : undefined}
-                        aoMarcar={
-                          id === "aguardando"
-                            ? () => setSelecionadas((atual) => alternarMarca(atual, receita.id))
-                            : undefined
-                        }
-                      />
-                    ))}
-                  </AnimatePresence>
-                </div>
+          <Tabs
+            value={aba}
+            onValueChange={(valor) =>
+              setFiltros({ aba: valor === "aguardando" ? null : (valor as Aba) })
+            }
+            className="gap-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+              <FaixaRolavel className="-mx-4 max-w-[calc(100%+2rem)] px-4 md:mx-0 md:max-w-full md:px-0">
+                <TabsList className="max-md:h-11!">
+                  {ABAS.map(({ id, rotulo }) => (
+                    // O cinza do shadcn não alcança 4,5:1 sobre o fundo das cores do segmento.
+                    <TabsTrigger
+                      key={id}
+                      value={id}
+                      className="px-2.5 text-muted-foreground! data-active:text-foreground!"
+                    >
+                      {rotulo}{" "}
+                      <span className="text-xs text-muted-foreground tabular-nums">
+                        {grupos[id].length}
+                      </span>
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+              </FaixaRolavel>
+              {comPendencia > 0 && (
+                <p className="flex items-center gap-2 text-[13px] font-medium">
+                  <Traco tom="cancelado" />
+                  {comPendencia === 1
+                    ? "1 receita aguardando tem pendência."
+                    : `${comPendencia} receitas aguardando têm pendência.`}
+                </p>
               )}
-            </TabsContent>
-          ))}
-        </Tabs>
+            </div>
+
+            <FioDeAtualizacao ativo={isFetching} rotulo="Atualizando as receitas" />
+
+            {ABAS.map(({ id }) => (
+              <TabsContent key={id} value={id}>
+                {grupos[id].length === 0 ? (
+                  <BlocoEntrando>
+                    <Empty className="rounded-2xl border border-dashed border-border">
+                      <EmptyHeader>
+                        <EmptyMedia variant="icon">
+                          <FileHeartIcon />
+                        </EmptyMedia>
+                        <EmptyTitle>Nenhuma receita aqui</EmptyTitle>
+                        <EmptyDescription>
+                          {id === "aguardando"
+                            ? "Tudo conferido. As novas receitas do site e do WhatsApp aparecem aqui."
+                            : "As receitas que você decidir aparecem aqui."}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                    </Empty>
+                  </BlocoEntrando>
+                ) : (
+                  <div className="grid gap-3 xl:grid-cols-2">
+                    <AnimatePresence>
+                      {grupos[id].map((receita, indice) => (
+                        <CartaoReceita
+                          key={receita.id}
+                          indice={indice}
+                          receita={receita}
+                          produtos={produtos}
+                          agora={agora}
+                          decisao={decisoes[receita.id]}
+                          marcada={id === "aguardando" ? selecionadas.has(receita.id) : undefined}
+                          aoMarcar={
+                            id === "aguardando"
+                              ? () => setSelecionadas((atual) => alternarMarca(atual, receita.id))
+                              : undefined
+                          }
+                        />
+                      ))}
+                    </AnimatePresence>
+                  </div>
+                )}
+              </TabsContent>
+            ))}
+          </Tabs>
+        </div>
       )}
 
       <BarraEmLote

@@ -21,13 +21,14 @@ import {
   MinusCircleIcon,
   MoreHorizontalIcon,
   PlusCircleIcon,
-  SearchIcon,
   SearchXIcon,
   Settings2Icon,
   SlidersHorizontalIcon,
 } from "lucide-react"
 import { AnimatePresence } from "motion/react"
+import { parseAsArrayOf, parseAsString, parseAsStringLiteral, useQueryStates } from "nuqs"
 import { useDeferredValue, useMemo, useState } from "react"
+import { Dica } from "@/components/dica"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -38,15 +39,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
-import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select"
 import {
   Table,
   TableBody,
@@ -55,16 +47,20 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { useCategorias, useProdutos } from "@/lib/admin/dados/consultas-cardapio"
 import { useEscopoDoAdmin } from "@/lib/admin/dados/escopo"
-import type { Produto } from "@/lib/admin/dados/tipos"
+import type { ValoresDosFiltros } from "@/lib/admin/filtros/estado"
+import { emQuantidade, resumoDoEstoque } from "@/lib/admin/regras/estoque"
 import {
-  emQuantidade,
-  resumoDoEstoque,
-  type SituacaoEstoque,
-  situacaoEstoque,
-} from "@/lib/admin/regras/estoque"
+  camposDosFiltrosDoEstoque,
+  filtrarEstoque,
+  type LinhaDoEstoque,
+  SITUACOES_DO_ESTOQUE,
+  type SituacaoDoProduto,
+  situacaoDoProduto,
+  VISOES_PRONTAS_DO_ESTOQUE,
+} from "@/lib/admin/regras/filtro-estoque"
+import { normalizar } from "@/lib/admin/regras/filtro-pedidos"
 import {
   filialDoLote,
   linhasParaSelecionarTodas,
@@ -81,8 +77,10 @@ import { cn } from "@/lib/utils"
 import { BotaoAcao, Cadeado, useBloqueio } from "../acao-protegida"
 import { CabecalhoPagina } from "../cabecalho-pagina"
 import { EsqueletoPagina } from "../esqueletos"
-import { FaixaRolavel } from "../faixa-rolavel"
 import { FalhaAoCarregar } from "../falha-ao-carregar"
+import { BuscaDaLista } from "../filtros/busca-da-lista"
+import { ChipsDosFiltros } from "../filtros/chips-dos-filtros"
+import { FiltrosDaLista } from "../filtros/filtros-da-lista"
 import { BlocoEntrando } from "../movimento/entrada-admin"
 import { Indicador, Regua } from "../regua"
 import { Traco } from "../traco"
@@ -100,19 +98,12 @@ import {
 import { LinhaAnimada } from "./linha-animada"
 import { MarcadorDaLinha } from "./marcador-de-linha"
 
-type Situacao = SituacaoEstoque | "sem-controle"
-type FiltroSituacao = "controlados" | Situacao
+type Situacao = SituacaoDoProduto
 
-const situacaoDe = (produto: Produto): Situacao =>
-  produto.estoque?.controlar ? situacaoEstoque(produto.estoque) : "sem-controle"
-
-/** Ordem da lista quando ninguém escolheu: o que pede atenção primeiro. */
-const URGENCIA: Record<Situacao, number> = {
-  negativo: 0,
-  zerado: 1,
-  baixo: 2,
-  ok: 3,
-  "sem-controle": 4,
+const PARAMETROS = {
+  busca: parseAsString.withDefault(""),
+  situacao: parseAsArrayOf(parseAsStringLiteral(SITUACOES_DO_ESTOQUE)).withDefault([]),
+  categoria: parseAsArrayOf(parseAsString).withDefault([]),
 }
 
 /**
@@ -127,23 +118,8 @@ const SELO: Record<Situacao, { rotulo: string; tom: TomStatus | null }> = {
   "sem-controle": { rotulo: "Sem controle", tom: null },
 }
 
-const FILTROS: { valor: FiltroSituacao; rotulo: string }[] = [
-  { valor: "controlados", rotulo: "Controlados" },
-  { valor: "ok", rotulo: "OK" },
-  { valor: "baixo", rotulo: "Baixo" },
-  { valor: "zerado", rotulo: "Zerado" },
-  { valor: "negativo", rotulo: "Negativo" },
-  { valor: "sem-controle", rotulo: "Sem controle" },
-]
-
-const normalizar = (texto: string) =>
-  texto
-    .normalize("NFD")
-    .replace(/\p{Diacritic}/gu, "")
-    .toLocaleLowerCase("pt-BR")
-
 /** Linha da tabela: o produto com a categoria e a situação já resolvidas. */
-type Linha = { produto: Produto; categoria: string; situacao: Situacao }
+type Linha = LinhaDoEstoque
 
 const recursos = tableFeatures({
   rowSortingFeature,
@@ -200,17 +176,19 @@ function Acoes({ linha, aoEscolher }: { linha: Linha; aoEscolher: (acao: AcaoEst
   return (
     // Sem modal: a janela que abre em seguida recebe o foco e os cliques.
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={`Ações de ${linha.produto.nome}`}
-          className="max-md:size-11"
-        >
-          <MoreHorizontalIcon />
-        </Button>
-      </DropdownMenuTrigger>
+      <Dica texto={`Ações de ${linha.produto.nome}`}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Ações de ${linha.produto.nome}`}
+            className="max-md:size-11"
+          >
+            <MoreHorizontalIcon />
+          </Button>
+        </DropdownMenuTrigger>
+      </Dica>
       <DropdownMenuContent align="end">
         {controlado && (
           <>
@@ -247,56 +225,31 @@ export function PaginaEstoque() {
   const { escopo } = useEscopoDoAdmin()
   const { data: produtos, isFetching, isError: produtosFalhou, refetch: recarregar } = useProdutos()
   const { data: categorias = [] } = useCategorias()
-  const [busca, setBusca] = useState("")
-  const buscaAdiada = useDeferredValue(busca)
-  const [filtro, setFiltro] = useState<FiltroSituacao>("controlados")
-  const [categoria, setCategoria] = useState("todas")
+  const [filtros, setFiltros] = useQueryStates(PARAMETROS)
+  const buscaAdiada = useDeferredValue(filtros.busca)
   const [ordenacao, setOrdenacao] = useState<SortingState>([])
   const [aberto, setAberto] = useState<{ acao: AcaoEstoque; chave: string } | null>(null)
   const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(new Set())
   const [definindoMinimo, setDefinindoMinimo] = useState(false)
 
-  /** Quantos produtos há em cada situação: a contagem que aparece no filtro. */
-  const contagem = useMemo(() => {
-    const total: Record<FiltroSituacao, number> = {
-      controlados: 0,
-      ok: 0,
-      baixo: 0,
-      zerado: 0,
-      negativo: 0,
-      "sem-controle": 0,
-    }
-    for (const produto of produtos ?? []) {
-      const situacao = situacaoDe(produto)
-      total[situacao] += 1
-      if (situacao !== "sem-controle") total.controlados += 1
-    }
-    return total
-  }, [produtos])
-
-  const linhas = useMemo(() => {
-    const nomes = new Map(categorias.map((item) => [item.id, item.nome]))
-    const termo = normalizar(buscaAdiada.trim())
-    return (produtos ?? [])
-      .map((produto) => ({
-        produto,
-        categoria: nomes.get(produto.categoriaId) ?? "",
-        situacao: situacaoDe(produto),
-      }))
-      .filter(
-        (linha) =>
-          (filtro === "controlados"
-            ? linha.situacao !== "sem-controle"
-            : linha.situacao === filtro) &&
-          (categoria === "todas" || linha.produto.categoriaId === categoria) &&
-          (termo === "" || normalizar(linha.produto.nome).includes(termo)),
-      )
-      .toSorted(
-        (a, b) =>
-          URGENCIA[a.situacao] - URGENCIA[b.situacao] ||
-          a.produto.nome.localeCompare(b.produto.nome, "pt-BR"),
-      )
-  }, [produtos, categorias, buscaAdiada, filtro, categoria])
+  const filtrosDaLista = useMemo(
+    () => ({ busca: buscaAdiada, situacoes: filtros.situacao, categorias: filtros.categoria }),
+    [buscaAdiada, filtros.situacao, filtros.categoria],
+  )
+  const linhas = useMemo(
+    () => filtrarEstoque(produtos ?? [], categorias, filtrosDaLista),
+    [produtos, categorias, filtrosDaLista],
+  )
+  const campos = useMemo(
+    () => camposDosFiltrosDoEstoque(produtos ?? [], categorias, filtrosDaLista),
+    [produtos, categorias, filtrosDaLista],
+  )
+  const valores: ValoresDosFiltros = { situacao: filtros.situacao, categoria: filtros.categoria }
+  const mudarFiltros = (novos: ValoresDosFiltros) =>
+    setFiltros({
+      situacao: novos.situacao?.length ? (novos.situacao as SituacaoDoProduto[]) : null,
+      categoria: novos.categoria?.length ? [...novos.categoria] : null,
+    })
 
   const colunas = useMemo<ColumnDef<typeof recursos, Linha>[]>(
     () => [
@@ -446,7 +399,7 @@ export function PaginaEstoque() {
     : "Selecionar todos os produtos da lista"
 
   const resumo = resumoDoEstoque(produtos)
-  const negativos = produtos.filter((produto) => situacaoDe(produto) === "negativo")
+  const negativos = produtos.filter((produto) => situacaoDoProduto(produto) === "negativo")
   // O produto aberto vem da lista mais nova: o saldo da janela acompanha o servidor.
   const produtoAberto = aberto && produtos.find((produto) => chaveDaLinha(produto) === aberto.chave)
   const fechar = () => setAberto(null)
@@ -505,59 +458,25 @@ export function PaginaEstoque() {
       </BlocoEntrando>
 
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-2 md:flex-row md:items-center">
-          <InputGroup className="md:max-w-xs">
-            <InputGroupAddon>
-              <SearchIcon />
-            </InputGroupAddon>
-            <InputGroupInput
-              type="search"
-              aria-label="Buscar produto"
-              placeholder="Buscar produto"
-              value={busca}
-              onChange={(evento) => setBusca(evento.target.value)}
-            />
-          </InputGroup>
-          <Select value={categoria} onValueChange={setCategoria}>
-            <SelectTrigger aria-label="Categoria" className="md:w-52">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectGroup>
-                <SelectItem value="todas">Todas as categorias</SelectItem>
-                {categorias.map((item) => (
-                  <SelectItem key={item.id} value={item.id}>
-                    {item.nome}
-                  </SelectItem>
-                ))}
-              </SelectGroup>
-            </SelectContent>
-          </Select>
+        <div className="flex items-center gap-2">
+          <BuscaDaLista
+            rotulo="Buscar produto"
+            placeholder="Buscar produto"
+            valor={filtros.busca}
+            aoMudar={(busca) => setFiltros({ busca: busca || null })}
+            className="flex-1 md:w-80 md:flex-none"
+          />
+          <FiltrosDaLista
+            tela="estoque"
+            campos={campos}
+            valores={valores}
+            aoMudar={mudarFiltros}
+            resultados={linhas.length}
+            rotuloResultados={(quantos) => plural(quantos, "produto", "produtos")}
+            visoesProntas={VISOES_PRONTAS_DO_ESTOQUE}
+          />
         </div>
-        {/* No celular o controle rola de lado dentro da própria faixa; a página não. */}
-        <FaixaRolavel className="-mx-4 px-4 md:mx-0 md:px-0">
-          <ToggleGroup
-            type="single"
-            variant="segmento"
-            size="sm"
-            aria-label="Situação"
-            value={filtro}
-            onValueChange={(valor) => valor && setFiltro(valor as FiltroSituacao)}
-          >
-            {FILTROS.map(({ valor, rotulo }) => (
-              <ToggleGroupItem
-                key={valor}
-                value={valor}
-                className="cursor-pointer gap-1.5 px-2.5 max-md:h-11"
-              >
-                {rotulo}{" "}
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {contagem[valor]}
-                </span>
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        </FaixaRolavel>
+        <ChipsDosFiltros campos={campos} valores={valores} aoMudar={mudarFiltros} />
       </div>
 
       <FioDeAtualizacao ativo={isFetching} rotulo="Atualizando o estoque" />
@@ -570,7 +489,7 @@ export function PaginaEstoque() {
             </EmptyMedia>
             <EmptyTitle>Nenhum produto aqui</EmptyTitle>
             <EmptyDescription>
-              {filtro === "controlados" && resumo.controlados === 0
+              {filtros.situacao.length === 0 && resumo.controlados === 0
                 ? "Nenhum produto tem o estoque controlado. Escolha “Sem controle” e configure um."
                 : "Mude a busca, a categoria ou a situação."}
             </EmptyDescription>

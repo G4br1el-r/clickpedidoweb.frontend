@@ -66,6 +66,22 @@ afterEach(() => {
 })
 
 describe("DetalhesPedido", () => {
+  test("o histórico mostra quando cada etapa aconteceu e ganha a etapa nova ao avançar", async () => {
+    const usuario = userEvent.setup()
+    const pedido = await umPedido((p) => p.tipo === "entrega" && p.status === "em-preparo")
+    renderizar(pedido.id)
+    const detalhes = await painel(pedido)
+
+    const historico = () =>
+      within(detalhes.getByRole("list", { name: "Histórico do pedido" })).getAllByRole("listitem")
+    expect(historico()[0]).toHaveTextContent(/^(Novo|Aguardando pagamento)\d{2}:\d{2}$/)
+    expect(historico().at(-1)).toHaveTextContent(/^Em preparo\d{2}:\d{2}\d+ min depois$/)
+
+    await usuario.click(detalhes.getByRole("button", { name: "Marcar como pronto" }))
+
+    await vi.waitFor(() => expect(historico().at(-1)).toHaveTextContent(/^Pronto20:30/))
+  })
+
   test("mostra o caminho do pedido: o que já passou, a etapa atual e o que falta", async () => {
     const pedido = await umPedido((p) => p.tipo === "entrega" && p.status === "em-preparo")
     renderizar(pedido.id)
@@ -83,6 +99,15 @@ describe("DetalhesPedido", () => {
     expect(etapas[1]).toHaveAttribute("aria-current", "step")
     expect(etapas[0]).toHaveAttribute("data-feita")
     expect(etapas[2]).not.toHaveAttribute("data-feita")
+  })
+
+  test("o fundo atrás da janela lateral fica desfocado", async () => {
+    const pedido = await umPedido((p) => p.status === "em-preparo")
+    renderizar(pedido.id)
+    await painel(pedido)
+
+    const fundo = document.querySelector("[data-slot=sheet-overlay]")
+    expect(fundo?.className).toContain("backdrop-blur")
   })
 
   test("entrega: itens, endereço com mapa e WhatsApp do cliente", async () => {

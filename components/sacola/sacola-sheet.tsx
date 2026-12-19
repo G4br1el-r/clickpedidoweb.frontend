@@ -1,25 +1,16 @@
 "use client"
 
 import NumberFlow from "@number-flow/react"
-import {
-  ArrowRightIcon,
-  CheckIcon,
-  MessageSquarePlusIcon,
-  PlusIcon,
-  ShoppingBagIcon,
-  Trash2Icon,
-} from "lucide-react"
+import { ArrowRightIcon, CheckIcon, PlusIcon, ShoppingBagIcon, Trash2Icon } from "lucide-react"
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from "motion/react"
 import { useEffect, useId, useRef, useState } from "react"
 import { toast } from "sonner"
+import { Dica } from "@/components/dica"
 import { Foto } from "@/components/foto"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty"
 import { Progress } from "@/components/ui/progress"
-import { Textarea } from "@/components/ui/textarea"
 import { ID_AVISO_DESFAZER } from "@/lib/aviso-adicao"
-import { gravarObservacaoNoRascunho, LIMITE_OBSERVACAO_PEDIDO, lerRascunho } from "@/lib/checkout"
-import { faixaDaEntrega } from "@/lib/entrega"
 import { emReais, formatoMoeda } from "@/lib/formato"
 import { vibrar } from "@/lib/haptico"
 import { useLoja } from "@/lib/loja-atual"
@@ -147,17 +138,19 @@ function AvisoDesfazer({
         {nome && <span className="font-medium text-foreground wrap-anywhere">{nome} </span>}
         {texto}
       </p>
-      <Button
-        ref={botao}
-        type="button"
-        variant="secondary"
-        size="toque"
-        className="h-11 w-auto shrink-0 rounded-full px-4"
-        aria-label={`Desfazer: ${nome ? `${nome} ` : ""}${texto}`}
-        onClick={aoDesfazer}
-      >
-        Desfazer
-      </Button>
+      <Dica texto={`Desfazer: ${nome ? `${nome} ` : ""}${texto}`}>
+        <Button
+          ref={botao}
+          type="button"
+          variant="secondary"
+          size="toque"
+          className="h-11 w-auto shrink-0 rounded-full px-4"
+          aria-label={`Desfazer: ${nome ? `${nome} ` : ""}${texto}`}
+          onClick={aoDesfazer}
+        >
+          Desfazer
+        </Button>
+      </Dica>
     </div>
   )
 }
@@ -244,11 +237,11 @@ function AdicionarMais({ produtos, falta }: { produtos: Produto[]; falta: number
     )
   }
 
-  if (produtos.length === 0) return null
+  if (produtos.length === 0 || falta <= 0) return null
   return (
     <section className="border-t border-border/70 px-5 py-3">
       <h3 id={idTitulo} className="text-sm font-medium">
-        {falta > 0 ? "Adicionar mais" : "Combina com seu pedido"}
+        Adicionar mais
       </h3>
       <span role="status" className="sr-only">
         {anuncio}
@@ -276,66 +269,36 @@ function AdicionarMais({ produtos, falta }: { produtos: Produto[]; falta: number
                   )}
                 </span>
               </p>
-              <Button
-                type="button"
-                variant="secondary"
-                size="toque"
-                className="rounded-full"
-                aria-label={confirmado ? `${produto.nome} adicionada` : `Adicionar ${produto.nome}`}
-                onClick={() => adicionarSugestao(produto)}
-              >
-                <motion.span
-                  key={confirmado ? "check" : "mais"}
-                  aria-hidden="true"
-                  className="flex"
-                  initial={reduzido ? { opacity: 0 } : { opacity: 0, scale: ICONE_ESCALA_INICIAL }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  transition={{ duration: ICONE_ENTRADA_S, ease: EASE_ENTRADA }}
+              <Dica texto={confirmado ? `${produto.nome} adicionada` : `Adicionar ${produto.nome}`}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="toque"
+                  className="rounded-full"
+                  aria-label={
+                    confirmado ? `${produto.nome} adicionada` : `Adicionar ${produto.nome}`
+                  }
+                  onClick={() => adicionarSugestao(produto)}
                 >
-                  {confirmado ? <CheckIcon /> : <PlusIcon />}
-                </motion.span>
-              </Button>
+                  <motion.span
+                    key={confirmado ? "check" : "mais"}
+                    aria-hidden="true"
+                    className="flex"
+                    initial={
+                      reduzido ? { opacity: 0 } : { opacity: 0, scale: ICONE_ESCALA_INICIAL }
+                    }
+                    animate={{ opacity: 1, scale: 1 }}
+                    transition={{ duration: ICONE_ENTRADA_S, ease: EASE_ENTRADA }}
+                  >
+                    {confirmado ? <CheckIcon /> : <PlusIcon />}
+                  </motion.span>
+                </Button>
+              </Dica>
             </li>
           )
         })}
       </ul>
     </section>
-  )
-}
-
-function ObservacaoDoPedido() {
-  const { id: lojaId } = useLoja()
-  const [texto, setTexto] = useState(() => lerRascunho(lojaId)?.observacao ?? "")
-  const [aberta, setAberta] = useState(texto.length > 0)
-
-  function mudar(valor: string) {
-    setTexto(valor)
-    gravarObservacaoNoRascunho(lojaId, valor)
-  }
-
-  if (!aberta) {
-    return (
-      <Button
-        type="button"
-        variant="ghost"
-        className="-ml-2.5 h-11 w-fit gap-2 px-2.5 text-sm text-muted-foreground"
-        onClick={() => setAberta(true)}
-      >
-        <MessageSquarePlusIcon data-icon="inline-start" />
-        Adicionar observação ao pedido
-      </Button>
-    )
-  }
-  return (
-    <Textarea
-      autoFocus={texto.length === 0}
-      aria-label="Observação do pedido"
-      value={texto}
-      maxLength={LIMITE_OBSERVACAO_PEDIDO}
-      onChange={(evento) => mudar(evento.target.value)}
-      placeholder="Ex.: tocar a campainha duas vezes"
-      className="min-h-16 resize-none rounded-xl text-base"
-    />
   )
 }
 
@@ -583,14 +546,7 @@ export function ConteudoSacola({
             <AdicionarMais produtos={sugestoes} falta={falta} />
 
             <div className="flex flex-col gap-3.5 border-t border-border/70 px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
-              <ObservacaoDoPedido />
               <dl className="flex flex-col gap-1 text-sm tabular-nums">
-                <div className="flex justify-between">
-                  <dt className="text-muted-foreground">Entrega</dt>
-                  <dd className="text-right text-muted-foreground">
-                    {faixaDaEntrega(lojaEscolhida.entrega.bairros) ?? "No próximo passo"}
-                  </dd>
-                </div>
                 <div className="mt-1.5 flex items-baseline justify-between">
                   <dt className="text-base font-semibold tracking-[-0.01em]">Total sem entrega</dt>
                   <dd className="text-lg font-semibold tracking-[-0.015em]">

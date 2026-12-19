@@ -1,6 +1,7 @@
 import { addDays, endOfDay, isSameDay, startOfDay, subDays } from "date-fns"
 import { del, get, set } from "idb-keyval"
 import { VARIACAO_PADRAO, type VariacaoDaFilial } from "@/lib/filiais/variacao"
+import { precoDoPeso } from "../../acougue"
 import { expediente, horariosLivres, INTERVALO_MIN } from "../regras/agenda"
 import {
   copiarProduto,
@@ -9,6 +10,14 @@ import {
   sincronizarOpcoes,
   soltarOpcoesDe,
 } from "../regras/cardapio"
+import {
+  type ItemEscolhido,
+  juntarItens,
+  proximoNomeDeComanda,
+  rotuloDoGrupo,
+  separarItens,
+  statusDaJuncao,
+} from "../regras/comandas"
 import { esquemaLoja } from "../regras/esquema-loja"
 import { esquemaProduto } from "../regras/esquema-produto"
 import { consumoDoPedido, errosDoMovimento, saldoDepois } from "../regras/estoque"
@@ -20,6 +29,7 @@ import {
   descontoPassaDoSubtotal,
   type Escolhas,
   errosDasEscolhas,
+  PESO_MAXIMO_NA_BALANCA_GRAMAS,
   precoComOpcoes,
   precoDeBalcao,
   resumoDasOpcoes,
@@ -81,7 +91,7 @@ export type FiltroPedidos = {
  * calculado aqui. O avulso é a exceção declarada, com nome e preço digitados.
  */
 export type ItemLancado = { quantidade: number; observacao?: string } & (
-  | { produtoId: string; escolhas: Escolhas }
+  | { produtoId: string; escolhas: Escolhas; pesoGramas?: number }
   | { avulso: { nome: string; preco: number } }
 )
 
@@ -116,6 +126,11 @@ export type LancamentoMesa = {
   enviarParaCozinha: boolean
   garcom?: string
   clienteNome?: string
+  /** Com mais de uma comanda aberta na mesa (ou no grupo), diz em qual somar. */
+  comandaId?: number
+  /** Abre uma comanda nova na mesa, mesmo com outra aberta. */
+  novaComanda?: boolean
+  nomeComanda?: string
 }
 
 export type OpcoesServidor = {
@@ -136,40 +151,93 @@ const EM_ANDAMENTO: StatusPedido[] = ["recebido", "em-preparo", "pronto", "saiu-
 const marcarEmAndamento = (pedido: Pedido): Pedido =>
   EM_ANDAMENTO.includes(pedido.status) ? { ...pedido, estoqueBaixado: true } : pedido
 
-/** Ocupa as mesas que têm comanda aberta e libera as outras. */
+const comandaAberta = (pedido: Pedido) =>
+  pedido.tipo === "mesa" && Boolean(pedido.mesa) && EM_ANDAMENTO.includes(pedido.status)
+
+/** As mesas do grupo da mesa (ou só ela, se estiver solta). */
+const mesasDoGrupo = (base: BaseLoja, mesa: Mesa): Mesa[] =>
+  mesa.grupoId ? base.mesas.filter((item) => item.grupoId === mesa.grupoId) : [mesa]
+
+/** Comandas abertas da mesa ou do grupo dela, da mais antiga à mais nova. */
+function comandasAbertasDe(base: BaseLoja, mesa: Mesa): Pedido[] {
+  const ids = new Set(mesasDoGrupo(base, mesa).map((item) => item.id))
+  return base.pedidos
+    .filter((pedido) => comandaAberta(pedido) && ids.has(pedido.mesa?.id ?? ""))
+    .toSorted((a, b) => a.id - b.id)
+}
+
+/** Ocupa as mesas que têm comanda aberta (a delas ou a do grupo) e libera as outras. */
 function abrirMesas(base: BaseLoja): BaseLoja {
-  const abertas = new Map(
-    base.pedidos
-      .filter(
-        (pedido) => pedido.tipo === "mesa" && pedido.mesa && EM_ANDAMENTO.includes(pedido.status),
-      )
-      .map((pedido) => [pedido.mesa?.id, pedido]),
-  )
   return {
     ...base,
-    mesas: base.mesas.map(({ pedidoAtivoId, clienteNome, ocupadaEm, ...mesa }) => {
-      const comanda = abertas.get(mesa.id)
-      return comanda
-        ? {
-            ...mesa,
-            status: "ocupada",
-            pedidoAtivoId: comanda.id,
-            clienteNome: comanda.cliente.nome,
-            ocupadaEm: comanda.criadoEm,
-          }
-        : { ...mesa, status: "livre" }
+    mesas: base.mesas.map(
+      ({ pedidoAtivoId, pedidosAtivosIds, clienteNome, ocupadaEm, ...mesa }) => {
+        const [primeira, ...demais] = comandasAbertasDe(base, mesa as Mesa)
+        if (!primeira) return { ...mesa, status: "livre" }
+        const abertas = [primeira, ...demais]
+        return {
+          ...mesa,
+          status: "ocupada",
+          pedidoAtivoId: primeira.id,
+          pedidosAtivosIds: abertas.map((comanda) => comanda.id),
+          clienteNome: primeira.cliente.nome,
+          ocupadaEm: abertas.map((comanda) => comanda.criadoEm).toSorted()[0],
+        }
+      },
+    ),
+  }
+}
+
+/** O grupo da mesa, se ficou sem comanda aberta, se desfaz: as mesas voltam a ser soltas. */
+function desfazerGrupoVazio(base: BaseLoja, mesaId: string | undefined): BaseLoja {
+  const mesa = base.mesas.find((item) => item.id === mesaId)
+  if (!mesa?.grupoId || comandasAbertasDe(base, mesa).length > 0) return base
+  return {
+    ...base,
+    mesas: base.mesas.map(({ grupoId, ...resto }) =>
+      grupoId === mesa.grupoId ? resto : { ...resto, ...(grupoId ? { grupoId } : {}) },
+    ),
+  }
+}
+
+/** Reescreve nas comandas abertas o rótulo do grupo (ou tira, se a mesa ficou solta). */
+function rotularComandas(base: BaseLoja): BaseLoja {
+  return {
+    ...base,
+    pedidos: base.pedidos.map((pedido) => {
+      if (!comandaAberta(pedido) || !pedido.mesa) return pedido
+      const mesa = base.mesas.find((item) => item.id === pedido.mesa?.id)
+      const membros = mesa ? mesasDoGrupo(base, mesa) : []
+      const { grupo, ...resto } = pedido.mesa
+      return {
+        ...pedido,
+        mesa: mesa?.grupoId
+          ? { ...resto, grupo: rotuloDoGrupo(membros.map((item) => item.numero)) }
+          : resto,
+      }
     }),
   }
 }
 
+/** Em qual comanda o lançamento entra: a pedida, a única aberta, ou nenhuma (abre outra). */
+function escolherComanda(abertas: Pedido[], lancamento: LancamentoMesa): Pedido | undefined {
+  if (lancamento.comandaId !== undefined) {
+    const escolhida = abertas.find((comanda) => comanda.id === lancamento.comandaId)
+    if (!escolhida) throw new Error("Essa comanda não é desta mesa.")
+    return escolhida
+  }
+  if (lancamento.novaComanda || abertas.length === 0) return undefined
+  if (abertas.length > 1) throw new Error("Escolha a comanda ou abra uma nova.")
+  return abertas[0]
+}
+
 const reais = (valor: number) => Math.round(valor * 100) / 100
 
-/** Comanda aberta da mesa, se houver. */
-const comandaDa = (base: BaseLoja, mesaId: string) =>
-  base.pedidos.find(
-    (pedido) =>
-      pedido.tipo === "mesa" && pedido.mesa?.id === mesaId && EM_ANDAMENTO.includes(pedido.status),
-  )
+/** Primeira comanda aberta da mesa (ou do grupo dela), se houver. */
+const comandaDa = (base: BaseLoja, mesaId: string) => {
+  const mesa = base.mesas.find((item) => item.id === mesaId)
+  return mesa ? comandasAbertasDe(base, mesa)[0] : undefined
+}
 
 /** Subtotal e total da comanda refeitos a partir dos itens. */
 function recalcular(pedido: Pedido): Pedido {
@@ -410,8 +478,11 @@ export function criarServidor({
     // O estoque acompanha o que o pedido passou a consumir (ou a devolver).
     const comEstoque = aplicarEstoque(base, antes, novo, estoque)
     const pedidos = comEstoque.pedidos.with(indice, novo)
-    const atualizada = abrirMesas({ ...comEstoque, pedidos })
-    await substituir(atualizada)
+    const fechou = comandaAberta(antes) && !comandaAberta(novo)
+    const semGrupoVazio = fechou
+      ? desfazerGrupoVazio({ ...comEstoque, pedidos }, antes.mesa?.id)
+      : { ...comEstoque, pedidos }
+    await substituir(rotularComandas(abrirMesas(semGrupoVazio)))
     return responder(novo)
   }
 
@@ -507,6 +578,64 @@ export function criarServidor({
       agora: new Date(),
     })
 
+  /** Comanda nova de uma mesa (ou do grupo dela), no nome da mesa de menor número. */
+  function comandaNova(
+    base: BaseLoja,
+    mesa: Mesa,
+    abertas: Pedido[],
+    dados: {
+      id: number
+      agora: string
+      itens: ItemPedido[]
+      vaiParaCozinha: boolean
+      garcom?: string
+      cliente?: string
+      nome?: string
+    },
+  ): Pedido {
+    const membros = mesasDoGrupo(base, mesa)
+    const principal = membros.toSorted((a, b) => a.numero - b.numero)[0]
+    const nome =
+      dados.nome ||
+      (abertas.length > 0
+        ? proximoNomeDeComanda(
+            abertas.map((comanda, posicao) => ({
+              nome: comanda.mesa?.nomeComanda ?? `Comanda ${posicao + 1}`,
+            })),
+          )
+        : undefined)
+    const grupo = mesa.grupoId ? rotuloDoGrupo(membros.map((item) => item.numero)) : undefined
+    return {
+      id: dados.id,
+      numero: numeroNovo(base, dados.id),
+      token: crypto.randomUUID(),
+      origem: "garcom",
+      tipo: "mesa",
+      status: dados.vaiParaCozinha ? "recebido" : "pronto",
+      cliente: { nome: dados.cliente || mesa.nome, telefone: base.loja.telefone },
+      mesa: {
+        id: principal.id,
+        numero: principal.numero,
+        ...(dados.garcom ? { garcom: dados.garcom } : {}),
+        ...(grupo ? { grupo } : {}),
+        ...(nome ? { nomeComanda: nome } : {}),
+      },
+      itens: dados.itens,
+      subtotal: 0,
+      desconto: 0,
+      taxaEntrega: 0,
+      total: 0,
+      pagamento: "dinheiro",
+      situacaoPagamento: "na-entrega",
+      criadoEm: dados.agora,
+      atualizadoEm: dados.agora,
+      historico: [],
+      enviarParaCozinha: dados.vaiParaCozinha,
+      // Cada lançamento do garçom tira do estoque.
+      estoqueBaixado: true,
+    }
+  }
+
   /** Troca a base inteira (já carregada) e guarda. */
   async function substituir(nova: BaseLoja) {
     carregando = Promise.resolve(nova)
@@ -577,6 +706,17 @@ export function criarServidor({
       opcoes: resumoDasOpcoes(grupos, lancado.escolhas),
       produtosDasOpcoes,
     }
+  }
+
+  function pesoDaVenda(base: BaseLoja, lancado: ItemLancado, nome: string) {
+    if (!("produtoId" in lancado)) return undefined
+    const produto = base.produtos.find((item) => item.id === lancado.produtoId)
+    if (produto?.unidade !== "kg") return undefined
+    const gramas = Math.round(lancado.pesoGramas ?? 0)
+    if (!(gramas > 0 && gramas <= PESO_MAXIMO_NA_BALANCA_GRAMAS)) {
+      throw new Error(`${nome}: informe o peso.`)
+    }
+    return gramas
   }
 
   /** Serviços do agendamento: existem e estão disponíveis. */
@@ -958,12 +1098,14 @@ export function criarServidor({
           const { produtoId, nome, precoUnitario, custoUnitario, opcoes, produtosDasOpcoes } =
             precificar(base, lancado)
           const observacao = lancado.observacao?.trim().slice(0, 140)
+          const peso = pesoDaVenda(base, lancado, nome)
           return {
             chave: "",
             produtoId,
             nome,
             quantidade: Math.min(lancado.quantidade, 999),
-            precoUnitario,
+            precoUnitario: peso ? precoDoPeso(precoUnitario, peso) : precoUnitario,
+            ...(peso ? { pesoGramas: peso, precoKg: precoUnitario } : {}),
             ...(custoUnitario !== undefined ? { custoUnitario } : {}),
             opcoes,
             produtosDasOpcoes,
@@ -1007,6 +1149,13 @@ export function criarServidor({
                 ? { produtosDasOpcoes: item.produtosDasOpcoes }
                 : {}),
               ...(item.observacao ? { observacao: item.observacao } : {}),
+              ...(item.pesoGramas
+                ? {
+                    pesoGramas: item.pesoGramas,
+                    precoKg: item.precoKg,
+                    pesoReal: item.pesoGramas * item.quantidade,
+                  }
+                : {}),
               total: reais(item.precoUnitario * item.quantidade),
             })),
             subtotal: totais.subtotal,
@@ -1168,6 +1317,9 @@ export function criarServidor({
 
       async excluir(id: string): Promise<void> {
         const base = await carregar()
+        if (base.mesas.find((mesa) => mesa.id === id)?.grupoId) {
+          throw new Error("Separe as mesas antes de excluir.")
+        }
         if (comandaDa(base, id)) throw new Error("Feche a conta antes de excluir a mesa.")
         await substituir({ ...base, mesas: base.mesas.filter((mesa) => mesa.id !== id) })
       },
@@ -1183,7 +1335,8 @@ export function criarServidor({
         if (lancamento.itens.length === 0) throw new Error("Inclua pelo menos um item.")
 
         const agora = new Date().toISOString()
-        const aberta = comandaDa(base, mesa.id)
+        const abertas = comandasAbertasDe(base, mesa)
+        const aberta = escolherComanda(abertas, lancamento)
         const rodada = Math.max(0, ...(aberta?.itens.map((item) => item.rodada ?? 1) ?? [])) + 1
         const id = aberta?.id ?? (base.pedidos.at(-1)?.id ?? 0) + 1
         const vaiParaCozinha = lancamento.enviarParaCozinha
@@ -1225,29 +1378,15 @@ export function criarServidor({
                   atualizadoEm: agora,
                   estoqueBaixado: true,
                 }
-              : {
+              : comandaNova(base, mesa, abertas, {
                   id,
-                  numero: numeroNovo(base, id),
-                  token: crypto.randomUUID(),
-                  origem: "garcom",
-                  tipo: "mesa",
-                  status: vaiParaCozinha ? "recebido" : "pronto",
-                  cliente: { nome: cliente || mesa.nome, telefone: base.loja.telefone },
-                  mesa: { id: mesa.id, numero: mesa.numero, ...(garcom ? { garcom } : {}) },
+                  agora,
                   itens: novos,
-                  subtotal: 0,
-                  desconto: 0,
-                  taxaEntrega: 0,
-                  total: 0,
-                  pagamento: "dinheiro",
-                  situacaoPagamento: "na-entrega",
-                  criadoEm: agora,
-                  atualizadoEm: agora,
-                  historico: [],
-                  enviarParaCozinha: vaiParaCozinha,
-                  // Cada lançamento do garçom tira do estoque.
-                  estoqueBaixado: true,
-                },
+                  vaiParaCozinha,
+                  garcom,
+                  cliente,
+                  nome: lancamento.nomeComanda?.trim().slice(0, 40),
+                }),
           ),
           agora,
         )
@@ -1300,12 +1439,206 @@ export function criarServidor({
 
       /** Mesa com itens só sai pelo fechamento da conta; comanda vazia é cancelada. */
       async liberar(mesaId: string): Promise<void> {
-        const comanda = comandaDa(await carregar(), mesaId)
-        if (!comanda) return
-        await alterarComanda(comanda.id, (aberta) => {
-          if (aberta.itens.length > 0) throw new Error("Feche a conta antes de liberar a mesa.")
-          return { ...aberta, status: "cancelado", situacaoPagamento: "cancelado" }
+        const base = await carregar()
+        const mesa = base.mesas.find((item) => item.id === mesaId)
+        if (!mesa) return
+        const abertas = comandasAbertasDe(base, mesa)
+        if (abertas.some((comanda) => comanda.itens.length > 0)) {
+          throw new Error("Feche a conta antes de liberar a mesa.")
+        }
+        for (const comanda of abertas) {
+          await alterarComanda(comanda.id, (aberta) => ({
+            ...aberta,
+            status: "cancelado",
+            situacaoPagamento: "cancelado",
+          }))
+        }
+      },
+
+      /** Junta mesas num grupo: um cartão só, com as comandas de cada uma preservadas. */
+      async juntar(mesaIds: string[]): Promise<Mesa[]> {
+        const ids = [...new Set(mesaIds)]
+        if (ids.length < 2) throw new Error("Escolha pelo menos duas mesas.")
+        const base = await carregar()
+        for (const id of ids) {
+          const mesa = base.mesas.find((item) => item.id === id)
+          if (!mesa) throw new Error("Mesa não encontrada")
+          if (mesa.grupoId) {
+            throw new Error(`A mesa ${mesa.numero} já está juntada. Separe o grupo antes.`)
+          }
+        }
+        const grupoId = novoId("grupo")()
+        const agrupada: BaseLoja = {
+          ...base,
+          mesas: base.mesas.map((mesa) => (ids.includes(mesa.id) ? { ...mesa, grupoId } : mesa)),
+        }
+        const atualizada = rotularComandas(abrirMesas(agrupada))
+        await substituir(atualizada)
+        return responder(
+          atualizada.mesas
+            .filter((mesa) => mesa.grupoId === grupoId)
+            .toSorted((a, b) => a.numero - b.numero),
+        )
+      },
+
+      /** Desfaz o grupo. Com comanda aberta, as mesas ainda estão em uso juntas. */
+      async separar(grupoId: string): Promise<void> {
+        const base = await carregar()
+        const membros = base.mesas.filter((mesa) => mesa.grupoId === grupoId)
+        if (membros.length === 0) throw new Error("Grupo não encontrado")
+        if (comandasAbertasDe(base, membros[0]).length > 0) {
+          throw new Error("Feche as comandas antes de separar as mesas.")
+        }
+        await substituir(
+          rotularComandas(
+            abrirMesas({
+              ...base,
+              mesas: base.mesas.map(({ grupoId: atual, ...mesa }) =>
+                atual === grupoId ? mesa : { ...mesa, ...(atual ? { grupoId: atual } : {}) },
+              ),
+            }),
+          ),
+        )
+      },
+
+      /** Abre uma comanda vazia na mesa (ou no grupo), para lançar nela depois. */
+      async abrirComanda(mesaId: string, nome?: string): Promise<Pedido> {
+        const base = await carregar()
+        const mesa = base.mesas.find((item) => item.id === mesaId)
+        if (!mesa) throw new Error("Mesa não encontrada")
+        const agora = new Date().toISOString()
+        const id = (base.pedidos.at(-1)?.id ?? 0) + 1
+        const comanda = comEtapa(
+          comandaNova(base, mesa, comandasAbertasDe(base, mesa), {
+            id,
+            agora,
+            itens: [],
+            vaiParaCozinha: false,
+            nome: nome?.trim().slice(0, 40),
+          }),
+          agora,
+        )
+        await substituir(abrirMesas({ ...base, pedidos: [...base.pedidos, comanda] }))
+        return responder(comanda)
+      },
+
+      /** Tira uma comanda que ficou vazia; com itens, só o fechamento da conta resolve. */
+      descartarComanda(pedidoId: number) {
+        return alterarComanda(pedidoId, (comanda) => {
+          if (comanda.itens.length > 0) throw new Error("Feche a conta: a comanda tem itens.")
+          return { ...comanda, status: "cancelado", situacaoPagamento: "cancelado" }
         })
+      },
+
+      /** Dá nome à comanda ("Casal A"); em branco, volta ao nome automático. */
+      renomearComanda(pedidoId: number, nome: string) {
+        const limpo = nome.trim().slice(0, 40)
+        return alterarComanda(pedidoId, (comanda) => {
+          const { nomeComanda, ...mesa } = comanda.mesa as NonNullable<Pedido["mesa"]>
+          return { ...comanda, mesa: limpo ? { ...mesa, nomeComanda: limpo } : mesa }
+        })
+      },
+
+      /**
+       * Reúne várias comandas da mesma mesa (ou grupo) na mais antiga. Os itens mantêm a
+       * rodada e a hora; as outras somem, já que não restou nada nelas.
+       */
+      async juntarComandas(pedidoIds: number[], nome?: string): Promise<Pedido> {
+        const ids = [...new Set(pedidoIds)]
+        if (ids.length < 2) throw new Error("Escolha pelo menos duas comandas.")
+        const base = await carregar()
+        const comandas = ids
+          .map((id) => base.pedidos.find((pedido) => pedido.id === id))
+          .map((comanda) => {
+            if (!comanda || !comandaAberta(comanda)) {
+              throw new Error("Só a comanda aberta de uma mesa pode mudar.")
+            }
+            return comanda
+          })
+          .toSorted((a, b) => a.id - b.id)
+        const mesa = base.mesas.find((item) => item.id === comandas[0].mesa?.id)
+        const doGrupo = mesa
+          ? new Set(comandasAbertasDe(base, mesa).map(({ id }) => id))
+          : new Set()
+        if (!comandas.every(({ id }) => doGrupo.has(id))) {
+          throw new Error("As comandas precisam ser da mesma mesa ou do mesmo grupo.")
+        }
+        if (comandas.some((comanda) => comanda.desconto > 0)) {
+          throw new Error("Comanda com desconto não pode ser juntada.")
+        }
+        const [alvo, ...outras] = comandas
+        const abertas = mesa ? comandasAbertasDe(base, mesa) : []
+        const nomeDe = (comanda: Pedido) =>
+          comanda.mesa?.nomeComanda ??
+          `Comanda ${abertas.findIndex(({ id }) => id === comanda.id) + 1}`
+        const nomeNovo = nome?.trim().slice(0, 40) || comandas.map(nomeDe).join(" + ")
+        const agora = new Date().toISOString()
+        const juntada = comEtapa(
+          recalcular({
+            ...alvo,
+            itens: juntarItens(comandas, alvo.id),
+            status: statusDaJuncao(comandas.map((comanda) => comanda.status)),
+            enviarParaCozinha: comandas.some((comanda) => comanda.enviarParaCozinha),
+            mesa: { ...(alvo.mesa as NonNullable<Pedido["mesa"]>), nomeComanda: nomeNovo },
+            atualizadoEm: agora,
+          }),
+          agora,
+        )
+        const removidas = new Set(outras.map(({ id }) => id))
+        const pedidos = base.pedidos
+          .filter((pedido) => !removidas.has(pedido.id))
+          .map((pedido) => (pedido.id === alvo.id ? juntada : pedido))
+        await substituir(abrirMesas({ ...base, pedidos }))
+        return responder(juntada)
+      },
+
+      /**
+       * Tira itens (e quantidades) de uma comanda aberta e abre outra com eles. O consumo
+       * do estoque só muda de comanda: a soma continua a mesma.
+       */
+      async dividirComanda(
+        pedidoId: number,
+        escolhidos: ItemEscolhido[],
+        nome?: string,
+      ): Promise<{ origem: Pedido; nova: Pedido }> {
+        const base = await carregar()
+        const origem = base.pedidos.find((pedido) => pedido.id === pedidoId)
+        if (!origem || !comandaAberta(origem)) {
+          throw new Error("Só a comanda aberta de uma mesa pode mudar.")
+        }
+        const mesa = base.mesas.find((item) => item.id === origem.mesa?.id)
+        const abertas = mesa ? comandasAbertasDe(base, mesa) : []
+        const idNovo = (base.pedidos.at(-1)?.id ?? 0) + 1
+        const { ficam, vao } = separarItens(origem.itens, escolhidos, idNovo)
+        const agora = new Date().toISOString()
+        const nomeNovo =
+          nome?.trim().slice(0, 40) ||
+          proximoNomeDeComanda(
+            abertas.map((comanda, posicao) => ({
+              nome: comanda.mesa?.nomeComanda ?? `Comanda ${posicao + 1}`,
+            })),
+          )
+        const restante = recalcular({ ...origem, itens: ficam, atualizadoEm: agora })
+        const nova = comEtapa(
+          recalcular({
+            ...origem,
+            id: idNovo,
+            numero: numeroNovo(base, idNovo),
+            token: crypto.randomUUID(),
+            itens: vao,
+            historico: [],
+            criadoEm: agora,
+            atualizadoEm: agora,
+            mesa: { ...(origem.mesa as NonNullable<Pedido["mesa"]>), nomeComanda: nomeNovo },
+          }),
+          agora,
+        )
+        const pedidos = [
+          ...base.pedidos.map((pedido) => (pedido.id === origem.id ? restante : pedido)),
+          nova,
+        ]
+        await substituir(abrirMesas({ ...base, pedidos }))
+        return responder({ origem: restante, nova })
       },
     },
 
