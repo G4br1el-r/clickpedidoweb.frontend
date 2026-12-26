@@ -88,7 +88,6 @@ describe("PaginaPdv com uma filial ativa", { timeout: 15_000 }, () => {
 
   test("a venda finalizada fica só na filial ativa", async () => {
     const { usuario } = await abrirNa("pizzaria-zona-sul")
-    await usuario.click(screen.getByRole("button", { name: "Lançar item avulso" }))
     await usuario.type(screen.getByRole("textbox", { name: "Item avulso" }), "Taxa de serviço")
     await usuario.type(screen.getByRole("textbox", { name: "Valor" }), "5")
     await usuario.click(screen.getByRole("button", { name: "Incluir item avulso" }))

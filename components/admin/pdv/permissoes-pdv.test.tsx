@@ -120,9 +120,13 @@ describe("PDV: permissões", () => {
     expect(caixa().getByRole("radio", { name: "R$" })).toBeDisabled()
     expect(caixa().getByRole("radio", { name: "%" })).toBeDisabled()
     expect(caixa().getByRole("textbox", { name: "Desconto" })).toBeDisabled()
-    const avulso = screen.getByRole("button", { name: "Lançar item avulso" })
-    expect(avulso).toBeDisabled()
-    expect(temCadeado(avulso)).toBe(true)
+    const lancamento = within(screen.getByRole("region", { name: "Lançamento rápido" }))
+    const incluir = lancamento.getByRole("button", { name: "Incluir item avulso" })
+    expect(incluir).toBeDisabled()
+    expect(temCadeado(incluir)).toBe(true)
+    expect(lancamento.getByRole("textbox", { name: "Item avulso" })).toBeDisabled()
+    expect(lancamento.getByRole("spinbutton", { name: "Qtd." })).toBeDisabled()
+    expect(lancamento.getByRole("textbox", { name: "Valor" })).toBeDisabled()
   })
 
   test("com criar, finalizar, desconto e item avulso ficam liberados", async () => {
@@ -134,7 +138,8 @@ describe("PDV: permissões", () => {
     expect(caixa().getByRole("button", { name: "10%" })).toBeEnabled()
     expect(caixa().getByRole("radio", { name: "R$" })).toBeEnabled()
     expect(caixa().getByRole("textbox", { name: "Desconto" })).toBeEnabled()
-    expect(screen.getByRole("button", { name: "Lançar item avulso" })).toBeEnabled()
+    expect(screen.getByRole("button", { name: "Incluir item avulso" })).toBeEnabled()
+    expect(screen.getByRole("textbox", { name: "Item avulso" })).toBeEnabled()
     expect(document.querySelector("[data-cadeado]")).not.toBeInTheDocument()
   })
 

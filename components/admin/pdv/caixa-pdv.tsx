@@ -104,12 +104,18 @@ export function Tecla({ children, className }: { children: string; className?: s
   )
 }
 
-function CampoQuantidade({
+export function CampoQuantidade({
   quantidade,
   aoMudar,
+  id,
+  disabled,
+  className,
 }: {
   quantidade: number
   aoMudar: (quantidade: number) => void
+  id?: string
+  disabled?: boolean
+  className?: string
 }) {
   const [texto, setTexto] = useState(String(quantidade))
   const [editando, setEditando] = useState(false)
@@ -119,8 +125,10 @@ function CampoQuantidade({
   }
   return (
     <Input
+      id={id}
       type="number"
-      aria-label="Quantidade"
+      aria-label={id ? undefined : "Quantidade"}
+      disabled={disabled}
       min={1}
       max={QUANTIDADE_MAXIMA_NA_LINHA}
       value={editando ? texto : quantidade}
@@ -137,7 +145,7 @@ function CampoQuantidade({
         if (valido(texto) === null) aoMudar(1)
         setEditando(false)
       }}
-      className="h-8 w-14 text-center tabular-nums"
+      className={cn("h-8 w-14 text-center tabular-nums", className)}
     />
   )
 }

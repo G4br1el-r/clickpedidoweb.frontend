@@ -3,13 +3,12 @@
 import NumberFlow from "@number-flow/react"
 import { format } from "date-fns"
 import { PlusIcon, PrinterIcon, ShoppingBasketIcon } from "lucide-react"
-import { useRef, useState } from "react"
+import { useId, useRef, useState } from "react"
 import { useHotkeys } from "react-hotkeys-hook"
 import { NumericFormat } from "react-number-format"
 import { useReactToPrint } from "react-to-print"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible"
 import {
   Dialog,
   DialogContent,
@@ -44,7 +43,6 @@ import {
   bloqueioDaVenda,
   type Escolhas,
   precoDeBalcao,
-  QUANTIDADE_MAXIMA_NA_LINHA,
   TAMANHO_MAXIMO_DO_NOME_AVULSO,
   totaisDaVenda,
   troco,
@@ -58,6 +56,7 @@ import {
   type AvisoCaixa,
   CAIXA_VAZIA,
   CaixaPdv,
+  CampoQuantidade,
   type EstadoCaixa,
   type ItemCaixa,
   linhaQueMudou,
@@ -152,12 +151,19 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
   const [nome, setNome] = useState("")
   const [quantidade, setQuantidade] = useState(1)
   const [valor, setValor] = useState<number | undefined>()
+  const semPermissao = useBloqueio("criar").bloqueado
+  const campoNome = useRef<HTMLInputElement>(null)
+  const campoValor = useRef<HTMLInputElement>(null)
   return (
     <form
-      className="grid grid-cols-[1fr_4rem_7rem_auto] items-end gap-2"
+      className="grid grid-cols-[4.5rem_minmax(0,1fr)_auto] items-end gap-2 @md:grid-cols-[minmax(0,1fr)_4rem_7rem_auto]"
       onSubmit={(evento) => {
         evento.preventDefault()
-        if (!nome.trim() || !valor) return toast.error("Informe o nome e o valor do item.")
+        if (!nome.trim() || !valor) {
+          if (!nome.trim()) campoNome.current?.focus()
+          else campoValor.current?.focus()
+          return toast.error("Informe o nome e o valor do item.")
+        }
         aoAdicionar({
           produtoId: null,
           nome: nome.trim(),
@@ -169,12 +175,15 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
         setNome("")
         setQuantidade(1)
         setValor(undefined)
+        campoNome.current?.focus()
       }}
     >
-      <Field>
+      <Field className="col-span-3 @md:col-span-1">
         <FieldLabel htmlFor="avulso-nome">Item avulso</FieldLabel>
         <Input
+          ref={campoNome}
           id="avulso-nome"
+          disabled={semPermissao}
           maxLength={TAMANHO_MAXIMO_DO_NOME_AVULSO}
           value={nome}
           onChange={(evento) => setNome(evento.target.value)}
@@ -182,19 +191,20 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
       </Field>
       <Field>
         <FieldLabel htmlFor="avulso-qtd">Qtd.</FieldLabel>
-        <Input
+        <CampoQuantidade
           id="avulso-qtd"
-          type="number"
-          min={1}
-          max={QUANTIDADE_MAXIMA_NA_LINHA}
-          value={quantidade}
-          onChange={(evento) => setQuantidade(Math.max(Number(evento.target.value) || 1, 1))}
+          disabled={semPermissao}
+          quantidade={quantidade}
+          aoMudar={setQuantidade}
+          className="w-full"
         />
       </Field>
       <Field>
         <FieldLabel htmlFor="avulso-valor">Valor</FieldLabel>
         <NumericFormat
+          getInputRef={campoValor}
           id="avulso-valor"
+          disabled={semPermissao}
           customInput={Input}
           inputMode="decimal"
           prefix="R$ "
@@ -209,6 +219,25 @@ function ItemAvulso({ aoAdicionar }: { aoAdicionar: (item: Omit<ItemCaixa, "chav
         <PlusIcon />
       </BotaoAcao>
     </form>
+  )
+}
+
+function LancamentoRapido({
+  aoAdicionar,
+}: {
+  aoAdicionar: (item: Omit<ItemCaixa, "chave">) => void
+}) {
+  const id = useId()
+  return (
+    <section
+      aria-labelledby={id}
+      className="@container flex flex-col gap-2.5 rounded-xl bg-foreground/[0.03] p-3"
+    >
+      <h2 id={id} className="text-[13px] font-semibold">
+        Lançamento rápido
+      </h2>
+      <ItemAvulso aoAdicionar={aoAdicionar} />
+    </section>
   )
 }
 
@@ -306,6 +335,11 @@ export function PaginaPdv() {
   }
 
   useHotkeys("/", () => campoBusca.current?.focus(), { preventDefault: true, useKey: true })
+  useHotkeys("f2", () => campoBusca.current?.focus(), {
+    preventDefault: true,
+    enableOnFormTags: true,
+    useKey: true,
+  })
   useHotkeys("f9", fechar, { preventDefault: true, enableOnFormTags: true, useKey: true }, [
     caixa,
     finalizar.isPending,
@@ -336,7 +370,7 @@ export function PaginaPdv() {
           <>
             Venda no balcão
             <span className="max-lg:hidden">
-              . Atalhos: <Tecla>/</Tecla> busca e <Tecla>F9</Tecla> finaliza.
+              . Atalhos: <Tecla>F2</Tecla> busca e <Tecla>F9</Tecla> finaliza.
             </span>
           </>
         }
@@ -344,29 +378,13 @@ export function PaginaPdv() {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-0">
         <div className="flex min-w-0 flex-col gap-5 lg:pr-6">
+          <LancamentoRapido aoAdicionar={incluir} />
+
           <CatalogoBalcao
             campoBusca={campoBusca}
             quantidadeNa={quantidadeNaCaixa}
             aoTocar={tocarProduto}
           />
-
-          <Collapsible>
-            <CollapsibleTrigger asChild>
-              <BotaoAcao
-                acao="criar"
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="self-start"
-              >
-                <PlusIcon data-icon="inline-start" />
-                Lançar item avulso
-              </BotaoAcao>
-            </CollapsibleTrigger>
-            <CollapsibleContent className="pt-2">
-              <ItemAvulso aoAdicionar={incluir} />
-            </CollapsibleContent>
-          </Collapsible>
 
           <BlocoSecao titulo="Últimas vendas de hoje">
             {ultimas.length === 0 ? (

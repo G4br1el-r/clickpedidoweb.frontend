@@ -473,7 +473,6 @@ test("PDV: venda em dinheiro com troco, ticket e últimas vendas", async ({ page
     timeout: 15_000,
   })
 
-  await page.getByRole("button", { name: "Lançar item avulso" }).click()
   await page.getByLabel("Item avulso", { exact: true }).fill("Água")
   await page.getByLabel("Qtd.").fill("2")
   await page.getByLabel("Valor", { exact: true }).fill("5")

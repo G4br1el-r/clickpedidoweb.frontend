@@ -88,7 +88,6 @@ async function incluirAvulso(
   nome: string,
   valor: string,
 ) {
-  await usuario.click(screen.getByRole("button", { name: "Lançar item avulso" }))
   await usuario.type(screen.getByRole("textbox", { name: "Item avulso" }), nome)
   await usuario.type(screen.getByRole("textbox", { name: "Valor" }), valor)
   await usuario.click(screen.getByRole("button", { name: "Incluir item avulso" }))
@@ -296,6 +295,60 @@ describe("PaginaPdv", () => {
     await screen.findByRole("dialog", { name: /^Venda #\d+/ })
     const [ultima] = await servidorDo("pizzaria").pdv.ultimasVendas()
     expect(ultima.status).toBe("recebido")
+  })
+
+  test("o lançamento rápido do item avulso já fica aberto no topo, sem clique", async () => {
+    await abrir()
+    const lancamento = within(screen.getByRole("region", { name: "Lançamento rápido" }))
+    expect(lancamento.getByRole("textbox", { name: "Item avulso" })).toBeVisible()
+    expect(lancamento.getByRole("spinbutton", { name: "Qtd." })).toHaveValue(1)
+    expect(lancamento.getByRole("textbox", { name: "Valor" })).toBeVisible()
+    expect(lancamento.getByRole("button", { name: "Incluir item avulso" })).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Lançar item avulso" })).not.toBeInTheDocument()
+  })
+
+  test("Enter no lançamento rápido inclui com a quantidade, limpa e volta para o nome", async () => {
+    const usuario = await abrir()
+    const lancamento = within(screen.getByRole("region", { name: "Lançamento rápido" }))
+    const nome = lancamento.getByRole("textbox", { name: "Item avulso" })
+    const quantidade = lancamento.getByRole("spinbutton", { name: "Qtd." })
+    const valor = lancamento.getByRole("textbox", { name: "Valor" })
+
+    await usuario.type(nome, "Dose de cachaça")
+    await usuario.clear(quantidade)
+    await usuario.type(quantidade, "2")
+    await usuario.type(valor, "5{Enter}")
+
+    expect(caixa().getByRole("listitem", { name: "Dose de cachaça" })).toBeInTheDocument()
+    expect(caixa().getByText("Total").closest("div")).toHaveTextContent("R$ 10,00")
+    expect(nome).toHaveValue("")
+    expect(quantidade).toHaveValue(1)
+    expect(valor).toHaveValue("")
+    expect(nome).toHaveFocus()
+  })
+
+  test("no lançamento rápido, o que falta recebe o foco e nada entra na venda", async () => {
+    const usuario = await abrir()
+    const lancamento = within(screen.getByRole("region", { name: "Lançamento rápido" }))
+    const nome = lancamento.getByRole("textbox", { name: "Item avulso" })
+    const valor = lancamento.getByRole("textbox", { name: "Valor" })
+    const incluir = lancamento.getByRole("button", { name: "Incluir item avulso" })
+
+    await usuario.click(incluir)
+    expect(nome).toHaveFocus()
+
+    await usuario.type(nome, "Couvert")
+    await usuario.click(incluir)
+    expect(valor).toHaveFocus()
+    expect(await screen.findByText("Informe o nome e o valor do item.")).toBeInTheDocument()
+    expect(caixa().queryByRole("listitem", { name: "Couvert" })).not.toBeInTheDocument()
+  })
+
+  test("F2 vai para a busca do cardápio, até de dentro do lançamento rápido", async () => {
+    const usuario = await abrir()
+    await usuario.click(screen.getByRole("textbox", { name: "Item avulso" }))
+    await usuario.keyboard("{F2}")
+    expect(screen.getByRole("searchbox", { name: "Buscar no cardápio" })).toHaveFocus()
   })
 
   test("atalhos: / vai para a busca e F9 finaliza", async () => {

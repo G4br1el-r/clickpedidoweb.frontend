@@ -356,3 +356,11 @@ Fica para a próxima rodada: faixa de preço e margem no Cardápio, faixa de sal
   - **Cardápio no celular:** o rótulo vira "Marcar todos" e cabe numa linha ao lado da ordem.
 - **Teste do salão instável:** com o relógio falso do Playwright, o Motion agenda o início das animações no futuro, tanto quanto o tempo gasto na página anterior. O selo de 200 ms do catálogo do Garçom ficava rodando de 1 a 3 s e, com a máquina carregada, passava dos 5 s da espera. A espera de animações (`esperarAnimacoes` em `tests/apoio.ts`) agora realinha para o tempo atual as animações agendadas no futuro, que tocam a duração real. Testes em `tests/apoio.spec.ts`.
 - **Já existiam nas bases antigas:** valores de Bairros encostando na coluna no celular, "Imprimir conta" e "Fechar conta" baixos na comanda do celular, a barra "Ainda nada aplicado no site" cobrindo a última dica em Identidade, e a coluna Situação estreita em Validade no celular.
+
+### PDV: lançamento rápido de item avulso (como o da Adega da Vila)
+
+- **Sempre aberto no topo:** o item avulso saiu do "Lançar item avulso" escondido abaixo do catálogo e virou a seção "Lançamento rápido", acima da busca, com Item avulso, Qtd., Valor e Incluir.
+- **Como na adega:** Enter inclui; depois de incluir, o formulário volta ao início e o foco volta para o nome; se faltar o nome ou o valor, o foco vai para o campo que falta, além do aviso.
+- **Quantidade:** usa o mesmo campo da linha da venda, que deixa apagar e digitar sem voltar para 1 no meio (antes, apagar e digitar 2 virava 12).
+- **Atalhos:** F2 leva para a busca do cardápio, até de dentro de um campo; o `/` continua valendo.
+- **Permissões:** sem permissão de criar, os campos e o Incluir ficam travados, com o cadeado.

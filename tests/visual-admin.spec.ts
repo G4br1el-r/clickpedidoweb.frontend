@@ -211,7 +211,6 @@ for (const tema of ["light", "dark"] as const) {
       .getByRole("button", { name: /^Adicionar .*\d$/ })
       .first()
       .click({ timeout: 15_000 })
-    await page.getByRole("button", { name: "Lançar item avulso" }).click()
     await page.getByLabel("Item avulso", { exact: true }).fill("Água")
     await page.getByLabel("Valor", { exact: true }).fill("5")
     await page.getByRole("button", { name: "Incluir item avulso" }).click()
